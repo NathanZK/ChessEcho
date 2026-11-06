@@ -105,6 +105,8 @@ class Depth8DynamicInvertedIndex(
     private val vectorNormsById: Map<UUID, Double>
 
     private val tfidfScorer = DynamicTfidfScorer()
+    private val whiteDocs = corpusDocs.filter { it.sideToMove.lowercase() == "w" }
+    private val blackDocs = corpusDocs.filter { it.sideToMove.lowercase() == "b" }
 
     init {
         val freqs = mutableMapOf<String, Int>()
@@ -136,15 +138,12 @@ class Depth8DynamicInvertedIndex(
         val qTermSet = queryTerms.filterValues { it > 0.0 }.keys
         val qTurn = querySideToMove.lowercase()
 
-        // Same-side, canonicalFen != queryFen
-        val universe = corpusDocs.filter {
-            it.sideToMove.lowercase() == qTurn && it.canonicalFen != queryFen
-        }
-
         if (qTermSet.isEmpty()) return emptyList()
 
-        val scored = ArrayList<ScoredCandidate>(universe.size)
-        for (cand in universe) {
+        val candidates = if (qTurn == "w") whiteDocs else blackDocs
+        val scored = ArrayList<ScoredCandidate>(candidates.size)
+        for (cand in candidates) {
+            if (cand.canonicalFen == queryFen) continue
             val cId = cand.positionId
             val cTerms = docTokensById[cId].orEmpty()
             val len = docLengths[cId] ?: 0.0
@@ -177,16 +176,14 @@ class Depth8DynamicInvertedIndex(
         queryTerms: Map<String, Double>,
     ): List<ScoredCandidate> {
         val qTurn = querySideToMove.lowercase()
-        val universe = corpusDocs.filter {
-            it.sideToMove.lowercase() == qTurn && it.canonicalFen != queryFen
-        }
-
         val qVec = tfidfScorer.encodeVector(queryTerms, idfMap)
         val qNorm = tfidfScorer.vectorNorm(qVec)
         if (qNorm <= 0.0) return emptyList()
 
-        val scored = ArrayList<ScoredCandidate>(universe.size)
-        for (cand in universe) {
+        val candidates = if (qTurn == "w") whiteDocs else blackDocs
+        val scored = ArrayList<ScoredCandidate>(candidates.size)
+        for (cand in candidates) {
+            if (cand.canonicalFen == queryFen) continue
             val cId = cand.positionId
             val cVec = vectorsById[cId].orEmpty()
             val cNorm = vectorNormsById[cId] ?: 0.0

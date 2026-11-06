@@ -1,0 +1,58 @@
+{
+  "metadata" : {
+    "generatedAt" : "2026-11-06T20:22:51.354609Z",
+    "sampleCount" : 50,
+    "workerCount" : 6,
+    "stockfishVersion" : "Stockfish 19",
+    "stockfishBinarySha256" : "dc2f18c34ae962dff591b66147d220ec06e61d756b93d8a4f5e04fd8e55c251f",
+    "status" : "PASS"
+  },
+  "feasibilitySummary" : {
+    "measuredWallClockSeconds" : 1.430401542,
+    "projectedBatchMinutes" : 4.76800514,
+    "meanLatencyMs" : 104.35646748,
+    "p90LatencyMs" : 171.791583,
+    "gateStatus" : "PASS"
+  },
+  "workerDiagnostics" : {
+    "tasksCompletedPerWorker" : {
+      "w1" : 9,
+      "w2" : 9,
+      "w3" : 8,
+      "w4" : 8,
+      "w5" : 8,
+      "w6" : 8
+    },
+    "busyTimeMsPerWorker" : {
+      "w1" : 775.2402910000001,
+      "w2" : 905.041709,
+      "w3" : 866.110917,
+      "w4" : 963.800375,
+      "w5" : 712.469749,
+      "w6" : 995.160333
+    },
+    "idleTimeMsPerWorker" : {
+      "w1" : 655.161251,
+      "w2" : 525.3598330000001,
+      "w3" : 564.2906250000001,
+      "w4" : 466.60116700000003,
+      "w5" : 717.9317930000001,
+      "w6" : 435.241209
+    },
+    "meanLatencyMsPerWorker" : {
+      "w1" : 86.13781011111112,
+      "w2" : 100.56018988888889,
+      "w3" : 108.263864625,
+      "w4" : 120.475046875,
+      "w5" : 89.058718625,
+      "w6" : 124.395041625
+    }
+  },
+  "latencyDistribution" : {
+    "minMs" : 26.278375,
+    "medianMs" : 107.253916,
+    "meanMs" : 104.35646748,
+    "p90Ms" : 171.791583,
+    "maxMs" : 185.083458
+  }
+}
