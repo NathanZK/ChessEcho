@@ -13,7 +13,7 @@
 
 ## Executive Summary
 
-Following GitHub Issue #723, which established that Depth-8 MultiPV search dramatically outperformed all static and graph-clustering closures (achieving 18.20% Recall@10 at $N=200$ and 47.48% at $N=1000$ with 0.0% candidate pool exhaustion), this study expands the research into a controlled **$2 \times 5$ factorial evaluation** of:
+Following GitHub Issue #723, which established that Depth-8 MultiPV search dramatically outperformed all static and graph-clustering closures (achieving 18.20% TargetRecall@10 at $N=200$ and 46.52% at $N=1000$ with 0.0% candidate pool exhaustion), this study expands the research into a controlled **$2 \times 5$ factorial evaluation** of:
 1. **Search Depth:** Nominal Depth 8 versus Nominal Depth 10.
 2. **MultiPV Score-Difference Filtering:** Unfiltered, 0.3, 0.5, 0.7, and 1.0 pawns (evaluated post hoc from cached MultiPV 3 evaluations), plus Rank-1-only controls (12 conditions total).
 
@@ -22,7 +22,7 @@ Across **10,000 Grandmaster positions (Corpus A)**, **10,000 Depth-10 MultiPV-3 
 ### Key Empirical Findings
 
 1. **Pre-Registered Primary Confirmatory Hypothesis Confirmed**:
-   - Depth-10 Unfiltered achieves **20.52% Recall@10 at $N=200$**, compared to **18.20%** for Depth-8 Unfiltered, representing an empirical gain of **$+2.32\text{ percentage points}$** (relative gain $+12.7\%$).
+   - Depth-10 Unfiltered achieves **20.52% TargetRecall@10 at $N=200$**, compared to **18.20%** for Depth-8 Unfiltered, representing an empirical gain of **$+2.32\text{ percentage points}$** (relative gain $+12.7\%$). Target recall measures the percentage of the 10 ground-truth Depth-16 reference targets recovered in the 200-candidate pool (`recallAt10`).
    - Paired sign-flip permutation test ($P=10,000$ Monte Carlo sign flips, stratified by color): **$p = 0.0253 < 0.05$** (statistically significant).
    - Stratified paired bootstrap 95% confidence interval ($B=10,000$, seed `42L`): **$[+0.36, +4.28]\text{ pp}$** (lower bound strictly $> 0.0$).
 2. **Computational Feasibility Gate Passed (PASS $\le 6.0\text{ s}$ / $\le 20\text{ min}$)**:
@@ -33,8 +33,8 @@ Across **10,000 Grandmaster positions (Corpus A)**, **10,000 Depth-10 MultiPV-3 
    - Under the pre-registered 3-tier adoption matrix (§8.1), with **Statistically Significant evidence ($p=0.0253$)**, **Substantial practical gain ($+2.32\text{ pp} \ge +1.5\text{ pp}$)**, and a **PASS feasibility gate ($4.99\text{ min} \le 20.0\text{ min}$)**, the operational mandate is:
    - **`ADOPT D10 MPV3 AS V1 BASELINE`**
 4. **Provisional Score-Difference Filtering Recommendation (Decision 2)**:
-   - **`D10_TH_0_7`** is designated as the primary provisional candidate configuration: it achieves **19.12% Recall@10** at $N=200$ (preserving $93.2\%$ of unfiltered recall), increases Top-25 reference yield from 4.69% to **4.78%**, achieves the highest reference fidelity with D16 across all tested conditions (Agreement: **0.0478**, Jaccard: **0.0272**), improves reciprocal MNN reachability from 0.1390 to **0.1698** (+22.2%), while eliminating **52,519 postings (-13.9% reduction)**.
-   - **`D10_TH_0_5`** is designated as a secondary memory-constrained candidate: achieves **18.52% Recall@10**, Top-25 yield **4.50%**, reduces postings by **-17.6%** (surpassing the 15% sparsity threshold), and improves reciprocal reachability to **0.1747** (+25.7%).
+   - **`D10_TH_0_7`** is designated as the primary provisional candidate configuration: it achieves **19.12% TargetRecall@10** at $N=200$ (preserving $93.2\%$ of unfiltered recall), increases Top-25 reference yield from 4.69% to **4.78%** (identically expressed as ground-truth Agreement increasing from 0.0469 to **0.0478**), achieves the highest reference fidelity with D16 across all tested conditions at $K=25$ (Agreement: **0.0478**, Jaccard: **0.0272**), improves sample-level reciprocal reachability from 0.1390 to **0.1698** (+22.2%), while eliminating **52,519 postings (-13.9% reduction)**.
+   - **`D10_TH_0_5`** is designated as a secondary memory-constrained candidate: achieves **18.52% TargetRecall@10**, Top-25 yield **4.50%** (Agreement: **0.0450**), reduces postings by **-17.6%** (surpassing the 15% sparsity threshold), and improves reciprocal reachability to **0.1747** (+25.7%).
 5. **Zero Candidate Pool Exhaustion**:
    - Candidate pool exhaustion remained **0.0%** across all 12 conditions and all 6 candidate budgets ($N=50$ through $N=1000$), demonstrating that tactical term pruning under score-difference filtering does not cause query starvation.
 6. **Downstream Graph Validation Warrant Granted (Decision 4)**:
@@ -122,50 +122,69 @@ Parallel execution across the 6 workers demonstrated uniform load balancing with
 
 ## 3. Factorial Retrieval Benchmark Results (Task T4)
 
+### 3.1 Metric Definitions, Semantics & Methodological Integrity
+
 Candidate retrieval was executed for all 250 probe queries ($Q_{250}$) against the 10,000-position corpus across all 12 conditions and candidate budgets $N \in \{50, 80, 100, 200, 500, 1000\}$ using BM25 with deterministic 3-tuple tie-breaking:
 
-### 3.1 Primary Candidate Retrieval Results at Budget $N=200$
+1. **TargetRecall@K @ Budget N (Serialized artifact fields: `recallAt10`, `recallAt25`, `recallAt40`):**
+   - Formula:
+     $$\text{TargetRecall@K @ N}(q) = \frac{\left| C_N(q) \cap \text{TopK}_{\text{D16}}(q) \right|}{K} \times 100\%$$
+   - **Parameter Semantics:** $K \in \{10, 25, 40\}$ specifies the size of the Depth-16 reference target set $\text{TopK}_{\text{D16}}(q)$ for query $q$, while $N \in \{50, 80, 100, 200, 500, 1000\}$ specifies the candidate retrieval budget ($C_N(q) = \text{ranking}(q)\text{.take}(N)$).
+   - **Monotonicity Across Budgets $N$:** Conventional information retrieval recall is evaluated against a fixed relevant document set $R$ ($|C_N \cap R| / |R|$), which is monotonically non-decreasing as retrieval budget $N$ expands. This property holds strictly in this benchmark: for any fixed reference target set $K$, expanding the candidate retrieval budget $N$ from 50 to 1000 monotonically increases target recall (e.g., for D10_UNFILTERED at $K=10$, recall increases strictly: $8.80\% \to 11.60\% \to 13.32\% \to 20.52\% \to 34.24\% \to 51.40\%$).
+   - **Target Set Expansion Across $K$:** Conversely, when fixing the candidate budget at $N=200$ and increasing $K$ from 10 to 40, reported recall decreases ($20.52\% \to 18.54\% \to 17.55\%$). This does **not** violate monotonicity: the target set denominator $K$ expands ($10 \to 25 \to 40$) faster than the numerator. While the absolute number of captured reference targets grows monotonically ($2.052 \to 4.635 \to 7.020$ targets recovered out of 200 candidates), positions ranked 11–40 in Depth 16 have weaker dynamic similarity signals. Recovering them from 5,000 corpus positions at Depth 10 becomes progressively harder, causing target recovery density ($2.052/10 = 20.52\% \to 4.635/25 = 18.54\% \to 7.020/40 = 17.55\%$) to decrease.
 
-| Condition | Total Postings | Posting Red% | Recall@10 | Recall@25 | Recall@40 | Top-10 Yield | Top-25 Yield | Top-40 Yield | MRR Top 1 | MRR 1st Ref | Exhaustion |
+2. **Metric Duality: Top-K Reference Yield versus Agreement with D16:**
+   - Formulas:
+     $$\text{Top-K Reference Yield}(q) = \frac{\left| C_{\min(K, N)}(q) \cap \text{TopK}_{\text{D16}}(q) \right|}{K} \times 100\%$$
+     $$\text{Agreement with D16}(K)(q) = \frac{\left| N_K^{\text{system}}(q) \cap N_K^{\text{D16}}(q) \right|}{K}$$
+   - Under zero candidate pool exhaustion ($0.0\%$) and budgets $N \ge K$, $C_{\min(K, N)}(q)$ and $N_K^{\text{system}}(q)$ both select the exact top-$K$ candidates $\text{ranking}(q)\text{.take}(K)$, while $\text{TopK}_{\text{D16}}(q) \equiv N_K^{\text{D16}}(q)$.
+   - Therefore, **Top-K Reference Yield and Agreement with D16 evaluate the exact same underlying candidate intersection**, differing solely in reporting units: Top-K Reference Yield is reported as a percentage ($0.0\% - 100.0\%$) within candidate retrieval budgets, whereas Agreement with D16 is reported as a unitless proportion ($0.0 - 1.0$) within neighbourhood analysis. They are mathematically identical under zero candidate exhaustion ($\text{Top-K Yield} \equiv 100 \times \text{Agreement}_K$) and **must not be treated as independent corroborating evidence**.
+   - **Reference Jaccard Overlap:**
+     $$J_K(\text{system}, \text{D16})(q) = \frac{\left| N_K^{\text{system}}(q) \cap N_K^{\text{D16}}(q) \right|}{\left| N_K^{\text{system}}(q) \cup N_K^{\text{D16}}(q) \right|} = \frac{I(q)}{2K - I(q)}$$
+     Jaccard uses the exact same intersection count $I(q)$ but normalizes by the union size ($2K - I(q)$). It provides a complementary non-linear summary that penalizes candidate divergence, not an independent validation source.
+
+### 3.2 Primary Candidate Retrieval Results at Budget $N=200$
+
+| Condition | Total Postings | Posting Red% | TargetRecall@10 @ N=200 | TargetRecall@25 @ N=200 | TargetRecall@40 @ N=200 | Top-10 Yield | Top-25 Yield | Top-40 Yield | MRR Top 1 | MRR 1st Ref | Exhaustion |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| **D8_UNFILTERED** | 323,950 | 0.0% | 18.20% | 17.30% | 16.28% | 2.28% | 3.90% | 5.29% | 0.0181 | 0.0469 | 0.0% |
-| **D8_TH_0_3** | 245,170 | -24.3% | 15.56% | 14.45% | 13.64% | 2.16% | 3.44% | 4.60% | 0.0197 | 0.0428 | 0.0% |
-| **D8_TH_0_5** | 264,243 | -18.4% | 15.84% | 14.90% | 14.21% | 2.60% | 3.65% | 4.88% | 0.0208 | 0.0480 | 0.0% |
-| **D8_TH_0_7** | 275,881 | -14.8% | 15.92% | 15.46% | 14.73% | 2.56% | 3.78% | 5.08% | 0.0242 | 0.0488 | 0.0% |
-| **D8_TH_1_0** | 286,732 | -11.5% | 16.44% | 15.82% | 14.84% | 2.68% | 3.98% | 5.17% | 0.0243 | 0.0503 | 0.0% |
-| **D10_UNFILTERED** | 378,226 | 0.0% | **20.52%** | **18.54%** | **17.55%** | 2.76% | 4.69% | 5.99% | 0.0198 | 0.0531 | 0.0% |
-| **D10_TH_0_3** | 291,416 | -22.9% | 18.12% | 16.77% | 15.80% | 2.64% | 4.34% | 5.62% | 0.0217 | 0.0489 | 0.0% |
-| **D10_TH_0_5** | 311,833 | -17.6% | 18.52% | 17.25% | 16.12% | 2.96% | 4.50% | 5.75% | 0.0275 | 0.0544 | 0.0% |
-| **D10_TH_0_7** | 325,707 | -13.9% | 19.12% | 17.63% | 16.52% | 2.84% | **4.78%** | **6.08%** | 0.0264 | 0.0543 | 0.0% |
-| **D10_TH_1_0** | 337,861 | -10.7% | 19.16% | 17.60% | 16.75% | 2.92% | 4.69% | 6.00% | 0.0244 | 0.0526 | 0.0% |
-| **D8_RANK1_ONLY** | 171,874 | -46.9% | 15.72% | 14.40% | 13.68% | 2.00% | 3.41% | 4.63% | 0.0151 | 0.0381 | 0.0% |
-| **D10_RANK1_ONLY** | 207,232 | -45.2% | 17.88% | 16.27% | 15.42% | 2.84% | 4.32% | 5.48% | 0.0229 | 0.0494 | 0.0% |
+| **D8_UNFILTERED** | 323,950 | 0.0% | 18.20% | 17.30% | 16.28% | 2.28% | 3.90% | 5.09% | 0.0181 | 0.0926 | 0.0% |
+| **D8_TH_0_3** | 245,170 | -24.3% | 15.56% | 14.45% | 13.64% | 2.16% | 3.44% | 4.49% | 0.0197 | 0.0839 | 0.0% |
+| **D8_TH_0_5** | 264,243 | -18.4% | 15.84% | 14.90% | 14.21% | 2.60% | 3.65% | 4.56% | 0.0208 | 0.0851 | 0.0% |
+| **D8_TH_0_7** | 275,881 | -14.8% | 15.92% | 15.46% | 14.73% | 2.56% | 3.78% | 4.71% | 0.0242 | 0.0821 | 0.0% |
+| **D8_TH_1_0** | 286,732 | -11.5% | 16.44% | 15.82% | 14.84% | 2.68% | 3.98% | 4.91% | 0.0243 | 0.0861 | 0.0% |
+| **D10_UNFILTERED** | 378,226 | 0.0% | **20.52%** | **18.54%** | **17.55%** | 2.76% | 4.69% | **6.09%** | 0.0198 | 0.0973 | 0.0% |
+| **D10_TH_0_3** | 291,416 | -23.0% | 18.12% | 16.77% | 15.80% | 2.64% | 4.34% | 5.56% | 0.0217 | 0.0915 | 0.0% |
+| **D10_TH_0_5** | 311,833 | -17.6% | 18.52% | 17.25% | 16.12% | 2.96% | 4.50% | 5.52% | 0.0275 | 0.0933 | 0.0% |
+| **D10_TH_0_7** | 325,707 | -13.9% | 19.12% | 17.63% | 16.52% | 2.84% | **4.78%** | 5.76% | 0.0264 | 0.0977 | 0.0% |
+| **D10_TH_1_0** | 337,861 | -10.7% | 19.16% | 17.60% | 16.75% | 2.92% | 4.69% | 5.76% | 0.0244 | 0.0976 | 0.0% |
+| **D8_RANK1_ONLY** | 171,874 | -46.9% | 15.72% | 14.40% | 13.68% | 2.00% | 3.41% | 4.32% | 0.0151 | 0.0723 | 0.0% |
+| **D10_RANK1_ONLY** | 207,232 | -45.2% | 17.88% | 16.27% | 15.42% | 2.84% | 4.32% | 5.09% | 0.0229 | 0.0739 | 0.0% |
 
-### 3.2 Candidate Budget Scaling Profile (Recall@10 Across Budgets)
+### 3.3 Candidate Budget Scaling Profile (TargetRecall@10 Across Candidate Budgets)
 
 | Condition | $N=50$ | $N=80$ | $N=100$ | $N=200$ | $N=500$ | $N=1000$ |
 |---|---|---|---|---|---|---|
-| **D8_UNFILTERED** | 8.84% | 11.56% | 12.80% | 18.20% | 29.80% | 47.48% |
-| **D8_TH_0_3** | 7.92% | 9.96% | 11.16% | 15.56% | 27.60% | 43.88% |
-| **D8_TH_0_5** | 8.24% | 10.36% | 11.44% | 15.84% | 28.08% | 44.52% |
-| **D8_TH_0_7** | 8.52% | 10.64% | 11.76% | 15.92% | 28.52% | 45.48% |
-| **D8_TH_1_0** | 8.68% | 10.84% | 11.96% | 16.44% | 29.24% | 46.12% |
-| **D10_UNFILTERED** | **10.56%** | **13.52%** | **15.00%** | **20.52%** | **33.32%** | **50.68%** |
-| **D10_TH_0_3** | 9.48% | 12.04% | 13.08% | 18.12% | 30.64% | 48.08% |
-| **D10_TH_0_5** | 9.88% | 12.44% | 13.56% | 18.52% | 31.40% | 48.64% |
-| **D10_TH_0_7** | 10.20% | 12.80% | 13.92% | 19.12% | 32.28% | 49.60% |
-| **D10_TH_1_0** | 10.28% | 12.84% | 13.96% | 19.16% | 32.40% | 49.76% |
-| **D8_RANK1_ONLY** | 7.64% | 9.88% | 11.04% | 15.72% | 26.68% | 42.60% |
-| **D10_RANK1_ONLY** | 9.48% | 11.92% | 13.04% | 17.88% | 30.28% | 47.76% |
+| **D8_UNFILTERED** | 7.28% | 10.12% | 11.64% | 18.20% | 31.08% | 46.52% |
+| **D8_TH_0_3** | 6.48% | 8.84% | 9.88% | 15.56% | 27.48% | 42.40% |
+| **D8_TH_0_5** | 6.52% | 9.00% | 10.56% | 15.84% | 28.92% | 43.60% |
+| **D8_TH_0_7** | 6.60% | 9.60% | 10.88% | 15.92% | 29.12% | 45.00% |
+| **D8_TH_1_0** | 6.96% | 9.64% | 11.36% | 16.44% | 29.68% | 45.20% |
+| **D10_UNFILTERED** | **8.80%** | **11.60%** | **13.32%** | **20.52%** | **34.24%** | **51.40%** |
+| **D10_TH_0_3** | 8.04% | 10.32% | 11.84% | 18.12% | 31.32% | 46.44% |
+| **D10_TH_0_5** | 8.28% | 11.00% | 12.20% | 18.52% | 31.84% | 47.36% |
+| **D10_TH_0_7** | 8.28% | 10.88% | 12.52% | 19.12% | 32.72% | 47.80% |
+| **D10_TH_1_0** | 8.16% | 10.56% | 12.36% | 19.16% | 33.84% | 49.76% |
+| **D8_RANK1_ONLY** | 6.44% | 8.84% | 9.88% | 15.72% | 26.24% | 39.76% |
+| **D10_RANK1_ONLY** | 7.68% | 10.44% | 12.24% | 17.88% | 30.32% | 44.68% |
 
 ---
 
 ## 4. Confirmatory Statistical Inference & Experimental Analysis (Task T5)
 
 ### 4.1 Pre-Registered Primary Confirmatory Hypothesis Test
-The pre-registered confirmatory test evaluates whether Depth-10 Unfiltered achieves a statistically significant, operationally meaningful improvement over Depth-8 Unfiltered on Recall@10 at candidate budget $N=200$:
+The pre-registered confirmatory test evaluates whether Depth-10 Unfiltered achieves a statistically significant, operationally meaningful improvement over Depth-8 Unfiltered on TargetRecall@10 at candidate budget $N=200$:
 
-$$\Delta_{\text{primary}}(q_i) = \text{Recall@10}_{\text{D10\_UNFILTERED}}(q_i, N=200) - \text{Recall@10}_{\text{D8\_UNFILTERED}}(q_i, N=200)$$
+$$\Delta_{\text{primary}}(q_i) = \text{TargetRecall@10}_{\text{D10\_UNFILTERED}}(q_i, N=200) - \text{TargetRecall@10}_{\text{D8\_UNFILTERED}}(q_i, N=200)$$
 
 - **Observed Sample Mean Effect ($\bar{\Delta}_{\text{obs}}$):** **$+2.32\text{ percentage points}$** (20.52% vs 18.20%).
 - **Relative Improvement:** $+12.75\%$.
@@ -184,19 +203,19 @@ $$\Delta_{\text{primary}}(q_i) = \text{Recall@10}_{\text{D10\_UNFILTERED}}(q_i, 
 ### 4.2 Stratified Sensitivity Analysis (White vs Black Probe Queries)
 Independent bootstrap confidence intervals evaluated across query color strata verify balanced performance across sides to move:
 - **White Query Stratum ($n_W = 139$ queries):**
-  - Mean Recall@10: D10 = 20.86%, D8 = 18.78% ($\bar{\Delta}_W = +2.08\text{ pp}$).
+  - Mean TargetRecall@10 @ N=200: D10 = 20.86%, D8 = 18.78% ($\bar{\Delta}_W = +2.08\text{ pp}$).
   - Stratified Bootstrap 95% CI: $[+0.12, +4.10]\text{ pp}$ ($p < 0.05$).
 - **Black Query Stratum ($n_B = 111$ queries):**
-  - Mean Recall@10: D10 = 20.09%, D8 = 17.48% ($\bar{\Delta}_B = +2.61\text{ pp}$).
+  - Mean TargetRecall@10 @ N=200: D10 = 20.09%, D8 = 17.48% ($\bar{\Delta}_B = +2.61\text{ pp}$).
   - Stratified Bootstrap 95% CI: $[+0.25, +4.95]\text{ pp}$ ($p < 0.05$).
 - *Interpretation:* The retrieval gain is uniform and symmetrical across both White and Black probes, confirming that Stockfish 19's search depth scaling does not favor a specific side to move.
 
 ### 4.3 Factorial Interaction Analysis (Depth $\times$ Threshold)
-Query-level interaction contrasts ($\Delta_{\text{interaction}}(q_i; \theta)$) evaluate whether filtering thresholds affect Depth 10 differently from Depth 8:
+Query-level interaction contrasts ($\Delta_{\text{interaction}}(q_i; \theta)$) evaluate whether filtering thresholds affect Depth 10 differently from Depth 8 on TargetRecall@10 at $N=200$:
 
 $$\Delta_{\text{interaction}}(q_i; \theta) = \left[ Y_{\text{D10},\theta}(q_i) - Y_{\text{D10},\text{Unf}}(q_i) \right] - \left[ Y_{\text{D8},\theta}(q_i) - Y_{\text{D8},\text{Unf}}(q_i) \right]$$
 
-| Threshold ($\theta$) | D8 Recall Change ($\Delta_{\text{D8}}$) | D10 Recall Change ($\Delta_{\text{D10}}$) | Mean Interaction ($\Delta_{\text{interaction}}$) | Bootstrap 95% CI |
+| Threshold ($\theta$) | D8 TargetRecall Change ($\Delta_{\text{D8}}$) | D10 TargetRecall Change ($\Delta_{\text{D10}}$) | Mean Interaction ($\Delta_{\text{interaction}}$) | Bootstrap 95% CI |
 |---|---|---|---|---|
 | **0.3 pawns** | -2.64 pp | -2.40 pp | **+0.24 pp** | $[-0.88, +1.36]\text{ pp}$ |
 | **0.5 pawns** | -2.36 pp | -2.00 pp | **+0.36 pp** | $[-0.72, +1.44]\text{ pp}$ |
@@ -216,12 +235,12 @@ To assess candidate suitability for downstream Relaxed Mutual KNN graph construc
 
 | Condition | $K$ | Agreement with D16 | Jaccard with D16 | Jaccard with D8 | Shared Intersect | Rank Displacement | Reciprocal MNN (Strict) | Reciprocal MNN (Relaxed) |
 |---|---|---|---|---|---|---|---|---|
-| **D8_UNFILTERED** | 10 | 0.0228 | 0.0118 | 1.0000 | 10 | 0.00 | 0.2224 | 0.2784 |
+| **D8_UNFILTERED** | 10 | 0.0228 | 0.0124 | 1.0000 | 10 | 0.00 | 0.1396 | 0.1828 |
 | **D8_UNFILTERED** | 25 | 0.0390 | 0.0211 | 1.0000 | 25 | 0.00 | 0.1888 | 0.2366 |
-| **D8_UNFILTERED** | 40 | 0.0529 | 0.0294 | 1.0000 | 40 | 0.00 | 0.1645 | 0.2104 |
-| **D10_UNFILTERED** | 10 | 0.0276 | 0.0145 | 0.0435 | 1 | 3.20 | 0.1672 | 0.2208 |
+| **D8_UNFILTERED** | 40 | 0.0509 | 0.0277 | 1.0000 | 40 | 0.00 | 0.2120 | 0.2700 |
+| **D10_UNFILTERED** | 10 | 0.0276 | 0.0153 | 0.0342 | 1 | 3.06 | 0.0952 | 0.1260 |
 | **D10_UNFILTERED** | 25 | 0.0469 | 0.0260 | 0.0528 | 2 | 8.16 | 0.1390 | 0.1803 |
-| **D10_UNFILTERED** | 40 | 0.0599 | 0.0337 | 0.0560 | 3 | 13.12 | 0.1246 | 0.1652 |
+| **D10_UNFILTERED** | 40 | 0.0609 | 0.0338 | 0.0647 | 5 | 13.54 | 0.1651 | 0.2180 |
 | **D10_TH_0_3** | 25 | 0.0434 | 0.0244 | 0.0418 | 2 | 7.85 | **0.1938** | **0.2478** |
 | **D10_TH_0_5** | 25 | 0.0450 | 0.0255 | 0.0451 | 2 | 8.13 | **0.1747** | **0.2222** |
 | **D10_TH_0_7** | 25 | **0.0478** | **0.0272** | 0.0451 | 2 | 7.55 | **0.1698** | **0.2179** |
@@ -231,15 +250,15 @@ To assess candidate suitability for downstream Relaxed Mutual KNN graph construc
 
 ### 5.2 Key Neighbourhood Insights
 1. **Depth 10 Systematically Outperforms Depth 8 on Reference Ground Truth**:
-   - At $K=25$, Agreement with D16 ground truth increases from **0.0390 (D8)** to **0.0469 (D10)** (+20.3% relative improvement).
-   - Reference Jaccard overlap increases from **0.0211 (D8)** to **0.0260 (D10)** (+23.2% relative improvement).
+   - At $K=25$, Agreement with D16 ground truth increases from **0.0390 (D8)** to **0.0469 (D10)** (+20.3% relative improvement). Note that this metric is identically represented by Top-25 Reference Yield ($3.90\% \to 4.69\%$).
+   - Reference Jaccard overlap increases from **0.0211 (D8)** to **0.0260 (D10)** (+23.2% relative improvement). Jaccard summarizes the exact same intersection using a union denominator ($2K - I$).
 2. **Score Filtering Dramatically Improves Edge Reversibility (Reciprocal MNN)**:
-   - For unfiltered D10 at $K=25$, strict edge reversibility is **0.1390** (13.9% of edges are bidirectional).
+   - For unfiltered D10 at $K=25$, strict edge reversibility is **0.1390** (13.9% of directed probe edges are bidirectional).
    - Under threshold filtering $\theta = 0.7$, reversibility jumps to **0.1698** (+22.2% increase).
    - Under threshold filtering $\theta = 0.3$, reversibility jumps to **0.1938** (+39.4% increase).
    - *Reason:* Unfiltered sub-variations introduce low-weight spurious tokens that create one-way reachability bridges. Score filtering prunes these unviable tactical lines, sharpening neighbourhood symmetry.
 3. **Inter-System Divergence (D8 vs D10)**:
-   - The Jaccard overlap between D8 and D10 candidate neighbourhoods is only **0.04 - 0.05** (sharing only 2–3 neighbours out of 25).
+   - The Jaccard overlap between D8 and D10 candidate neighbourhoods is only **0.04 - 0.05** (sharing only 2 neighbours out of 25).
    - Because Depth 10 sees 2 plies deeper into tactical branches, it resolves tactical ambiguities that Depth 8 misidentifies, explaining why D10 achieves substantially higher agreement with Depth 16 despite low direct overlap with Depth 8.
 
 ---
@@ -252,7 +271,7 @@ Evaluated against the pre-registered decision matrix (§8.1):
 | Tier | Evaluation Metric | Empirical Result | Outcome Criteria |
 |---|---|---|---|
 | **Tier 1: Statistical Evidence** | Paired sign-flip permutation $p$ & Bootstrap 95% CI | **$p = 0.0253 < 0.05$**, **$\text{CI}_{2.5\%} = +0.36 > 0.0$** | **SIGNIFICANT** |
-| **Tier 2: Practical Gain** | Mean Recall@10 gain ($\bar{\Delta}$) at $N=200$ | **$+2.32\text{ percentage points}$** | **SUBSTANTIAL ($\ge +1.5\text{ pp}$)** |
+| **Tier 2: Practical Gain** | Mean TargetRecall@10 gain ($\bar{\Delta}$) at $N=200$ | **$+2.32\text{ percentage points}$** | **SUBSTANTIAL ($\ge +1.5\text{ pp}$)** |
 | **Tier 3: Feasibility Gate** | Wall-clock batch runtime & pilot projection | **$4.99\text{ min pilot}$**, **$4.88\text{ min actual}$** | **PASS ($\le 20.0\text{ min}$)** |
 
 **Decision Outcome:**
@@ -263,19 +282,21 @@ Evaluated against the pre-registered decision matrix (§8.1):
 Because threshold selection on $Q_{250}$ is subject to in-sample selection bias, threshold designations are classified as **provisional research recommendations pending independent validation** (§8.2):
 - **Primary Provisional Candidate Configuration ($\theta^* = 0.7\text{ pawns}$):**
   - Posting reduction: **$-13.9\%$** (52,519 postings eliminated).
-  - Recall preservation: **19.12% vs 20.52%** ($93.2\%$ recall preserved).
-  - Precision / Reference Yield: Top-25 Yield increases from 4.69% to **4.78%**; Top-40 Yield increases from 5.99% to **6.08%**.
-  - Ground truth agreement: **Highest of all tested conditions** (Agreement: 0.0478, Jaccard: 0.0272).
+  - Recall preservation: **19.12% vs 20.52%** ($93.2\%$ TargetRecall@10 preserved).
+  - Precision / Reference Yield: Top-25 Yield increases from 4.69% to **4.78%** (identically expressed as Agreement with D16 increasing from 0.0469 to **0.0478**); Top-40 Yield shifts from 6.09% (unfiltered) to **5.76%** (at $\theta = 0.7$). Note: Top-K Yield and Agreement with D16 represent the exact same underlying candidate intersection (scaled as percentage vs proportion), not independent corroborating metrics.
+  - Ground truth agreement: **Highest of all tested conditions at $K=25$** (Agreement: **0.0478**, Jaccard: **0.0272**).
+  - Reversal between $K=25$ and $K=40$: At $K=25$, score filtering ($\theta = 0.7$) concentrates candidate density on high-confidence tactical neighbours, improving reference fidelity (4.78% vs 4.69%). However, at wider neighbourhood $K=40$, filtering out secondary variations slightly narrows broader candidate pool coverage compared to unfiltered search (5.76% vs 6.09%).
   - Reciprocal edge preservation: Improves by **+22.2%** (0.1390 $\to$ 0.1698).
 - **Secondary Memory-Constrained Candidate ($\theta = 0.5\text{ pawns}$):**
   - Posting reduction: **$-17.6\%$** (meets the $\ge 15.0\%$ sparsity threshold).
   - Recall preservation: **18.52%** ($90.3\%$ preserved).
+  - Precision / Reference Yield: Top-25 Yield is **4.50%** (Agreement: **0.0450**), Top-40 Yield is **5.52%** (Agreement: **0.0552**).
   - Reciprocal edge preservation: Improves by **+25.7%** (0.1390 $\to$ 0.1747).
 
 ### 6.3 Decision 3: Graph Construction Parameter Recommendation ($K \in \{10, 25, 40\}$)
-- **$K = 10$:** Exhibits highest edge reversibility (22.1% relaxed), but candidate coverage is too narrow for community detection.
-- **$K = 25$:** Optimal trade-off between reference fidelity (Agreement: 0.0478, Jaccard: 0.0272), edge reversibility (21.8% relaxed), and neighbourhood density.
-- **$K = 40$:** Provides widest candidate coverage (Agreement: 0.0608), but reversibility drops to 16.5%.
+- **$K = 10$:** Candidate coverage is too narrow for community detection (Agreement: 0.0276), capturing only ~0.28 reference positions per query.
+- **$K = 25$:** Optimal trade-off between reference fidelity (Agreement: **0.0478**, Jaccard: **0.0272** for D10_TH_0_7), edge reversibility (21.8% relaxed for D10_TH_0_7, 18.0% unfiltered), and neighbourhood density.
+- **$K = 40$:** Provides widest candidate coverage (Agreement: 0.0609 for D10_UNFILTERED, 0.0576 for D10_TH_0_7), but edge reversibility is diluted across distant candidates (16.5% strict, 21.8% relaxed for D10_UNFILTERED) and candidate density is diluted across weaker distant tactical matches.
 - **Recommendation:** Advance $K = 25$ as the primary candidate neighbourhood size for the subsequent Relaxed Mutual KNN graph validation phase.
 
 ### 6.4 Decision 4: Evidence-Based Warrant for Downstream Graph Validation
