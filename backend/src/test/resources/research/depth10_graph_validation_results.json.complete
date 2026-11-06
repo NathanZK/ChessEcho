@@ -1,0 +1,8 @@
+{
+  "targetFile" : "depth10_graph_validation_results.json",
+  "sha256" : "2f791ea180181b7ca450bee02cc6f13b7a30f8181bc0fa1f3bdbc506e0df07cc",
+  "recordCount" : 9,
+  "matrix" : "3x3",
+  "generatedAt" : "2026-11-06T23:03:42.115101Z",
+  "status" : "COMPLETE_GATE_FAILURE"
+}
