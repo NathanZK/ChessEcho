@@ -94,7 +94,10 @@ concrete adapter and it exists only inside the development allowlist.
   never exposes the raw secret.
 - **`CsrfEnforcementInterceptor`** enforces double-submit CSRF on the
   state-changing endpoints (`POST /api/logout`, `POST /api/dev/session`,
-  `POST /api/accounts`, `POST /api/games/import`, `POST /api/register`, and
+  `POST /api/accounts`, `POST /api/games/import`, `POST /api/games/{id}/analyze`,
+  `POST /api/puzzles/attempt`, `POST /api/puzzles/events`,
+  `POST /api/weaknesses/recurring/discover`,
+  `POST /api/weaknesses/recurring/jobs/{jobId}/cancel`, `POST /api/register`, and
   `POST /api/login`), comparing the
   `X-XSRF-TOKEN` header to the `XSRF-TOKEN` cookie in constant time
   (`MessageDigest.isEqual`). `GET`, `HEAD`, and `OPTIONS` (including CORS

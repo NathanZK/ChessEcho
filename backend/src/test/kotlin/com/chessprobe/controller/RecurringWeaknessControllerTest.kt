@@ -12,8 +12,10 @@ import com.chessprobe.dto.ClusterMemberPositionsResponse
 import com.chessprobe.dto.RecurringDiscoveryJobResponse
 import com.chessprobe.dto.RecurringDiscoveryRequest
 import com.chessprobe.dto.RecurringWeaknessResponse
+import com.chessprobe.service.AccountNotFoundException
 import com.chessprobe.service.AccountOwnershipService
 import com.chessprobe.service.AccountSelectionRequiredException
+import com.chessprobe.service.ForbiddenAccountException
 import com.chessprobe.service.auth.AuthenticatedPrincipal
 import com.chessprobe.service.weakness.RecurringWeaknessDiscoveryService
 import com.chessprobe.web.UnauthenticatedException
@@ -22,7 +24,10 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
+import org.mockito.kotlin.any
+import org.mockito.kotlin.eq
 import org.springframework.http.HttpStatus
 import org.springframework.web.server.ResponseStatusException
 import java.time.Instant
@@ -90,7 +95,7 @@ class RecurringWeaknessControllerTest {
                 createdAt = Instant.now(),
                 updatedAt = Instant.now(),
             )
-        `when`(discoveryService.triggerDiscovery(testAccount, request)).thenReturn(jobResponse)
+        `when`(discoveryService.triggerDiscovery(testAccount, request, principal.appUserId)).thenReturn(jobResponse)
 
         val response = controller.triggerDiscovery(request, principal)
         assertEquals(HttpStatus.ACCEPTED, response.statusCode)
@@ -126,100 +131,113 @@ class RecurringWeaknessControllerTest {
     }
 
     @Test
-    fun `GET job status returns 200 OK for existing job`() {
+    fun `GET job status returns the job for its authenticated initiator`() {
         val jobId = UUID.randomUUID()
-        val jobResponse =
-            RecurringDiscoveryJobResponse(
-                jobId = jobId,
-                accountId = testAccount.id,
-                status = DiscoveryJobStatus.PROCESSING.name,
-                progressPercent = 40,
-                stage = DiscoveryStage.EVALUATION.name,
-                errorMessage = null,
-                createdAt = Instant.now(),
-                updatedAt = Instant.now(),
-            )
-        `when`(discoveryService.getJob(jobId)).thenReturn(jobResponse)
+        val principal = principal()
+        `when`(discoveryService.getAuthorizedJob(eq(jobId), eq(principal.appUserId), eq(null), any()))
+            .thenReturn(jobResponse(jobId, DiscoveryJobStatus.PROCESSING))
 
-        val response = controller.getJobStatus(jobId, null)
+        val response = controller.getJobStatus(jobId, null, principal)
         assertEquals(HttpStatus.OK, response.statusCode)
         assertEquals(DiscoveryJobStatus.PROCESSING.name, response.body?.status)
     }
 
     @Test
-    fun `GET job status throws NoSuchElementException when job missing`() {
+    fun `GET job status returns the job for a guest presenting its access token`() {
         val jobId = UUID.randomUUID()
-        `when`(discoveryService.getJob(jobId)).thenReturn(null)
+        `when`(discoveryService.getAuthorizedJob(eq(jobId), eq(null), eq("guest-token"), any()))
+            .thenReturn(jobResponse(jobId, DiscoveryJobStatus.PROCESSING))
 
-        assertThrows<NoSuchElementException> {
-            controller.getJobStatus(jobId, null)
-        }
+        val response = controller.getJobStatus(jobId, "guest-token", null)
+        assertEquals(HttpStatus.OK, response.statusCode)
     }
 
     @Test
-    fun `POST cancel job returns 200 OK with cancelled job response`() {
+    fun `GET job status rejects anonymous callers without a token before reading the job`() {
         val jobId = UUID.randomUUID()
-        val jobResponse =
-            RecurringDiscoveryJobResponse(
-                jobId = jobId,
-                accountId = testAccount.id,
-                status = DiscoveryJobStatus.CANCELLED.name,
-                progressPercent = 40,
-                stage = DiscoveryStage.CANCELLED.name,
-                errorMessage = null,
-                createdAt = Instant.now(),
-                updatedAt = Instant.now(),
-            )
-        `when`(discoveryService.getJob(jobId)).thenReturn(jobResponse)
-        `when`(accountOwnershipService.resolvePrivateRead(Platform.CHESS_COM, "testplayer", null)).thenReturn(testAccount)
-        `when`(discoveryService.cancelJob(jobId, testAccount)).thenReturn(jobResponse)
 
-        val response = controller.cancelJob(jobId, null, "testplayer", null)
+        assertThrows<UnauthenticatedException> { controller.getJobStatus(jobId, null, null) }
+        assertThrows<UnauthenticatedException> { controller.getJobStatus(jobId, "  ", null) }
+        verifyNoInteractions(discoveryService, accountOwnershipService)
+    }
+
+    @Test
+    fun `GET job status propagates non-initiator rejection`() {
+        val jobId = UUID.randomUUID()
+        val principal = principal()
+        `when`(discoveryService.getAuthorizedJob(eq(jobId), eq(principal.appUserId), eq(null), any()))
+            .thenThrow(ForbiddenAccountException("not initiator"))
+
+        assertThrows<ForbiddenAccountException> { controller.getJobStatus(jobId, null, principal) }
+    }
+
+    @Test
+    fun `GET job status throws NoSuchElementException when job missing`() {
+        val jobId = UUID.randomUUID()
+        val principal = principal()
+        `when`(
+            discoveryService.getAuthorizedJob(eq(jobId), eq(principal.appUserId), eq(null), any()),
+        ).thenThrow(NoSuchElementException("missing"))
+
+        assertThrows<NoSuchElementException> { controller.getJobStatus(jobId, null, principal) }
+    }
+
+    @Test
+    fun `POST cancel job cancels for the authenticated initiator`() {
+        val jobId = UUID.randomUUID()
+        val principal = principal()
+        `when`(discoveryService.cancelAuthorizedJob(eq(jobId), eq(principal.appUserId), eq(null), any()))
+            .thenReturn(jobResponse(jobId, DiscoveryJobStatus.CANCELLED))
+
+        val response = controller.cancelJob(jobId, null, principal)
         assertEquals(HttpStatus.OK, response.statusCode)
         assertEquals(DiscoveryJobStatus.CANCELLED.name, response.body?.status)
     }
 
     @Test
-    fun `POST cancel job throws AccountSelectionRequiredException when authenticated caller provides username`() {
+    fun `POST cancel job cancels for a guest presenting its access token`() {
         val jobId = UUID.randomUUID()
-        val principal = AuthenticatedPrincipal(appUserId = UUID.randomUUID(), devPrincipal = false)
-        val jobResponse =
-            RecurringDiscoveryJobResponse(
-                jobId = jobId,
-                accountId = testAccount.id,
-                status = DiscoveryJobStatus.PROCESSING.name,
-                progressPercent = 40,
-                stage = DiscoveryStage.EVALUATION.name,
-                errorMessage = null,
-                createdAt = Instant.now(),
-                updatedAt = Instant.now(),
-            )
-        `when`(discoveryService.getJob(jobId)).thenReturn(jobResponse)
+        `when`(discoveryService.cancelAuthorizedJob(eq(jobId), eq(null), eq("guest-token"), any()))
+            .thenReturn(jobResponse(jobId, DiscoveryJobStatus.CANCELLED))
 
-        assertThrows<AccountSelectionRequiredException> {
-            controller.cancelJob(jobId, testAccount.id, "testplayer", principal)
-        }
+        val response = controller.cancelJob(jobId, "guest-token", null)
+        assertEquals(HttpStatus.OK, response.statusCode)
     }
 
     @Test
-    fun `POST cancel job throws UnauthenticatedException when unauthenticated caller provides accountId`() {
+    fun `POST cancel job rejects anonymous callers without a token before touching the job`() {
         val jobId = UUID.randomUUID()
-        val jobResponse =
-            RecurringDiscoveryJobResponse(
-                jobId = jobId,
-                accountId = testAccount.id,
-                status = DiscoveryJobStatus.PROCESSING.name,
-                progressPercent = 40,
-                stage = DiscoveryStage.EVALUATION.name,
-                errorMessage = null,
-                createdAt = Instant.now(),
-                updatedAt = Instant.now(),
-            )
-        `when`(discoveryService.getJob(jobId)).thenReturn(jobResponse)
 
-        assertThrows<UnauthenticatedException> {
-            controller.cancelJob(jobId, testAccount.id, null, null)
+        assertThrows<UnauthenticatedException> { controller.cancelJob(jobId, null, null) }
+        verifyNoInteractions(discoveryService, accountOwnershipService)
+    }
+
+    @Test
+    fun `job endpoints pass an account-ownership check that uses the caller's connections`() {
+        val jobId = UUID.randomUUID()
+        val principal = principal()
+        val ownedAccount = UUID.randomUUID()
+        `when`(accountOwnershipService.isConnected(principal, ownedAccount)).thenReturn(true)
+        val captured = mutableListOf<(UUID) -> Boolean>()
+        `when`(discoveryService.cancelAuthorizedJob(eq(jobId), eq(principal.appUserId), eq(null), any())).thenAnswer {
+            captured += it.getArgument<(UUID) -> Boolean>(3)
+            jobResponse(jobId, DiscoveryJobStatus.CANCELLED)
         }
+
+        controller.cancelJob(jobId, null, principal)
+
+        assertEquals(true, captured.single()(ownedAccount))
+        assertEquals(false, captured.single()(UUID.randomUUID()))
+    }
+
+    @Test
+    fun `POST cancel job propagates non-initiator rejection`() {
+        val jobId = UUID.randomUUID()
+        val principal = principal()
+        `when`(discoveryService.cancelAuthorizedJob(eq(jobId), eq(principal.appUserId), eq(null), any()))
+            .thenThrow(ForbiddenAccountException("not initiator"))
+
+        assertThrows<ForbiddenAccountException> { controller.cancelJob(jobId, null, principal) }
     }
 
     @Test
@@ -420,6 +438,34 @@ class RecurringWeaknessControllerTest {
     }
 
     @Test
+    fun `GET cluster positions returns 403 for an authenticated non-owner`() {
+        val clusterId = UUID.randomUUID()
+        val principal = principal()
+        `when`(discoveryService.getClusterAccountId(clusterId)).thenReturn(testAccount.id)
+        `when`(accountOwnershipService.resolvePrivateRead(testAccount.id, principal))
+            .thenThrow(ForbiddenAccountException("not owner"))
+
+        assertThrows<ForbiddenAccountException> {
+            controller.getClusterPositions(clusterId, 0, 20, false, null, principal)
+        }
+    }
+
+    @Test
+    fun `GET cluster positions returns 404 when the requested account does not exist`() {
+        val clusterId = UUID.randomUUID()
+        val missingAccountId = UUID.randomUUID()
+        val principal = principal()
+        `when`(accountOwnershipService.resolvePrivateRead(missingAccountId, principal))
+            .thenThrow(AccountNotFoundException("missing"))
+
+        val ex =
+            assertThrows<ResponseStatusException> {
+                controller.getClusterPositions(clusterId, 0, 20, false, missingAccountId, principal)
+            }
+        assertEquals(HttpStatus.NOT_FOUND, ex.statusCode)
+    }
+
+    @Test
     fun `GET cluster positions forwards playableOnly parameter`() {
         val clusterId = UUID.randomUUID()
         val principal = AuthenticatedPrincipal(appUserId = UUID.randomUUID(), devPrincipal = false)
@@ -441,4 +487,20 @@ class RecurringWeaknessControllerTest {
         assertEquals(HttpStatus.OK, response.statusCode)
         assertEquals(0L, response.body?.totalElements)
     }
+
+    private fun jobResponse(
+        jobId: UUID,
+        status: DiscoveryJobStatus,
+    ) = RecurringDiscoveryJobResponse(
+        jobId = jobId,
+        accountId = testAccount.id,
+        status = status.name,
+        progressPercent = 40,
+        stage = DiscoveryStage.EVALUATION.name,
+        errorMessage = null,
+        createdAt = Instant.now(),
+        updatedAt = Instant.now(),
+    )
+
+    private fun principal() = AuthenticatedPrincipal(appUserId = UUID.randomUUID(), devPrincipal = false)
 }

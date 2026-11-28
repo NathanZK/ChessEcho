@@ -30,6 +30,11 @@ class SessionWebConfig(
                 "/api/accounts",
                 "/api/accounts/*/connection",
                 "/api/games/import",
+                "/api/games/*/analyze",
+                "/api/puzzles/attempt",
+                "/api/puzzles/events",
+                "/api/weaknesses/recurring/discover",
+                "/api/weaknesses/recurring/jobs/*/cancel",
             )
     }
 }

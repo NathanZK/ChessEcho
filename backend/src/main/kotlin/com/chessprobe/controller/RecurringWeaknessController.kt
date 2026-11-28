@@ -7,6 +7,7 @@ import com.chessprobe.dto.ClusterMemberPositionsResponse
 import com.chessprobe.dto.RecurringDiscoveryJobResponse
 import com.chessprobe.dto.RecurringDiscoveryRequest
 import com.chessprobe.dto.RecurringWeaknessResponse
+import com.chessprobe.service.AccountNotFoundException
 import com.chessprobe.service.AccountOwnershipService
 import com.chessprobe.service.AccountSelectionRequiredException
 import com.chessprobe.service.auth.AuthenticatedPrincipal
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestAttribute
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
@@ -41,38 +43,36 @@ class RecurringWeaknessController(
         principal: AuthenticatedPrincipal?,
     ): ResponseEntity<RecurringDiscoveryJobResponse> {
         val account = resolveAccount(request.accountId, request.username, principal)
-        val job = discoveryService.triggerDiscovery(account, request)
+        val job = discoveryService.triggerDiscovery(account, request, principal?.appUserId)
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(job)
     }
 
     @GetMapping("/jobs/{jobId}")
     fun getJobStatus(
         @PathVariable jobId: UUID,
+        @RequestHeader(name = GUEST_JOB_TOKEN_HEADER, required = false) guestAccessToken: String?,
         @OptionalAuthenticatedPrincipal
         @RequestAttribute(name = SessionAuthenticationFilter.PRINCIPAL_ATTRIBUTE, required = false)
         principal: AuthenticatedPrincipal?,
     ): ResponseEntity<RecurringDiscoveryJobResponse> {
-        val job = discoveryService.getJob(jobId) ?: throw NoSuchElementException("Job $jobId not found")
-        if (principal != null) {
-            accountOwnershipService.resolvePrivateRead(job.accountId, principal)
-        }
-        return ResponseEntity.ok(job)
+        requireCredentials(principal, guestAccessToken)
+        return ResponseEntity.ok(
+            discoveryService.getAuthorizedJob(jobId, principal?.appUserId, guestAccessToken, ownsAccount(principal)),
+        )
     }
 
     @PostMapping("/jobs/{jobId}/cancel")
     fun cancelJob(
         @PathVariable jobId: UUID,
-        @RequestParam(required = false) accountId: UUID?,
-        @RequestParam(required = false) username: String?,
+        @RequestHeader(name = GUEST_JOB_TOKEN_HEADER, required = false) guestAccessToken: String?,
         @OptionalAuthenticatedPrincipal
         @RequestAttribute(name = SessionAuthenticationFilter.PRINCIPAL_ATTRIBUTE, required = false)
         principal: AuthenticatedPrincipal?,
     ): ResponseEntity<RecurringDiscoveryJobResponse> {
-        val job = discoveryService.getJob(jobId) ?: throw NoSuchElementException("Job $jobId not found")
-        val targetAccountId = accountId ?: if (principal != null) job.accountId else null
-        val account = resolveAccount(targetAccountId, username, principal)
-        val cancelled = discoveryService.cancelJob(jobId, account)
-        return ResponseEntity.ok(cancelled)
+        requireCredentials(principal, guestAccessToken)
+        return ResponseEntity.ok(
+            discoveryService.cancelAuthorizedJob(jobId, principal?.appUserId, guestAccessToken, ownsAccount(principal)),
+        )
     }
 
     @GetMapping
@@ -117,7 +117,7 @@ class RecurringWeaknessController(
         val account =
             try {
                 accountOwnershipService.resolvePrivateRead(targetAccountId, principal)
-            } catch (_: Exception) {
+            } catch (_: AccountNotFoundException) {
                 throw ResponseStatusException(HttpStatus.NOT_FOUND, "Cluster $clusterId not found")
             }
 
@@ -130,6 +130,19 @@ class RecurringWeaknessController(
                 playableOnly = playableOnly,
             )
         return ResponseEntity.ok(response)
+    }
+
+    private fun ownsAccount(principal: AuthenticatedPrincipal?): (UUID) -> Boolean =
+        { accountId -> principal != null && accountOwnershipService.isConnected(principal, accountId) }
+
+    /** Fails closed before any job lookup, so anonymous callers cannot probe job IDs (a missing job also yields 401 without a session). */
+    private fun requireCredentials(
+        principal: AuthenticatedPrincipal?,
+        guestAccessToken: String?,
+    ) {
+        if (principal == null && guestAccessToken.isNullOrBlank()) {
+            throw UnauthenticatedException("Authentication or a valid discovery job token is required")
+        }
     }
 
     private fun resolveAccount(
@@ -154,4 +167,8 @@ class RecurringWeaknessController(
             }
             accountOwnershipService.resolvePrivateRead(Platform.CHESS_COM, username, null)
         }
+
+    companion object {
+        const val GUEST_JOB_TOKEN_HEADER = "X-Discovery-Job-Token"
+    }
 }

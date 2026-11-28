@@ -103,7 +103,8 @@ class PuzzleEventControllerHttpTest {
 
         mockMvc
             .post("/api/puzzles/events") {
-                cookie(Cookie("CHESSPROBE_SESSION", "valid-session"))
+                cookie(Cookie("CHESSPROBE_SESSION", "valid-session"), Cookie("XSRF-TOKEN", "csrf-test"))
+                header("X-XSRF-TOKEN", "csrf-test")
                 contentType = MediaType.APPLICATION_JSON
                 content =
                     """{"positionId":"${position.id}","playerColor":"WHITE","eventType":"$eventType","accountId":"${account.id}"}"""
@@ -137,7 +138,8 @@ class PuzzleEventControllerHttpTest {
 
         mockMvc
             .post("/api/puzzles/events") {
-                cookie(Cookie("CHESSPROBE_SESSION", "valid-session"))
+                cookie(Cookie("CHESSPROBE_SESSION", "valid-session"), Cookie("XSRF-TOKEN", "csrf-test"))
+                header("X-XSRF-TOKEN", "csrf-test")
                 contentType = MediaType.APPLICATION_JSON
                 content =
                     """
@@ -156,7 +158,8 @@ class PuzzleEventControllerHttpTest {
 
         mockMvc
             .post("/api/puzzles/events") {
-                cookie(Cookie("CHESSPROBE_SESSION", "valid-session"))
+                cookie(Cookie("CHESSPROBE_SESSION", "valid-session"), Cookie("XSRF-TOKEN", "csrf-test"))
+                header("X-XSRF-TOKEN", "csrf-test")
                 contentType = MediaType.APPLICATION_JSON
                 content =
                     """
@@ -183,7 +186,8 @@ class PuzzleEventControllerHttpTest {
 
         mockMvc
             .get("/api/puzzles/${position.id}/attempt-count") {
-                cookie(Cookie("CHESSPROBE_SESSION", "valid-session"))
+                cookie(Cookie("CHESSPROBE_SESSION", "valid-session"), Cookie("XSRF-TOKEN", "csrf-test"))
+                header("X-XSRF-TOKEN", "csrf-test")
                 param("accountId", account.id.toString())
                 param("playerColor", "WHITE")
             }.andExpect {
@@ -213,7 +217,8 @@ class PuzzleEventControllerHttpTest {
         whenever(identitySessionService.resolveSession("valid-session")).thenReturn(principal)
         mockMvc
             .get("/api/puzzles/${position.id}/attempt-count") {
-                cookie(Cookie("CHESSPROBE_SESSION", "valid-session"))
+                cookie(Cookie("CHESSPROBE_SESSION", "valid-session"), Cookie("XSRF-TOKEN", "csrf-test"))
+                header("X-XSRF-TOKEN", "csrf-test")
                 param("playerColor", "WHITE")
             }.andExpect {
                 status { isBadRequest() }
@@ -236,7 +241,8 @@ class PuzzleEventControllerHttpTest {
 
         mockMvc
             .post("/api/puzzles/events") {
-                cookie(Cookie("CHESSPROBE_SESSION", "valid-session"))
+                cookie(Cookie("CHESSPROBE_SESSION", "valid-session"), Cookie("XSRF-TOKEN", "csrf-test"))
+                header("X-XSRF-TOKEN", "csrf-test")
                 contentType = MediaType.APPLICATION_JSON
                 content =
                     """{"positionId":"${position.id}","playerColor":"WHITE","eventType":"SOLVED","accountId":"${account.id}"}"""
@@ -252,7 +258,8 @@ class PuzzleEventControllerHttpTest {
 
         mockMvc
             .post("/api/puzzles/events") {
-                cookie(Cookie("CHESSPROBE_SESSION", "valid-session"))
+                cookie(Cookie("CHESSPROBE_SESSION", "valid-session"), Cookie("XSRF-TOKEN", "csrf-test"))
+                header("X-XSRF-TOKEN", "csrf-test")
                 contentType = MediaType.APPLICATION_JSON
                 content =
                     """

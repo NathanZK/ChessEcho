@@ -40,6 +40,26 @@ class OwnerScopedCsrfIntegrationTest {
     }
 
     @Test
+    fun `browser mutations for analysis, puzzles and recurring discovery require a csrf pair`() {
+        val jobPath = "/api/weaknesses/recurring/jobs/${java.util.UUID.randomUUID()}/cancel"
+        listOf(
+            "/api/games/${java.util.UUID.randomUUID()}/analyze",
+            "/api/puzzles/attempt",
+            "/api/puzzles/events",
+            "/api/weaknesses/recurring/discover",
+            jobPath,
+        ).forEach { path ->
+            listOf(null to null, "csrf-a" to null, null to "csrf-a", "csrf-a" to "csrf-b").forEach { (cookie, header) ->
+                val response = mutate(path, cookie, header)
+                assertEquals(HttpStatus.FORBIDDEN, response.statusCode, "$path cookie=$cookie header=$header")
+                assertTrue(response.body.orEmpty().contains("CSRF_FAILED"), "$path must fail on CSRF: ${response.body}")
+            }
+            val matching = mutate(path, cookie = "csrf-a", header = "csrf-a")
+            assertFalse(matching.body.orEmpty().contains("CSRF_FAILED"), "matching CSRF must pass for $path: ${matching.body}")
+        }
+    }
+
+    @Test
     fun `matching csrf pair passes csrf before account authentication or import validation`() {
         val account = mutate("/api/accounts", cookie = "csrf-a", header = "csrf-a")
         val import = mutate("/api/games/import", cookie = "csrf-a", header = "csrf-a")

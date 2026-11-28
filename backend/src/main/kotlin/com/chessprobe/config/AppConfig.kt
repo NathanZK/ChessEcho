@@ -36,7 +36,7 @@ class AppConfig {
                     .addMapping("/**")
                     .allowedOrigins("http://localhost:3000", "http://127.0.0.1:3000")
                     .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
-                    .allowedHeaders("Content-Type", "X-XSRF-TOKEN")
+                    .allowedHeaders("Content-Type", "X-XSRF-TOKEN", "X-Discovery-Job-Token")
                     .allowCredentials(true)
             }
 

@@ -8,6 +8,7 @@ import com.chessprobe.service.AccountSelectionRequiredException
 import com.chessprobe.service.ActiveImportJobException
 import com.chessprobe.service.ForbiddenAccountException
 import com.chessprobe.service.PuzzleSubmissionConflictException
+import com.chessprobe.service.weakness.DiscoveryJobConflictException
 import com.chessprobe.web.CsrfException
 import com.chessprobe.web.DuplicateRegistrationException
 import com.chessprobe.web.InvalidCredentialsException
@@ -148,4 +149,10 @@ class GlobalExceptionHandler {
         ResponseEntity
             .status(HttpStatus.CONFLICT)
             .body(ErrorResponse(error = "CONFLICT", details = listOf(ex.message ?: "Active job exists")))
+
+    @ExceptionHandler(DiscoveryJobConflictException::class)
+    fun handleDiscoveryJobConflict(ex: DiscoveryJobConflictException): ResponseEntity<ErrorResponse> =
+        ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .body(ErrorResponse(error = "DISCOVERY_JOB_CONFLICT", details = listOf(ex.message ?: "Discovery job conflict")))
 }
