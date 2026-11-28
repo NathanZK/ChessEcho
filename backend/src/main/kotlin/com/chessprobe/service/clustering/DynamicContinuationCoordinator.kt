@@ -13,13 +13,17 @@ import com.chessprobe.service.StockfishExecutableResolver
 import com.chessprobe.service.StockfishService
 import com.chessprobe.service.continuation.TerminationReason
 import com.github.bhlangonijr.chesslib.Board
+import com.github.bhlangonijr.chesslib.Piece
+import com.github.bhlangonijr.chesslib.PieceType
+import com.github.bhlangonijr.chesslib.move.Move
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.DisposableBean
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.PageRequest
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.support.TransactionTemplate
 import java.io.BufferedReader
 import java.security.MessageDigest
 import java.time.Instant
@@ -47,12 +51,23 @@ class DynamicContinuationCoordinator(
     private val positionRepository: PositionRepository,
     private val stockfishService: StockfishService,
     private val properties: PositionClusteringProperties,
+    transactionTemplate: TransactionTemplate,
     @Value("\${chess.stockfish.path:stockfish}")
     private val stockfishPath: String = "stockfish",
     val queueCapacity: Int = 10000,
     private val engineDigestProvider: (() -> String)? = null,
 ) : DisposableBean {
     private val logger = LoggerFactory.getLogger(DynamicContinuationCoordinator::class.java)
+
+    /**
+     * Every repository write gets its own physical transaction (REQUIRES_NEW), even if a caller
+     * already holds one: the lease must commit and become visible to other workers on its own, and
+     * the Stockfish searches between writes must never extend a transaction this class opened.
+     */
+    private val writeTransaction =
+        TransactionTemplate(
+            requireNotNull(transactionTemplate.transactionManager) { "TransactionTemplate has no transaction manager" },
+        ).apply { propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW }
 
     val defaultConfigHash: String =
         computeConfigHash(
@@ -218,20 +233,20 @@ class DynamicContinuationCoordinator(
     ): TacticalContinuation {
         val board = Board()
         board.loadFromFen(rootFen)
-        for (uci in nominalMoves) {
-            val move =
-                board.legalMoves().find { it.toString() == uci }
-                    ?: throw IllegalArgumentException("Illegal nominal PV move '$uci' for FEN ${board.fen}")
-            board.doMove(move)
-        }
+        val uciNominalMoves =
+            nominalMoves.map { notation ->
+                val move = resolveLegalMove(board, notation)
+                board.doMove(move)
+                move.toString()
+            }
         val postNominalFen = board.fen
 
         if (board.isMated || board.isDraw || board.isStaleMate) {
             return TacticalContinuation(
                 achievedDepth = achievedDepth,
-                nominalMoves = nominalMoves,
+                nominalMoves = uciNominalMoves,
                 continuationMoves = emptyList(),
-                resolvedMoves = nominalMoves,
+                resolvedMoves = uciNominalMoves,
                 terminalFen = postNominalFen,
                 terminationReason = TerminationReason.TERMINAL,
                 resolutionStatus = TacticalResolutionStatus.RESOLVED_TERMINAL,
@@ -243,13 +258,44 @@ class DynamicContinuationCoordinator(
 
         return TacticalContinuation(
             achievedDepth = achievedDepth,
-            nominalMoves = nominalMoves,
+            nominalMoves = uciNominalMoves,
             continuationMoves = qResult.moves,
-            resolvedMoves = nominalMoves + qResult.moves,
+            resolvedMoves = uciNominalMoves + qResult.moves,
             terminalFen = qResult.terminalFen,
             terminationReason = qResult.terminationReason,
             resolutionStatus = resolutionStatus,
         )
+    }
+
+    /**
+     * Resolves a nominal PV move given in either UCI (`g1f3`, `e7e8q`) or SAN to a legal move in the
+     * current position. SAN is matched structurally rather than by string, so common variants are
+     * accepted: `0-0` castling, `e8Q`/`e8=q`/`e8(Q)` promotions, `e.p.` suffixes, check and
+     * evaluation annotations, and over-disambiguated moves (`Ngf3`). Ambiguous SAN is rejected.
+     */
+    private fun resolveLegalMove(
+        board: Board,
+        notation: String,
+    ): Move {
+        val legalMoves = board.legalMoves()
+        legalMoves.find { it.toString() == notation.trim().lowercase() }?.let { return it }
+        val candidates = parseSan(notation)?.let { san -> legalMoves.filter { san.matches(board, it) } }.orEmpty()
+        return candidates.singleOrNull()
+            ?: throw IllegalArgumentException("Illegal nominal PV move '$notation' for FEN ${board.fen}")
+    }
+
+    private fun parseSan(notation: String): SanMove? {
+        val cleaned =
+            notation
+                .trim()
+                .removeSuffix("e.p.")
+                .trim()
+                .trimEnd('+', '#', '!', '?')
+        return when (cleaned.replace('0', 'O')) {
+            "O-O" -> SanMove.castle(kingside = true)
+            "O-O-O" -> SanMove.castle(kingside = false)
+            else -> SAN_PATTERN.matchEntire(cleaned)?.let(SanMove::fromMatch)
+        }
     }
 
     private fun executeQuiescence(
@@ -302,7 +348,12 @@ class DynamicContinuationCoordinator(
         )
     }
 
-    @Transactional
+    /**
+     * Not `@Transactional`: the Stockfish searches below run for seconds and must not hold a
+     * database connection. Each repository write runs in its own short [writeTransaction]
+     * transaction, which also works when the background worker self-invokes this method
+     * (self-invocation bypasses Spring's `@Transactional` proxy).
+     */
     fun getOrComputeContinuation(
         position: Position,
         configHash: String = defaultConfigHash,
@@ -317,7 +368,10 @@ class DynamicContinuationCoordinator(
         val now = Instant.now()
         val leaseExpiresAt = now.plusSeconds(LEASE_DURATION_SECONDS)
 
-        val claimed = claimOrReclaim(existing, artifactId, position.id, configHash, leaseToken, leaseExpiresAt, now)
+        val claimed =
+            inTransaction {
+                claimOrReclaim(existing, artifactId, position.id, configHash, leaseToken, leaseExpiresAt, now)
+            }
         if (!claimed) {
             return artifactRepository.findByPositionIdAndConfigHash(position.id, configHash)
                 ?: PositionContinuationArtifact(
@@ -382,36 +436,41 @@ class DynamicContinuationCoordinator(
                     PositionContinuationStatus.COMPLETED
                 }
 
-            artifactRepository.completeLeasedArtifact(
-                id = targetId,
-                leaseToken = leaseToken,
-                status = status,
-                resolutionStatus = continuation.resolutionStatus,
-                achievedDepth = continuation.achievedDepth,
-                nominalMoves = continuation.nominalMoves.joinToString(" "),
-                continuationMoves = continuation.continuationMoves.joinToString(" "),
-                resolvedMoves = continuation.resolvedMoves.joinToString(" "),
-                terminalFen = continuation.terminalFen,
-                terminationReason = continuation.terminationReason,
-                now = Instant.now(),
-            )
+            inTransaction {
+                artifactRepository.completeLeasedArtifact(
+                    id = targetId,
+                    leaseToken = leaseToken,
+                    status = status,
+                    resolutionStatus = continuation.resolutionStatus,
+                    achievedDepth = continuation.achievedDepth,
+                    nominalMoves = continuation.nominalMoves.joinToString(" "),
+                    continuationMoves = continuation.continuationMoves.joinToString(" "),
+                    resolvedMoves = continuation.resolvedMoves.joinToString(" "),
+                    terminalFen = continuation.terminalFen,
+                    terminationReason = continuation.terminationReason,
+                    now = Instant.now(),
+                )
+            }
             artifactRepository.findByPositionIdAndConfigHash(position.id, configHash)
                 ?: error("Artifact missing after completeLeasedArtifact")
         } catch (e: Exception) {
             logger.warn("Failed to compute dynamic continuation for position {}", position.id, e)
-            artifactRepository.failLeasedArtifact(
-                id = targetId,
-                leaseToken = leaseToken,
-                status = PositionContinuationStatus.FAILED,
-                resolutionStatus = TacticalResolutionStatus.OPERATIONAL_FAILURE,
-                errorMessage = e.message?.take(500),
-                now = Instant.now(),
-            )
+            inTransaction {
+                artifactRepository.failLeasedArtifact(
+                    id = targetId,
+                    leaseToken = leaseToken,
+                    status = PositionContinuationStatus.FAILED,
+                    resolutionStatus = TacticalResolutionStatus.OPERATIONAL_FAILURE,
+                    errorMessage = e.message?.take(500),
+                    now = Instant.now(),
+                )
+            }
             artifactRepository.findByPositionIdAndConfigHash(position.id, configHash)
                 ?: error("Artifact missing after failLeasedArtifact")
         }
 
-    @Transactional
+    private fun <T> inTransaction(block: () -> T): T = writeTransaction.execute { block() } ?: error("Transaction callback returned null")
+
     fun evaluateBatch(
         positions: List<Position>,
         configHash: String = defaultConfigHash,
@@ -439,6 +498,8 @@ class DynamicContinuationCoordinator(
     companion object {
         const val LEASE_DURATION_SECONDS = 60L
         const val MAX_RETRIES = 3
+
+        private val SAN_PATTERN = Regex("^([KQRBN])?([a-h])?([1-8])?x?([a-h][1-8])(?:=?\\(?([QRBNqrbn])\\)?)?$")
 
         fun defaultQuiescenceOptions(): QuiescenceOptions =
             QuiescenceOptions(
@@ -469,6 +530,49 @@ class DynamicContinuationCoordinator(
                     "canon:$canonicalizationVersion|feat:$featureVersion"
             val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
             return digest.joinToString("") { "%02x".format(it) }
+        }
+    }
+}
+
+/** A parsed SAN move: the constraints a legal move must satisfy to match it. */
+private data class SanMove(
+    val pieceType: PieceType,
+    val fromFile: Char? = null,
+    val fromRank: Char? = null,
+    val toSquare: String? = null,
+    val toFiles: Set<Char> = emptySet(),
+    val promotion: PieceType? = null,
+) {
+    fun matches(
+        board: Board,
+        move: Move,
+    ): Boolean {
+        val from = move.from.name.lowercase()
+        val to = move.to.name.lowercase()
+        val movePromotion = if (move.promotion == Piece.NONE) null else move.promotion.pieceType
+        return board.getPiece(move.from).pieceType == pieceType &&
+            (fromFile == null || from[0] == fromFile) &&
+            (fromRank == null || from[1] == fromRank) &&
+            (toSquare == null || to == toSquare) &&
+            (toFiles.isEmpty() || (from[0] == 'e' && to[0] in toFiles)) &&
+            movePromotion == promotion
+    }
+
+    companion object {
+        private val PIECES =
+            mapOf('K' to PieceType.KING, 'Q' to PieceType.QUEEN, 'R' to PieceType.ROOK, 'B' to PieceType.BISHOP, 'N' to PieceType.KNIGHT)
+
+        fun castle(kingside: Boolean) = SanMove(pieceType = PieceType.KING, toFiles = setOf(if (kingside) 'g' else 'c'))
+
+        fun fromMatch(match: MatchResult): SanMove {
+            val (piece, file, rank, square, promotion) = match.destructured
+            return SanMove(
+                pieceType = piece.firstOrNull()?.let { PIECES.getValue(it) } ?: PieceType.PAWN,
+                fromFile = file.firstOrNull(),
+                fromRank = rank.firstOrNull(),
+                toSquare = square,
+                promotion = promotion.firstOrNull()?.let { PIECES.getValue(it.uppercaseChar()) },
+            )
         }
     }
 }
