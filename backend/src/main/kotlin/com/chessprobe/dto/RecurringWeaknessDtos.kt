@@ -3,6 +3,7 @@ package com.chessprobe.dto
 import com.chessprobe.domain.DecisionSeverity
 import com.chessprobe.domain.MistakeSeverity
 import com.chessprobe.domain.clustering.ClusterType
+import com.fasterxml.jackson.annotation.JsonInclude
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -90,7 +91,17 @@ data class RecurringDiscoveryJobResponse(
     val warningMessage: String? = null,
     val createdAt: Instant,
     val updatedAt: Instant,
-)
+    /**
+     * Returned only in the response that starts a guest job. The guest sends it back in the
+     * `X-Discovery-Job-Token` header to poll or cancel that job.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    val guestAccessToken: String? = null,
+) {
+    override fun toString(): String =
+        "RecurringDiscoveryJobResponse(jobId=$jobId, accountId=$accountId, status=$status, stage=$stage, " +
+            "progressPercent=$progressPercent, guestAccessToken=${if (guestAccessToken == null) "null" else "[REDACTED]"})"
+}
 
 data class RecurringWeaknessResponse(
     val clusterId: UUID,

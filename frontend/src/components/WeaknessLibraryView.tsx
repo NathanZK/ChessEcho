@@ -20,6 +20,7 @@ import {
   triggerRecurringDiscovery,
   getRecurringDiscoveryJobStatus,
   cancelRecurringDiscoveryJob,
+  DiscoveryApiError,
   getClusterPositions,
   type RecurringWeaknessResponse,
   type RecurringDiscoveryJobResponse,
@@ -43,6 +44,11 @@ export interface WeaknessLibraryViewProps {
   initialExpandedClusterId?: string;
 }
 
+// Transient failures (network, 5xx) are retried for ~15s; access or not-found errors stop at once.
+const MAX_DISCOVERY_POLL_FAILURES = 10;
+const isTerminalPollError = (err: unknown) =>
+  err instanceof DiscoveryApiError && [401, 403, 404].includes(err.status);
+
 export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
   accountId,
   username,
@@ -57,6 +63,12 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
   const targetAccountId = accountId;
   const targetUsername = accountId ? undefined : username;
   const selector = accountId ?? username;
+  // Signed-in users discover for their selected account; guests discover by username (#832).
+  const isGuestDiscovery = !accountId && Boolean(username) && sessionStatus === 'unauthenticated';
+  const canStartDiscovery =
+    sessionStatus !== 'loading' &&
+    sessionStatus !== 'error' &&
+    (isGuestDiscovery || (Boolean(accountId) && sessionStatus !== 'unauthenticated'));
 
   const [selectedType, setSelectedType] = useState<'STRUCTURAL' | 'DYNAMIC' | null>(
     initialClusterType || null
@@ -83,6 +95,9 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
   const [activeDiscoveryJob, setActiveDiscoveryJob] = useState<RecurringDiscoveryJobResponse | null>(null);
   const [isCancellingDiscovery, setIsCancellingDiscovery] = useState(false);
   const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // Guest jobs are authorized by a token returned only when the job starts; status polls omit it.
+  const discoveryTokenRef = useRef<string | null>(null);
+  const pollFailuresRef = useRef(0);
 
   const clearPollTimer = useCallback(() => {
     if (pollTimerRef.current) {
@@ -94,6 +109,12 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
   useEffect(() => {
     return () => clearPollTimer();
   }, [clearPollTimer]);
+
+  const trackDiscoveryJob = (job: RecurringDiscoveryJobResponse) => {
+    discoveryTokenRef.current = job.guestAccessToken ?? null;
+    pollFailuresRef.current = 0;
+    setActiveDiscoveryJob(job);
+  };
 
   useEffect(() => {
     if (!isDiscoveryModalOpen && !isAccountPromptOpen) return;
@@ -168,7 +189,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
       return;
     }
 
-    if (accountId && sessionStatus !== 'unauthenticated') {
+    if (canStartDiscovery) {
       try {
         const job = await triggerRecurringDiscovery({
           accountId: targetAccountId,
@@ -178,7 +199,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
           minEvalLoss: discoveryMinEvalLoss,
         });
         if (job) {
-          setActiveDiscoveryJob(job);
+          trackDiscoveryJob(job);
           if (job.status === 'COMPLETED') {
             await loadClustersForType(type);
           }
@@ -194,7 +215,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
 
   const handleOpenDiscovery = () => {
     if (sessionStatus === 'loading') return;
-    if (sessionStatus === 'unauthenticated' || sessionStatus === 'error' || !accountId) {
+    if (!canStartDiscovery) {
       setIsAccountPromptOpen(true);
       return;
     }
@@ -215,7 +236,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
 
   const handleStartDiscovery = async (overrideType?: 'STRUCTURAL' | 'DYNAMIC') => {
     if (sessionStatus === 'loading') return;
-    if (sessionStatus === 'unauthenticated' || sessionStatus === 'error' || !accountId) {
+    if (!canStartDiscovery) {
       setIsAccountPromptOpen(true);
       setIsDiscoveryModalOpen(false);
       return;
@@ -232,7 +253,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
         minEvalLoss: discoveryMinEvalLoss,
         clusterType: type,
       });
-      setActiveDiscoveryJob(job);
+      trackDiscoveryJob(job);
       setIsDiscoveryModalOpen(false);
       if (job && job.status === 'COMPLETED') {
         void loadClustersForType(type);
@@ -252,13 +273,13 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
     try {
       const cancelled = await cancelRecurringDiscoveryJob(
         activeDiscoveryJob.jobId,
-        targetAccountId,
-        targetUsername
+        discoveryTokenRef.current
       );
       setActiveDiscoveryJob(cancelled);
       clearPollTimer();
     } catch (err) {
       console.error('Failed to cancel discovery job:', err);
+      setClusterError(err instanceof Error ? err.message : 'Failed to cancel discovery job');
     } finally {
       setIsCancellingDiscovery(false);
     }
@@ -273,7 +294,11 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
     if (activeDiscoveryJob.status === 'QUEUED' || activeDiscoveryJob.status === 'PROCESSING') {
       pollTimerRef.current = setTimeout(async () => {
         try {
-          const updated = await getRecurringDiscoveryJobStatus(activeDiscoveryJob.jobId);
+          const updated = await getRecurringDiscoveryJobStatus(
+            activeDiscoveryJob.jobId,
+            discoveryTokenRef.current
+          );
+          pollFailuresRef.current = 0;
           setActiveDiscoveryJob(updated);
           if (updated.status === 'COMPLETED') {
             if (selectedType) {
@@ -284,6 +309,14 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
           }
         } catch (err) {
           console.error('Failed polling discovery job:', err);
+          pollFailuresRef.current += 1;
+          if (isTerminalPollError(err) || pollFailuresRef.current >= MAX_DISCOVERY_POLL_FAILURES) {
+            // Stop instead of polling a rejected or unreachable job forever.
+            setClusterError(err instanceof Error ? err.message : 'Lost track of the discovery job');
+            setActiveDiscoveryJob(null);
+          } else {
+            setActiveDiscoveryJob((current) => (current ? { ...current } : current));
+          }
         }
       }, 1500);
     } else {

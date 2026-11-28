@@ -4,6 +4,7 @@ import {
   getRecurringDiscoveryJobStatus,
   cancelRecurringDiscoveryJob,
   fetchRecurringWeaknesses,
+  DiscoveryApiError,
   type RecurringDiscoveryRequest,
   type RecurringDiscoveryJobResponse,
   type RecurringWeaknessResponse,
@@ -88,9 +89,22 @@ describe('Recurring Weakness API client', () => {
     const [url, options] = vi.mocked(global.fetch).mock.calls[0] as [string, RequestInit];
     expect(url).toContain('/api/weaknesses/recurring/jobs/11111111-2222-3333-4444-555555555555');
     expect(options.method).toBe('GET');
+    expect(options.headers).toEqual({});
   });
 
-  it('cancels discovery job with account query parameters', async () => {
+  it('sends the guest access token when polling a guest discovery job', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: true, json: async () => mockJob })
+    );
+
+    await getRecurringDiscoveryJobStatus('11111111-2222-3333-4444-555555555555', 'guest-token');
+
+    const [, options] = vi.mocked(global.fetch).mock.calls[0] as [string, RequestInit];
+    expect(options.headers).toEqual({ 'X-Discovery-Job-Token': 'guest-token' });
+  });
+
+  it('cancels a discovery job with the guest access token and no account selectors', async () => {
     const cancelledJob = { ...mockJob, status: 'CANCELLED' as const };
     vi.stubGlobal(
       'fetch',
@@ -101,15 +115,24 @@ describe('Recurring Weakness API client', () => {
       })
     );
 
-    const result = await cancelRecurringDiscoveryJob(
-      '11111111-2222-3333-4444-555555555555',
-      'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
-    );
+    const result = await cancelRecurringDiscoveryJob('11111111-2222-3333-4444-555555555555', 'guest-token');
     expect(result).toEqual(cancelledJob);
 
     const [url, options] = vi.mocked(global.fetch).mock.calls[0] as [string, RequestInit];
-    expect(url).toContain('/api/weaknesses/recurring/jobs/11111111-2222-3333-4444-555555555555/cancel?accountId=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+    expect(url).toMatch(/\/api\/weaknesses\/recurring\/jobs\/11111111-2222-3333-4444-555555555555\/cancel$/);
     expect(options.method).toBe('POST');
+    expect((options.headers as Record<string, string>)['X-Discovery-Job-Token']).toBe('guest-token');
+  });
+
+  it('turns discovery HTTP errors into readable DiscoveryApiErrors', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: 'DISCOVERY_JOB_CONFLICT' }) })
+    );
+
+    const error = await cancelRecurringDiscoveryJob('job-1', 'token').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DiscoveryApiError);
+    expect(error).toMatchObject({ status: 409, code: 'DISCOVERY_JOB_CONFLICT', message: 'This discovery job has already finished.' });
   });
 
   it('fetches recurring weaknesses with accountId selector', async () => {

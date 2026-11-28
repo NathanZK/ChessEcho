@@ -48,13 +48,97 @@ describe('Recurring Weakness Discovery & Polling (#735)', () => {
     expect(screen.getByRole('heading', { name: 'Connect Account' })).toBeInTheDocument();
   });
 
-  it('displays connection prompt when unauthenticated guest has username but no accountId', async () => {
+  it('lets an unauthenticated guest start discovery by username, poll with its token, and cancel it (#832)', async () => {
+    const guestJob: api.RecurringDiscoveryJobResponse = {
+      jobId: 'guest-job-1',
+      accountId: 'guest-account-uuid',
+      status: 'PROCESSING',
+      progressPercent: 10,
+      stage: 'EVALUATION',
+      createdAt: '2026-11-09T00:00:00Z',
+      updatedAt: '2026-11-09T00:01:00Z',
+      guestAccessToken: 'guest-secret',
+    };
+    const polledJob = { ...guestJob, progressPercent: 40, guestAccessToken: undefined };
+    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValueOnce(guestJob);
+    vi.mocked(api.getRecurringDiscoveryJobStatus).mockResolvedValue(polledJob);
+    vi.mocked(api.cancelRecurringDiscoveryJob).mockResolvedValueOnce({
+      ...polledJob,
+      status: 'CANCELLED',
+      stage: 'CANCELLED',
+    });
+
     render(<WeaknessesList {...defaultProps} accountId={undefined} username="magnus" sessionStatus="unauthenticated" />);
 
-    const findBtn = screen.getByRole('button', { name: /Find Recurring Weaknesses/i });
-    fireEvent.click(findBtn);
+    fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
+    expect(screen.queryByRole('heading', { name: 'Connect Account' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
 
-    expect(screen.getByRole('heading', { name: 'Connect Account' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(api.triggerRecurringDiscovery).toHaveBeenCalledWith(
+        expect.objectContaining({ accountId: undefined, username: 'magnus' })
+      );
+    });
+    await waitFor(
+      () => {
+        expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledWith('guest-job-1', 'guest-secret');
+      },
+      { timeout: 3000 }
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: /Cancel/i }));
+    await waitFor(() => {
+      expect(api.cancelRecurringDiscoveryJob).toHaveBeenCalledWith('guest-job-1', 'guest-secret');
+    });
+  });
+
+  const runPollingWith = async (pollError: Error, ticks: number) => {
+    const job: api.RecurringDiscoveryJobResponse = {
+      jobId: 'job-rejected',
+      accountId: 'test-account-uuid',
+      status: 'PROCESSING',
+      progressPercent: 10,
+      stage: 'EVALUATION',
+      createdAt: '2026-11-09T00:00:00Z',
+      updatedAt: '2026-11-09T00:01:00Z',
+    };
+    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValueOnce(job);
+    vi.mocked(api.getRecurringDiscoveryJobStatus).mockRejectedValue(pollError);
+
+    render(<WeaknessesList {...defaultProps} sessionStatus="authenticated" />);
+    fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
+    await waitFor(() => expect(api.triggerRecurringDiscovery).toHaveBeenCalled());
+
+    for (let i = 0; i < ticks; i += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1600);
+      });
+    }
+  };
+
+  it('stops polling at once with a readable message when access to the job is lost', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await runPollingWith(new api.DiscoveryApiError('You no longer have access to this discovery job.', 403, 'FORBIDDEN'), 4);
+
+      expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledTimes(1);
+      expect(await screen.findByText(/no longer have access to this discovery job/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retries transient poll failures before giving up', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await runPollingWith(new Error('Network down'), 14);
+
+      expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledTimes(10);
+      expect(await screen.findByText(/Network down/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('displays connection prompt when authenticated but accountId is missing', async () => {
@@ -66,7 +150,7 @@ describe('Recurring Weakness Discovery & Polling (#735)', () => {
     expect(screen.getByRole('heading', { name: 'Connect Account' })).toBeInTheDocument();
   });
 
-  it('forwards accountId without username to triggerRecurringDiscovery, cancelRecurringDiscoveryJob, and fetchRecurringWeaknesses when authenticated', async () => {
+  it('forwards accountId without username to discovery and cancels without a guest token when authenticated', async () => {
     const mockJob: api.RecurringDiscoveryJobResponse = {
       jobId: 'job-isolation-123',
       accountId: 'test-account-uuid',
@@ -105,7 +189,7 @@ describe('Recurring Weakness Discovery & Polling (#735)', () => {
     fireEvent.click(cancelBtn);
 
     await waitFor(() => {
-      expect(api.cancelRecurringDiscoveryJob).toHaveBeenCalledWith('job-isolation-123', 'test-account-uuid', undefined);
+      expect(api.cancelRecurringDiscoveryJob).toHaveBeenCalledWith('job-isolation-123', null);
     });
   });
 
@@ -188,7 +272,7 @@ describe('Recurring Weakness Discovery & Polling (#735)', () => {
     fireEvent.click(cancelBtn);
 
     await waitFor(() => {
-      expect(api.cancelRecurringDiscoveryJob).toHaveBeenCalledWith('job-123', 'test-account-uuid', undefined);
+      expect(api.cancelRecurringDiscoveryJob).toHaveBeenCalledWith('job-123', null);
     });
   });
 

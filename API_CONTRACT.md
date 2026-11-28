@@ -983,12 +983,34 @@ Triggers an asynchronous discovery job.
   "accountId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
   "status": "QUEUED | RUNNING",
   "clusterType": "STRUCTURAL",
-  "createdAt": "2026-11-11T20:00:00Z"
+  "createdAt": "2026-11-11T20:00:00Z",
+  "guestAccessToken": "43-char base64url secret (guest-started jobs only)"
 }
 ```
 
+Starting discovery while another discovery job for the same account is still active returns
+`409 Conflict` with `error: "DISCOVERY_JOB_CONFLICT"`. The one exception: a signed-in owner (who must
+own the `accountId`) starting discovery pre-empts an active guest-started job, which becomes
+`CANCELLED`. A guest can never pre-empt an active job.
+
+Guests may start discovery with `username`. The `202` response for a guest job includes
+`guestAccessToken`, returned only this once. The guest sends it in the `X-Discovery-Job-Token`
+header to poll or cancel that job. Jobs started by a signed-in user carry no token and are
+initiator-only.
+
 ### `GET /api/weaknesses/recurring/jobs/{jobId}`
-Polls discovery job progress.
+Polls discovery job progress. Allowed for:
+- the signed-in user who started the job;
+- anyone sending that job's `X-Discovery-Job-Token` (a guest who later signs in keeps access this way);
+- for guest-started jobs only, a signed-in user connected to the job's account.
+
+Other users connected to the same account cannot see a job another signed-in user started.
+
+Responses:
+- `401`: no valid session and no valid token. That includes no token, a wrong token, and an unknown
+  job ID, so callers without a session cannot tell whether a job exists.
+- `403`: a signed-in caller who is not allowed.
+- `404`: a signed-in caller asking for a job that does not exist.
 
 #### `200 OK`
 ```json
@@ -1004,7 +1026,10 @@ Polls discovery job progress.
 ```
 
 ### `POST /api/weaknesses/recurring/jobs/{jobId}/cancel`
-Cancels an in-flight discovery job.
+Cancels an in-flight discovery job. Uses the same access rule and `401`/`403`/`404` responses as
+the status endpoint. Account selectors (`accountId`, `username`) are not used.
+Returns `409 Conflict` with `error: "DISCOVERY_JOB_CONFLICT"` when the job has already finished
+(completed, failed, or cancelled).
 
 #### `200 OK`
 Returns `RecurringDiscoveryJobResponse` with `status: "CANCELLED"`.
@@ -1032,7 +1057,9 @@ Retrieves the latest discovered recurring weakness clusters for the selected acc
 ```
 
 ### `GET /api/weaknesses/recurring/{clusterId}/positions`
-Retrieves paginated member positions within a recurring weakness cluster.
+Retrieves paginated member positions within a recurring weakness cluster. Requires a session (`401`
+otherwise) and that the caller is connected to the cluster's account (`403` otherwise). Returns `404`
+when the cluster or the requested `accountId` does not exist.
 
 #### Query Parameters
 - `clusterId` (UUID, path parameter, required)

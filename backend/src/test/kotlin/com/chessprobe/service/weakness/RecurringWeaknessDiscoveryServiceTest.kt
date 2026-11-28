@@ -242,10 +242,10 @@ class RecurringWeaknessDiscoveryServiceTest {
     }
 
     @Test
-    fun `concurrent discovery trigger on same account throws IllegalStateException`() {
+    fun `concurrent discovery trigger on same account throws DiscoveryJobConflictException`() {
         val job = service.createRunningJob(testAccount)
 
-        assertThrows(IllegalStateException::class.java) {
+        assertThrows(DiscoveryJobConflictException::class.java) {
             service.triggerDiscovery(testAccount, RecurringDiscoveryRequest())
         }
 
@@ -262,10 +262,10 @@ class RecurringWeaknessDiscoveryServiceTest {
     }
 
     @Test
-    fun `cancelling terminal job throws IllegalStateException`() {
+    fun `cancelling terminal job throws DiscoveryJobConflictException`() {
         val job = service.createTerminalJob(testAccount, DiscoveryJobStatus.COMPLETED)
 
-        assertThrows(IllegalStateException::class.java) {
+        assertThrows(DiscoveryJobConflictException::class.java) {
             service.cancelJob(job.jobId, testAccount)
         }
     }

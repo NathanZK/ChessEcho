@@ -173,7 +173,13 @@ class AccountOwnershipService(
         return account
     }
 
+    /** Whether the principal currently has the account connected (no exception, for access rules). */
     @Transactional(readOnly = true)
+    fun isConnected(
+        principal: AuthenticatedPrincipal,
+        accountId: UUID,
+    ): Boolean = connectionRepository.existsByAppUserIdAndChessAccountId(principal.appUserId, accountId)
+
     fun requireOwnedAccount(
         accountId: UUID,
         principal: AuthenticatedPrincipal,

@@ -33,11 +33,15 @@ import com.chessprobe.service.clustering.CommunityWeaknessProfile
 import com.chessprobe.service.clustering.CommunityWeaknessService
 import com.chessprobe.service.clustering.PositionClusteringService
 import com.chessprobe.service.similarity.SimilarityConcurrencyManager
+import com.chessprobe.web.UnauthenticatedException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.web.server.ResponseStatusException
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.time.Instant
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -49,6 +53,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 data class DiscoveryJobState(
     val jobId: UUID,
     val accountId: UUID,
+    /** App user who started the job; null for guest-initiated jobs. Immutable, like import job initiators. */
+    val initiatorUserId: UUID? = null,
+    /** Secret returned only to the guest who started the job; null for authenticated jobs. */
+    val guestAccessToken: String? = null,
     @Volatile var status: DiscoveryJobStatus = DiscoveryJobStatus.QUEUED,
     @Volatile var stage: DiscoveryStage = DiscoveryStage.INITIALIZING,
     @Volatile var progressPercent: Int = 0,
@@ -58,7 +66,12 @@ data class DiscoveryJobState(
     val completionLatch: CountDownLatch = CountDownLatch(1),
     val createdAt: Instant = Instant.now(),
     @Volatile var updatedAt: Instant = Instant.now(),
-)
+) {
+    override fun toString(): String =
+        "DiscoveryJobState(jobId=$jobId, accountId=$accountId, initiatorUserId=$initiatorUserId, " +
+            "guestAccessToken=${if (guestAccessToken == null) "null" else "[REDACTED]"}, status=$status, stage=$stage, " +
+            "progressPercent=$progressPercent)"
+}
 
 private sealed class SnapshotGenerationResult {
     data class Success(
@@ -100,32 +113,91 @@ class RecurringWeaknessDiscoveryService(
     fun triggerDiscovery(
         account: ChessAccount,
         request: RecurringDiscoveryRequest,
+        initiatorUserId: UUID? = null,
     ): RecurringDiscoveryJobResponse {
         request.validate()
 
         val jobId = UUID.randomUUID()
-        val jobState = DiscoveryJobState(jobId = jobId, accountId = account.id)
+        val jobState =
+            DiscoveryJobState(
+                jobId = jobId,
+                accountId = account.id,
+                initiatorUserId = initiatorUserId,
+                guestAccessToken = if (initiatorUserId == null) newGuestAccessToken() else null,
+            )
 
         synchronized(activeAccountJobs) {
             val existingJobId = activeAccountJobs[account.id]
             if (existingJobId != null) {
                 val existing = jobs[existingJobId]
                 if (existing != null && !existing.status.isTerminal()) {
-                    throw IllegalStateException("An active discovery job is already in progress for account ${account.id}")
+                    // A signed-in caller reaching here already owns the account (resolvePrivateRead), so a
+                    // guest-started job must not lock them out (#832): it is pre-empted instead.
+                    if (initiatorUserId != null && existing.initiatorUserId == null) {
+                        markCancelled(existing)
+                    } else {
+                        throw DiscoveryJobConflictException("An active discovery job is already in progress for account ${account.id}")
+                    }
                 }
             }
             jobs[jobId] = jobState
             activeAccountJobs[account.id] = jobId
         }
-        val initialResponse = toResponse(jobState)
+        val initialResponse = toResponse(jobState, includeGuestAccessToken = true)
 
         executor.submit { runPipeline(jobState, account, request) }
         return initialResponse
     }
 
-    fun getJob(jobId: UUID): RecurringDiscoveryJobResponse? = jobs[jobId]?.let { toResponse(it) }
+    /** Unauthorized read for in-module tests only; HTTP callers go through [getAuthorizedJob]. */
+    internal fun getJob(jobId: UUID): RecurringDiscoveryJobResponse? = jobs[jobId]?.let { toResponse(it) }
 
-    fun cancelJob(
+    /**
+     * Returns the job if the caller may observe it:
+     * - the guest holding the job's access token;
+     * - the signed-in user who started it (initiator-only, matching import jobs);
+     * - for guest-started jobs only, a signed-in user connected to the job's account
+     *   ([ownsAccount]), so a guest cannot lock the real owner out.
+     */
+    fun getAuthorizedJob(
+        jobId: UUID,
+        principalUserId: UUID?,
+        guestAccessToken: String?,
+        ownsAccount: (UUID) -> Boolean = { false },
+    ): RecurringDiscoveryJobResponse {
+        val jobState = findAuthorizedJob(jobId, principalUserId, guestAccessToken, ownsAccount)
+        return toResponse(jobState)
+    }
+
+    /** Cancels the job if the caller may control it; same access rule as [getAuthorizedJob]. */
+    fun cancelAuthorizedJob(
+        jobId: UUID,
+        principalUserId: UUID?,
+        guestAccessToken: String?,
+        ownsAccount: (UUID) -> Boolean = { false },
+    ): RecurringDiscoveryJobResponse {
+        val jobState = findAuthorizedJob(jobId, principalUserId, guestAccessToken, ownsAccount)
+        return cancel(jobState)
+    }
+
+    private fun findAuthorizedJob(
+        jobId: UUID,
+        principalUserId: UUID?,
+        guestAccessToken: String?,
+        ownsAccount: (UUID) -> Boolean,
+    ): DiscoveryJobState {
+        val jobState = jobs[jobId]
+        if (jobState == null) {
+            // Without a session, a missing job looks exactly like a wrong token: no existence oracle.
+            if (principalUserId == null) throw UnauthenticatedException(JOB_ACCESS_DENIED)
+            throw NoSuchElementException("Job $jobId not found")
+        }
+        authorizeJobAccess(jobState, principalUserId, guestAccessToken, ownsAccount)
+        return jobState
+    }
+
+    /** Unauthorized cancel for in-module tests only; HTTP callers go through [cancelAuthorizedJob]. */
+    internal fun cancelJob(
         jobId: UUID,
         account: ChessAccount,
     ): RecurringDiscoveryJobResponse {
@@ -133,20 +205,29 @@ class RecurringWeaknessDiscoveryService(
         if (jobState.accountId != account.id) {
             throw ForbiddenAccountException("Job does not belong to account ${account.id}")
         }
+        return cancel(jobState)
+    }
+
+    private fun cancel(jobState: DiscoveryJobState): RecurringDiscoveryJobResponse {
+        if (!markCancelled(jobState)) {
+            throw DiscoveryJobConflictException("Cannot cancel job in terminal state ${jobState.status}")
+        }
+        return toResponse(jobState)
+    }
+
+    /** Returns false if the job had already reached a terminal state. */
+    private fun markCancelled(jobState: DiscoveryJobState): Boolean {
         synchronized(jobState) {
-            if (jobState.status.isTerminal()) {
-                throw IllegalStateException("Cannot cancel job in terminal state ${jobState.status}")
-            }
+            if (jobState.status.isTerminal()) return false
 
             jobState.cancellationRequested.set(true)
             jobState.status = DiscoveryJobStatus.CANCELLED
             jobState.stage = DiscoveryStage.CANCELLED
             jobState.updatedAt = Instant.now()
-            activeAccountJobs.remove(account.id, jobId)
+            activeAccountJobs.remove(jobState.accountId, jobState.jobId)
             jobState.completionLatch.countDown()
         }
-
-        return toResponse(jobState)
+        return true
     }
 
     fun getLatestRecurringWeaknesses(
@@ -641,12 +722,18 @@ class RecurringWeaknessDiscoveryService(
         timeoutMs: Long = 5000,
     ): Boolean = jobs[jobId]?.completionLatch?.await(timeoutMs, TimeUnit.MILLISECONDS) ?: false
 
-    fun createRunningJob(account: ChessAccount): DiscoveryJobState {
+    internal fun createRunningJob(
+        account: ChessAccount,
+        initiatorUserId: UUID? = null,
+        guestAccessToken: String? = null,
+    ): DiscoveryJobState {
         val jobId = UUID.randomUUID()
         val job =
             DiscoveryJobState(
                 jobId = jobId,
                 accountId = account.id,
+                initiatorUserId = initiatorUserId,
+                guestAccessToken = guestAccessToken,
                 status = DiscoveryJobStatus.PROCESSING,
                 stage = DiscoveryStage.EVALUATION,
                 progressPercent = 50,
@@ -656,7 +743,7 @@ class RecurringWeaknessDiscoveryService(
         return job
     }
 
-    fun createTerminalJob(
+    internal fun createTerminalJob(
         account: ChessAccount,
         status: DiscoveryJobStatus,
     ): DiscoveryJobState {
@@ -815,7 +902,42 @@ private fun buildPartialWarning(resolved: ResolvedSnapshotsResult): String? =
         null
     }
 
-private fun toResponse(state: DiscoveryJobState): RecurringDiscoveryJobResponse =
+private val guestTokenRandom = SecureRandom()
+
+private const val GUEST_TOKEN_BYTES = 32
+
+private fun newGuestAccessToken(): String {
+    val bytes = ByteArray(GUEST_TOKEN_BYTES)
+    guestTokenRandom.nextBytes(bytes)
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+}
+
+private const val JOB_ACCESS_DENIED = "Authentication or a valid discovery job token is required"
+
+private fun authorizeJobAccess(
+    state: DiscoveryJobState,
+    principalUserId: UUID?,
+    guestAccessToken: String?,
+    ownsAccount: (UUID) -> Boolean,
+) {
+    val expected = state.guestAccessToken
+    val guestTokenMatches =
+        expected != null &&
+            guestAccessToken != null &&
+            MessageDigest.isEqual(expected.toByteArray(), guestAccessToken.toByteArray())
+    when {
+        guestTokenMatches -> return
+        principalUserId == null -> throw UnauthenticatedException(JOB_ACCESS_DENIED)
+        state.initiatorUserId == principalUserId -> return
+        state.initiatorUserId == null && ownsAccount(state.accountId) -> return
+        else -> throw ForbiddenAccountException("Discovery job belongs to another user")
+    }
+}
+
+private fun toResponse(
+    state: DiscoveryJobState,
+    includeGuestAccessToken: Boolean = false,
+): RecurringDiscoveryJobResponse =
     synchronized(state) {
         RecurringDiscoveryJobResponse(
             jobId = state.jobId,
@@ -827,5 +949,11 @@ private fun toResponse(state: DiscoveryJobState): RecurringDiscoveryJobResponse 
             warningMessage = state.warningMessage,
             createdAt = state.createdAt,
             updatedAt = state.updatedAt,
+            guestAccessToken = if (includeGuestAccessToken) state.guestAccessToken else null,
         )
     }
+
+/** A discovery job request conflicts with current job state (duplicate active job, or cancel of a finished job). */
+class DiscoveryJobConflictException(
+    message: String,
+) : IllegalStateException(message)

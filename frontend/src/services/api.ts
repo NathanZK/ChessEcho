@@ -1043,6 +1043,48 @@ export interface RecurringDiscoveryJobResponse {
   warningMessage?: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Returned only when a guest starts discovery; send it back to poll or cancel that job. */
+  guestAccessToken?: string | null;
+}
+
+/** Header carrying a guest discovery job's access token (issue #832). */
+export const DISCOVERY_JOB_TOKEN_HEADER = 'X-Discovery-Job-Token';
+
+/** Error from a recurring discovery call, carrying the HTTP status and backend error code. */
+export class DiscoveryApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string
+  ) {
+    super(message);
+    this.name = 'DiscoveryApiError';
+  }
+}
+
+const DISCOVERY_ERROR_MESSAGES: Record<number, string> = {
+  401: 'You no longer have access to this discovery job.',
+  403: 'You no longer have access to this discovery job.',
+  404: 'This discovery job no longer exists.',
+};
+
+async function discoveryError(response: Response, fallback: string, conflictMessage: string): Promise<DiscoveryApiError> {
+  const body = await response.json().catch(() => ({}));
+  const code = typeof body.error === 'string' ? body.error : undefined;
+  // Access/conflict codes get user-facing wording; validation errors keep the backend's explanation.
+  const backendMessage =
+    (Array.isArray(body.details) && typeof body.details[0] === 'string' ? body.details[0] : undefined) ??
+    (typeof body.message === 'string' ? body.message : undefined) ??
+    code;
+  const message =
+    response.status === 409
+      ? conflictMessage
+      : DISCOVERY_ERROR_MESSAGES[response.status] ?? backendMessage ?? fallback;
+  return new DiscoveryApiError(message, response.status, code);
+}
+
+function discoveryJobTokenHeaders(guestAccessToken?: string | null): Record<string, string> {
+  return guestAccessToken ? { [DISCOVERY_JOB_TOKEN_HEADER]: guestAccessToken } : {};
 }
 
 export interface RecurringWeaknessResponse {
@@ -1075,26 +1117,32 @@ export async function triggerRecurringDiscovery(
   });
 
   if (!response.ok) {
-    const errBody = await response.json().catch(() => ({}));
-    const message = errBody.error || errBody.message || `Failed to trigger discovery: ${response.status}`;
-    throw new Error(message);
+    throw await discoveryError(
+      response,
+      `Failed to start discovery (${response.status}).`,
+      'A discovery job is already running for this account. Try again when it finishes.'
+    );
   }
 
   return await response.json();
 }
 
 export async function getRecurringDiscoveryJobStatus(
-  jobId: string
+  jobId: string,
+  guestAccessToken?: string | null
 ): Promise<RecurringDiscoveryJobResponse> {
   const response = await fetch(`${API_BASE_URL}/weaknesses/recurring/jobs/${encodeURIComponent(jobId)}`, {
     method: 'GET',
     credentials: 'include',
+    headers: discoveryJobTokenHeaders(guestAccessToken),
   });
 
   if (!response.ok) {
-    const errBody = await response.json().catch(() => ({}));
-    const message = errBody.error || errBody.message || `Failed to get job status: ${response.status}`;
-    throw new Error(message);
+    throw await discoveryError(
+      response,
+      `Failed to get discovery status (${response.status}).`,
+      'This discovery job is in a conflicting state.'
+    );
   }
 
   return await response.json();
@@ -1102,27 +1150,23 @@ export async function getRecurringDiscoveryJobStatus(
 
 export async function cancelRecurringDiscoveryJob(
   jobId: string,
-  accountId?: string,
-  username?: string
+  guestAccessToken?: string | null
 ): Promise<RecurringDiscoveryJobResponse> {
-  const queryParams = new URLSearchParams();
-  if (accountId) queryParams.set('accountId', accountId);
-  if (username) queryParams.set('username', username);
-  const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
-
   const response = await fetch(
-    `${API_BASE_URL}/weaknesses/recurring/jobs/${encodeURIComponent(jobId)}/cancel${queryString}`,
+    `${API_BASE_URL}/weaknesses/recurring/jobs/${encodeURIComponent(jobId)}/cancel`,
     {
       method: 'POST',
       credentials: 'include',
-      headers: jsonHeaders(),
+      headers: { ...jsonHeaders(), ...discoveryJobTokenHeaders(guestAccessToken) },
     }
   );
 
   if (!response.ok) {
-    const errBody = await response.json().catch(() => ({}));
-    const message = errBody.error || errBody.message || `Failed to cancel discovery job: ${response.status}`;
-    throw new Error(message);
+    throw await discoveryError(
+      response,
+      `Failed to cancel discovery (${response.status}).`,
+      'This discovery job has already finished.'
+    );
   }
 
   return await response.json();
