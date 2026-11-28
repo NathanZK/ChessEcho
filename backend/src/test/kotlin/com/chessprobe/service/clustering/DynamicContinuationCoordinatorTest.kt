@@ -27,6 +27,7 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.springframework.transaction.support.TransactionTemplate
 import java.io.BufferedReader
 import java.io.StringReader
 import java.time.Instant
@@ -48,6 +49,8 @@ class DynamicContinuationCoordinatorTest {
             on { getEngineBinaryHash() } doReturn testEngineDigest
         }
     private val properties = PositionClusteringProperties()
+    private val transactionManager = RecordingTransactionManager()
+    private val transactionTemplate = TransactionTemplate(transactionManager)
 
     private val coordinator =
         DynamicContinuationCoordinator(
@@ -55,6 +58,7 @@ class DynamicContinuationCoordinatorTest {
             positionRepository = positionRepository,
             stockfishService = stockfishService,
             properties = properties,
+            transactionTemplate = transactionTemplate,
             engineDigestProvider = { testEngineDigest },
         )
 
@@ -335,6 +339,7 @@ class DynamicContinuationCoordinatorTest {
                 positionRepository = positionRepository,
                 stockfishService = stockfish,
                 properties = properties,
+                transactionTemplate = transactionTemplate,
             )
 
         // Scholar's mate final position
@@ -362,6 +367,7 @@ class DynamicContinuationCoordinatorTest {
                 positionRepository = positionRepository,
                 stockfishService = stockfish,
                 properties = properties,
+                transactionTemplate = transactionTemplate,
             )
 
         val opera = "3rkb1r/p2R1ppp/4qn2/1B2p1B1/4P3/1Q6/PPP2PPP/2K4R b k - 0 13"
@@ -397,6 +403,7 @@ class DynamicContinuationCoordinatorTest {
                 positionRepository = positionRepository,
                 stockfishService = stockfish,
                 properties = properties,
+                transactionTemplate = transactionTemplate,
             )
 
         val fen = "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 1 3"
@@ -431,6 +438,7 @@ class DynamicContinuationCoordinatorTest {
                 positionRepository = positionRepository,
                 stockfishService = stockfish,
                 properties = properties,
+                transactionTemplate = transactionTemplate,
             )
 
         val opera = "3rkb1r/p2R1ppp/4qn2/1B2p1B1/4P3/1Q6/PPP2PPP/2K4R b k - 0 13"
@@ -503,6 +511,7 @@ class DynamicContinuationCoordinatorTest {
                 positionRepository = slowPositionRepo,
                 stockfishService = stockfishService,
                 properties = properties,
+                transactionTemplate = transactionTemplate,
                 queueCapacity = 5,
                 engineDigestProvider = { testEngineDigest },
             )
@@ -550,6 +559,7 @@ class DynamicContinuationCoordinatorTest {
                 positionRepository = slowPositionRepo,
                 stockfishService = stockfishService,
                 properties = properties,
+                transactionTemplate = transactionTemplate,
                 engineDigestProvider = { testEngineDigest },
             )
         try {
@@ -595,6 +605,7 @@ class DynamicContinuationCoordinatorTest {
                 positionRepository = repo,
                 stockfishService = stockfish,
                 properties = properties,
+                transactionTemplate = transactionTemplate,
                 engineDigestProvider = { "test-digest-cfg" },
             )
 
