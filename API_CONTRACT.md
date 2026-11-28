@@ -181,10 +181,11 @@ jobs initiated by that user, even if the account is disconnected or connected
 by another user.
 There is at most one `QUEUED`/`PROCESSING` job per account.
 
-`status` tracks game ingestion and becomes `COMPLETED` before Stockfish analysis starts.
+`status` tracks game ingestion only; import never runs Stockfish.
 Progress counters are updated after each archive. `gamesProcessed` counts every game examined,
-including imported, skipped, and games excluded by import criteria. `analysisStatus` tracks the subsequent,
-independent analysis lifecycle; an analysis failure does not change a completed import status.
+including imported, skipped, and games excluded by import criteria. `analysisStatus` stays `NOT_STARTED`
+after import and tracks the independent analysis lifecycle once analysis is started with
+`POST /api/analysis/trigger` (section 3a); an analysis failure does not change a completed import status.
 
 #### `404 Not Found`
 ```json
@@ -195,6 +196,28 @@ independent analysis lifecycle; an analysis failure does not change a completed 
   ]
 }
 ```
+
+---
+
+## 3a. Trigger Engine Analysis
+
+Starts Stockfish analysis for the positions of a completed import job's account. Runs asynchronously;
+poll `GET /api/jobs/{id}` until `analysisStatus` is `COMPLETED` or `FAILED`. Allowed when the import
+`status` is `COMPLETED` and analysis is `NOT_STARTED`, `COMPLETED` or `FAILED` (re-run / retry).
+
+- **Endpoint:** `POST /api/analysis/trigger`
+- **Body:** `{ "jobId": "3fa85f64-5717-4562-b3fc-2c963f66afa6" }`
+
+### Responses
+#### `202 Accepted`
+```json
+{ "jobId": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "status": "COMPLETED", "analysisStatus": "ANALYZING" }
+```
+#### `409 Conflict`
+`{"error": "ANALYSIS_NOT_TRIGGERABLE", ...}` when the import has not completed or analysis is already
+running (a run still ANALYZING 30 minutes after it was triggered is treated as abandoned and may be re-triggered).
+#### `400` / `401` / `403` / `404`
+Missing `jobId`; or the same ownership and lookup rules as `GET /api/jobs/{id}`.
 
 ---
 

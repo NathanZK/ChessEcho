@@ -9,6 +9,7 @@ import com.chessprobe.domain.PositionOccurrence
 import com.chessprobe.domain.PuzzleSchedulingEvent
 import com.chessprobe.domain.SchedulingEventType
 import com.chessprobe.repository.AppUserRepository
+import com.chessprobe.repository.AsyncJobRepository
 import com.chessprobe.repository.AuthIdentityRepository
 import com.chessprobe.repository.AuthSessionRepository
 import com.chessprobe.repository.ChessAccountRepository
@@ -56,6 +57,9 @@ abstract class PracticalWeaknessAuthenticatedSchedulingContract {
 
     @Autowired
     protected lateinit var chessAccountRepository: ChessAccountRepository
+
+    @Autowired
+    protected lateinit var asyncJobRepository: AsyncJobRepository
 
     @Autowired
     protected lateinit var gameRepository: GameRepository
@@ -116,6 +120,8 @@ abstract class PracticalWeaknessAuthenticatedSchedulingContract {
         positionOccurrenceRepository.deleteAll()
         positionRepository.deleteAll()
         gameRepository.deleteAll()
+        // Other classes sharing this cached context may leave import jobs that reference accounts.
+        asyncJobRepository.deleteAll()
         chessAccountRepository.deleteAll()
         authSessionRepository.deleteAll()
         authIdentityRepository.deleteAll()

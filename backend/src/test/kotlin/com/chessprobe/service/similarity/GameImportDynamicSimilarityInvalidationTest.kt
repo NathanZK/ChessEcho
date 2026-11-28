@@ -44,7 +44,6 @@ class GameImportDynamicSimilarityInvalidationTest {
                 userPositionStatsRepository = mock(),
                 positionOccurrenceRepository = mock(),
                 positionRepository = mock(),
-                engineAnalysisOrchestrator = mock(),
                 transactionTemplate = mock(),
                 accountOwnershipService = mock(),
                 engineAnalysisRepository = mock(),

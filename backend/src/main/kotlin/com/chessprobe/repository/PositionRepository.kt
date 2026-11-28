@@ -67,7 +67,11 @@ interface PositionRepository : JpaRepository<Position, UUID> {
     @Query(
         """
         SELECT p FROM Position p
-        WHERE NOT EXISTS (
+        WHERE EXISTS (
+            SELECT 1 FROM PositionContinuationArtifact requested
+            WHERE requested.positionId = p.id AND requested.configHash = :configHash
+        )
+        AND NOT EXISTS (
             SELECT 1 FROM PositionContinuationArtifact a
             WHERE a.positionId = p.id
               AND a.configHash = :configHash

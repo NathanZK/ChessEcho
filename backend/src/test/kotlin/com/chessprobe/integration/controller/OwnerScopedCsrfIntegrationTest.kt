@@ -44,6 +44,7 @@ class OwnerScopedCsrfIntegrationTest {
         val jobPath = "/api/weaknesses/recurring/jobs/${java.util.UUID.randomUUID()}/cancel"
         listOf(
             "/api/games/${java.util.UUID.randomUUID()}/analyze",
+            "/api/analysis/trigger",
             "/api/puzzles/attempt",
             "/api/puzzles/events",
             "/api/weaknesses/recurring/discover",

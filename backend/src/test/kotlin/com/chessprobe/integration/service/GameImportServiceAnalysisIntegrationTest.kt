@@ -5,24 +5,17 @@ import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
 import com.chessprobe.dto.ImportGamesRequest
 import org.junit.jupiter.api.Test
-import org.mockito.kotlin.any
-import org.mockito.kotlin.argumentCaptor
-import org.mockito.kotlin.doAnswer
-import org.mockito.kotlin.doThrow
-import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
-import java.util.UUID
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlin.reflect.full.memberProperties
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import kotlin.test.assertNull
 
 class GameImportServiceAnalysisIntegrationTest : GameImportServiceBaseIntegrationTest() {
     @Test
-    fun `executeImportJob imports games, updates UserPositionStats, and triggers engine analysis`() {
+    fun `executeImportJob imports games and updates UserPositionStats without starting engine analysis`() {
         val request =
             ImportGamesRequest(
                 username = "hikaru",
@@ -63,27 +56,10 @@ class GameImportServiceAnalysisIntegrationTest : GameImportServiceBaseIntegratio
         val stats = userPositionStatsRepository.findByChessAccountIdAndPlayerColor(account.id, "WHITE")
         assertFalse(stats.isEmpty(), "UserPositionStats should be updated for account")
 
-        var analysisJob: AsyncJob? = null
-        attempts = 0
-        while (attempts < 50) {
-            val currentJob = asyncJobRepository.findById(job.id).orElse(null)
-            if (currentJob != null && currentJob.analysisStatus in listOf("COMPLETED", "FAILED")) {
-                analysisJob = currentJob
-                break
-            }
-            Thread.sleep(100)
-            attempts++
-        }
-        assertNotNull(analysisJob, "Analysis did not reach a terminal state within timeout")
-
-        val affectedCaptor = argumentCaptor<Set<UUID>>()
-        verify(engineAnalysisOrchestrator).analyzeAffectedPositions(affectedCaptor.capture())
-
-        val affectedIds = affectedCaptor.firstValue
-        assertFalse(affectedIds.isEmpty(), "Affected position IDs set should not be empty")
-
-        val positionsInDb = positionRepository.findAllById(affectedIds)
-        assertEquals(affectedIds.size, positionsInDb.size)
+        assertEquals("COMPLETED", completedJob.status)
+        assertEquals("NOT_STARTED", completedJob.analysisStatus, "Import must not start engine analysis")
+        assertNull(completedJob.workerToken, "Completed import must release its worker lease")
+        verifyNoInteractions(engineAnalysisOrchestrator)
     }
 
     @Test
@@ -165,82 +141,5 @@ class GameImportServiceAnalysisIntegrationTest : GameImportServiceBaseIntegratio
         assertFalse(blackOccurrences.isEmpty())
         assertEquals(0, positionOccurrenceRepository.findByChessAccountIdAndPlayerColor(account.id, "WHITE").size)
         assertEquals(true, blackOccurrences.all { it.game.id == persisted.id && it.playerColor == "BLACK" })
-    }
-
-    @Test
-    fun `import is completed while slow analysis remains in progress`() {
-        val analysisStarted = CountDownLatch(1)
-        val releaseAnalysis = CountDownLatch(1)
-        doAnswer {
-            analysisStarted.countDown()
-            releaseAnalysis.await(5, TimeUnit.SECONDS)
-            null
-        }.whenever(engineAnalysisOrchestrator).analyzeAffectedPositions(any())
-
-        val request =
-            ImportGamesRequest(
-                username = "hikaru",
-                platform = Platform.CHESS_COM,
-                timeControls = listOf(com.chessprobe.domain.TimeControl.BLITZ),
-                playerColor = PlayerColor.BOTH,
-            )
-
-        val job = gameImportService.createImportJob(request)
-        gameImportService.executeImportJob(job.id, request)
-
-        try {
-            assertTrue(analysisStarted.await(5, TimeUnit.SECONDS), "Analysis did not start within timeout")
-
-            var completedDuringAnalysis: AsyncJob? = null
-            var attempts = 0
-            while (attempts < 50) {
-                val currentJob = asyncJobRepository.findById(job.id).orElse(null)
-                if (currentJob != null && currentJob.status == "COMPLETED" && currentJob.analysisStatus == "ANALYZING") {
-                    completedDuringAnalysis = currentJob
-                    break
-                }
-                Thread.sleep(100)
-                attempts++
-            }
-
-            assertNotNull(completedDuringAnalysis, "Import did not complete before the blocked analysis returned")
-        } finally {
-            releaseAnalysis.countDown()
-        }
-    }
-
-    @Test
-    fun `analysis failure status is recorded separately after import completes`() {
-        doThrow(IllegalStateException())
-            .whenever(engineAnalysisOrchestrator)
-            .analyzeAffectedPositions(any())
-
-        val request =
-            ImportGamesRequest(
-                username = "hikaru",
-                platform = Platform.CHESS_COM,
-                timeControls = listOf(com.chessprobe.domain.TimeControl.BLITZ),
-                playerColor = PlayerColor.BOTH,
-            )
-
-        val job = gameImportService.createImportJob(request)
-        gameImportService.executeImportJob(job.id, request)
-
-        var terminalAnalysisJob: AsyncJob? = null
-        var attempts = 0
-        while (attempts < 50) {
-            val currentJob = asyncJobRepository.findById(job.id).orElse(null)
-            if (currentJob != null && currentJob.analysisStatus in listOf("COMPLETED", "FAILED")) {
-                terminalAnalysisJob = currentJob
-                break
-            }
-            Thread.sleep(100)
-            attempts++
-        }
-
-        assertNotNull(terminalAnalysisJob, "Analysis did not reach a terminal state within timeout")
-        assertEquals("COMPLETED", terminalAnalysisJob.status)
-        assertEquals(null, terminalAnalysisJob.errorMessage)
-        assertEquals("FAILED", terminalAnalysisJob.analysisStatus)
     }
 }

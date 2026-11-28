@@ -74,7 +74,7 @@ describe('ImportGamesView Presentation & Header Unification', () => {
     expect(bothColorBtn.className).toContain('font-mono');
 
     // Action button
-    const submitBtn = screen.getByRole('button', { name: /start import & engine analysis/i });
+    const submitBtn = screen.getByRole('button', { name: /start import/i });
     expect(submitBtn.className).toContain('bg-primary-container');
     expect(submitBtn.className).toContain('text-on-primary-container');
     expect(submitBtn.className).toContain('font-mono');

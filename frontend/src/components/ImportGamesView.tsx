@@ -8,6 +8,7 @@ import {
   startImportJob,
   startAccountImportJob,
   pollJobStatus,
+  triggerAnalysis,
   JobStatusResponse,
 } from '../services/api';
 import { activeJobStore } from '../utils/browserStores';
@@ -69,6 +70,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
   const [pollingError, setPollingError] = useState<string | null>(null);
   const [associationError, setAssociationError] = useState<string | null>(null);
   const [isAssociating, setIsAssociating] = useState(false);
+  const [isTriggeringAnalysis, setIsTriggeringAnalysis] = useState(false);
   const isAuthenticated = sessionStatus === 'authenticated';
   const usernameMatchesAccount =
     !!connectedAccount &&
@@ -239,6 +241,31 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
       setIsAssociating(false);
     }
   };
+
+  const handleTriggerAnalysis = async () => {
+    if (!activeJob) return;
+    setIsTriggeringAnalysis(true);
+    setErrorMessage(null);
+    try {
+      const response = await triggerAnalysis(activeJob.jobId);
+      updateActiveJob({ ...activeJob, ...response });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to start engine analysis';
+      setErrorMessage(
+        msg === 'ANALYSIS_NOT_TRIGGERABLE'
+          ? "Engine analysis can't be started for this import right now."
+          : msg
+      );
+    } finally {
+      setIsTriggeringAnalysis(false);
+    }
+  };
+
+  const canTriggerAnalysis =
+    activeJob?.status === 'COMPLETED' &&
+    (activeJob.analysisStatus === undefined ||
+      activeJob.analysisStatus === 'NOT_STARTED' ||
+      activeJob.analysisStatus === 'FAILED');
 
   const handleStartImport = async () => {
     const trimmedUser = username.trim();
@@ -591,7 +618,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
               <span>
                 {activeJob?.status === 'QUEUED' || activeJob?.status === 'PROCESSING'
                   ? 'Import Job Active...'
-                  : 'Start Import & Engine Analysis'}
+                  : 'Start Import'}
               </span>
             </button>
             <p className="text-[11px] text-center text-on-surface-variant font-mono">
@@ -624,7 +651,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
                 <div className="space-y-1">
                   <h4 className="text-sm font-semibold font-mono text-on-surface">No Active Import Job</h4>
                   <p className="text-xs text-on-surface-variant max-w-xs mx-auto">
-                    Fill in your Chess.com username and click &quot;Start Import &amp; Engine Analysis&quot; to monitor live progress.
+                    Fill in your Chess.com username and click &quot;Start Import&quot; to monitor live progress.
                   </p>
                 </div>
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-lowest border border-outline-variant text-[11px] font-mono text-on-surface-variant">
@@ -707,13 +734,22 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
                         <p className="font-semibold text-error">Analysis failed.</p>
                       ) : (
                         <p>
-                          Your games have been imported into the database and board positions
-                          extracted. Stockfish is continuously analyzing candidate positions in the
-                          background.
+                          Your games have been imported and board positions extracted. Stockfish
+                          engine analysis runs when you start it.
                         </p>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {canTriggerAnalysis && (
+                        <button
+                          type="button"
+                          onClick={handleTriggerAnalysis}
+                          disabled={isTriggeringAnalysis}
+                          className="px-3.5 py-2 bg-primary-container hover:bg-primary disabled:opacity-50 text-on-primary-container font-mono font-bold text-xs rounded-lg transition shadow-sm cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          {activeJob.analysisStatus === 'FAILED' ? 'Retry analysis' : 'Analyze imported positions'}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {

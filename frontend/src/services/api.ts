@@ -897,6 +897,25 @@ export async function pollJobStatus(jobId: string): Promise<JobStatusResponse> {
   return await response.json();
 }
 
+/** Starts Stockfish analysis for a completed import job; resolves with the job now marked ANALYZING. */
+export async function triggerAnalysis(
+  jobId: string
+): Promise<Pick<JobStatusResponse, 'jobId' | 'status' | 'analysisStatus'>> {
+  const response = await fetch(`${API_BASE_URL}/analysis/trigger`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: jsonHeaders(),
+    body: JSON.stringify({ jobId }),
+  });
+
+  if (!response.ok) {
+    const errBody = await response.json().catch(() => ({}));
+    throw new Error(errBody.error || `Failed to trigger analysis: ${response.status}`);
+  }
+
+  return await response.json();
+}
+
 export async function submitTrainingAttempt(payload: {
   attemptId: string;
   puzzleId: string;
