@@ -2,7 +2,7 @@
 
 This guide documents the opt-in PIT (Pitest) mutation testing integration for ChessProbe's backend Kotlin codebase. Mutation testing evaluates unit test effectiveness by introducing synthetic faults (mutants) into compiled bytecode and checking whether existing tests fail (kill the mutant).
 
-PIT is integrated strictly as an on-demand, local developer tool. It is completely isolated from default build and test lifecycles (`./gradlew test`, `./gradlew check`, `./gradlew build`) and is never run in CI.
+PIT runs on demand locally and weekly in a separate workflow. It is completely isolated from default build and test lifecycles (`./gradlew test`, `./gradlew check`, `./gradlew build`) and is never run in PR CI (`ci.yml`, `journey-tests.yml`) (see [Scheduled Weekly Runs and Drift Tracking](#scheduled-weekly-runs-and-drift-tracking)).
 
 ---
 
@@ -85,6 +85,15 @@ rm -rf build/reports/pitest/
 ### Durable Audit Index
 
 Historical mutation testing audit results across assessed candidate classes and test suites are documented and indexed in [docs/engineering/audit/index.md](audit/index.md).
+
+### Scheduled Weekly Runs and Drift Tracking
+
+`.github/workflows/nightly-quality.yml` runs PIT and Stryker every Sunday at 02:00 UTC and on manual `workflow_dispatch`. It never runs on pull requests.
+
+- **Dispatch inputs** (all optional; blank uses the defaults): `backend_target_classes` and `backend_target_tests` map to `-Ppitest.targetClasses` / `-Ppitest.targetTests` and must be supplied together; `frontend_mutate` maps to Stryker `--mutate`.
+- **Artifacts** (kept 90 days): `frontend-mutation-report` (Stryker HTML/JSON), `backend-mutation-report` (PIT HTML/XML), `mutation-drift-report` (`drift.json`, `drift.md`), and `mutation-survivors` (this run's survivor list).
+- **Drift** (`scripts/mutation-drift.mjs`, tests: `node --test scripts/mutation-drift.test.mjs`): compares this run's unkilled mutants (survived or no coverage, so untested new code is caught too) with the `mutation-survivors` artifact of the most recent completed scheduled run on `main` and with `config/verified-equivalents.json`. The job summary lists newly introduced unkilled mutants (not in the baseline and not in the ledger), newly killed mutants, and the status of each ledger entry, and links tracker #550. Mutants are matched by file/class, method, mutator and replacement, not line number, so unrelated edits that shift lines don't show as drift. The first run, with no baseline, only records one. Only scheduled runs where both stacks produced a report become baselines; filtered dispatch runs never do.
+- **Timeouts under runner contention**: the drift report ignores `TIMED_OUT`/`Timeout` mutants, and the threshold gate keeps its existing ledger rules for them, so a slow shared runner cannot create drift.
 
 ---
 

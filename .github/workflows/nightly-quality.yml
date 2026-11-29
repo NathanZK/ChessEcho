@@ -1,10 +1,25 @@
 name: Nightly Hardening & Mutation Quality
 
+# Weekly mutation testing (#822). Never runs on pull requests.
 on:
+  schedule:
+    - cron: '0 2 * * 0' # Sunday 02:00 UTC
   workflow_dispatch:
+    inputs:
+      backend_target_classes:
+        description: 'PIT target classes, comma-separated (e.g. com.chessprobe.service.MyPolicy*). Requires backend_target_tests. Blank = defaults.'
+        required: false
+        default: ''
+      backend_target_tests:
+        description: 'PIT target tests, comma-separated (e.g. com.chessprobe.service.MyPolicyTest*). Requires backend_target_classes. Blank = defaults.'
+        required: false
+        default: ''
+      frontend_mutate:
+        description: 'Stryker --mutate scope, comma-separated paths/globs relative to frontend/ (e.g. src/utils/urlUtils.ts). Blank = defaults.'
+        required: false
+        default: ''
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -13,6 +28,8 @@ concurrency:
 jobs:
   frontend-quality:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: frontend
@@ -28,7 +45,14 @@ jobs:
       - name: Run domain property tests
         run: npm test -- src/__tests__/domainProperties.test.ts
       - name: Run targeted Stryker mutation tests
-        run: npm run test:mutation
+        env:
+          FRONTEND_MUTATE: ${{ inputs.frontend_mutate }}
+        run: |
+          if [ -n "$FRONTEND_MUTATE" ]; then
+            npm run test:mutation -- --mutate="$FRONTEND_MUTATE"
+          else
+            npm run test:mutation
+          fi
       - name: Archive frontend mutation report
         if: always()
         uses: actions/upload-artifact@v4
@@ -36,9 +60,12 @@ jobs:
           name: frontend-mutation-report
           path: frontend/reports/mutation/
           if-no-files-found: ignore
+          retention-days: 90
 
   backend-quality:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: backend
@@ -53,7 +80,15 @@ jobs:
       - name: Run backend property tests
         run: ./gradlew test --tests "com.chessprobe.service.EvaluationLossPolicyPropertyTest"
       - name: Run targeted Pitest mutation tests
-        run: ./gradlew pitest
+        env:
+          PIT_TARGET_CLASSES: ${{ inputs.backend_target_classes }}
+          PIT_TARGET_TESTS: ${{ inputs.backend_target_tests }}
+        # build.gradle.kts rejects a classes/tests pair where only one side is supplied.
+        run: |
+          args=()
+          [ -n "$PIT_TARGET_CLASSES" ] && args+=("-Ppitest.targetClasses=$PIT_TARGET_CLASSES")
+          [ -n "$PIT_TARGET_TESTS" ] && args+=("-Ppitest.targetTests=$PIT_TARGET_TESTS")
+          ./gradlew pitest "${args[@]}"
       - name: Archive backend mutation report
         if: always()
         uses: actions/upload-artifact@v4
@@ -61,11 +96,14 @@ jobs:
           name: backend-mutation-report
           path: backend/build/reports/pitest/
           if-no-files-found: ignore
+          retention-days: 90
 
   evaluate-thresholds:
     needs: [frontend-quality, backend-quality]
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -83,3 +121,69 @@ jobs:
           path: backend/build/reports/pitest/
       - name: Evaluate mutation scores against calibrated thresholds
         run: node scripts/eval-mutation-score.mjs --stryker=frontend/reports/mutation/mutation.json --pitest=backend/build/reports/pitest/mutations.xml --config=config/mutation-thresholds.json --ledger=config/verified-equivalents.json --allow-provisional
+
+  survivor-drift:
+    needs: [frontend-quality, backend-quality]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # list previous runs and download their survivor artifact
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download frontend mutation report
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: frontend-mutation-report
+          path: frontend/reports/mutation/
+      - name: Download backend mutation report
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: backend-mutation-report
+          path: backend/build/reports/pitest/
+      - name: Download previous survivor baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Baselines come only from full-scope scheduled runs on main; filtered dispatch runs would skew the diff.
+        # A run counts once its survivor artifact exists, even if the threshold gate failed.
+        run: |
+          mkdir -p baseline
+          for id in $(gh run list --workflow nightly-quality.yml --branch main --event schedule --status completed \
+                --limit 10 --json databaseId -q '.[].databaseId'); do
+            if gh run download "$id" -n mutation-survivors -D baseline 2>/dev/null; then
+              echo "Using baseline from run $id"
+              break
+            fi
+          done
+      - name: Compute surviving mutant drift
+        id: drift
+        run: |
+          node scripts/mutation-drift.mjs \
+            --stryker=frontend/reports/mutation/mutation.json \
+            --pitest=backend/build/reports/pitest/mutations.xml \
+            --ledger=config/verified-equivalents.json \
+            --baseline=baseline/survivors.json \
+            --out-dir=drift
+          cat drift/drift.md >> "$GITHUB_STEP_SUMMARY"
+          # Only a run with both stacks' reports may become a baseline, or a crashed stack would skip its drift next week.
+          echo "complete=$(node -p "require('./drift/survivors.json').stacks.length === 2")" >> "$GITHUB_OUTPUT"
+      - name: Upload survivor list (next run's baseline)
+        if: steps.drift.outputs.complete == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-survivors
+          path: drift/survivors.json
+          retention-days: 90
+      - name: Upload drift report
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-drift-report
+          path: |
+            drift/drift.json
+            drift/drift.md
+          retention-days: 90
