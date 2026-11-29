@@ -10,7 +10,7 @@ import com.chessprobe.domain.clustering.PositionClusterSnapshotStatus
 import com.chessprobe.domain.clustering.PositionContinuationArtifact
 import com.chessprobe.domain.clustering.PositionContinuationStatus
 import com.chessprobe.domain.clustering.TacticalResolutionStatus
-import com.chessprobe.service.continuation.TerminationReason
+import com.chessprobe.domain.continuation.TerminationReason
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query

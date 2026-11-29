@@ -5,10 +5,10 @@ import com.chessprobe.domain.Position
 import com.chessprobe.domain.clustering.PositionContinuationArtifact
 import com.chessprobe.domain.clustering.PositionContinuationStatus
 import com.chessprobe.domain.clustering.TacticalResolutionStatus
+import com.chessprobe.domain.continuation.TerminationReason
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.repository.clustering.PositionContinuationArtifactRepository
 import com.chessprobe.service.clustering.DynamicContinuationCoordinator
-import com.chessprobe.service.continuation.TerminationReason
 import com.chessprobe.similarity.DynamicTacticalScorer
 import com.chessprobe.similarity.PositionAnalysisOutcome
 import org.junit.jupiter.api.Assertions.assertEquals

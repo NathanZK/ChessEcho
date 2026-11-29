@@ -7,7 +7,7 @@ import com.chessprobe.dto.TrainingAttemptRequest
 import com.chessprobe.repository.AppUserRepository
 import com.chessprobe.repository.TrainingAttemptRepository
 import com.chessprobe.service.auth.AuthenticatedPrincipal
-import com.chessprobe.web.UnauthenticatedException
+import com.chessprobe.service.auth.UnauthenticatedException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows

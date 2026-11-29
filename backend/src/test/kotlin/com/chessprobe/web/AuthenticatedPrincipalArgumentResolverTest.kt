@@ -1,6 +1,7 @@
 package com.chessprobe.web
 
 import com.chessprobe.service.auth.AuthenticatedPrincipal
+import com.chessprobe.service.auth.UnauthenticatedException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull

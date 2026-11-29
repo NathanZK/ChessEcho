@@ -8,15 +8,19 @@ import com.chessprobe.domain.PuzzleSchedulingEvent
 import com.chessprobe.domain.SchedulingEventType
 import com.chessprobe.dto.PuzzleEventRequest
 import com.chessprobe.dto.PuzzleSubmissionReceipt
+import com.chessprobe.repository.AppUserRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.repository.PuzzleOutcomeCount
 import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.service.auth.AuthenticatedPrincipal
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -28,6 +32,7 @@ class PuzzleSubmissionServiceTest {
     private val accounts: AccountOwnershipService = mock()
     private val occurrences: PositionOccurrenceRepository = mock()
     private val events: PuzzleSchedulingEventRepository = mock()
+    private val appUsers: AppUserRepository = mock()
     private lateinit var service: PuzzleSubmissionService
 
     private val user = AppUser()
@@ -47,7 +52,7 @@ class PuzzleSubmissionServiceTest {
 
     @BeforeEach
     fun setup() {
-        service = PuzzleSubmissionService(accounts, occurrences, events)
+        service = PuzzleSubmissionService(accounts, occurrences, events, appUsers)
     }
 
     private data class OutcomeCountImpl(
@@ -396,5 +401,52 @@ class PuzzleSubmissionServiceTest {
         assertThrows(NoSuchElementException::class.java) {
             service.count(account.id, position.id, "WHITE", principal)
         }
+    }
+
+    private fun schedulingRequest(accountId: UUID? = account.id) =
+        PuzzleEventRequest(
+            positionId = position.id,
+            playerColor = "WHITE",
+            eventType = SchedulingEventType.SOLVED,
+            accountId = accountId,
+        )
+
+    @Test
+    fun `recordSchedulingEvent attributes event to requesting principal and named shared account`() {
+        whenever(accounts.resolveSharedAccount(account.id, principal)).thenReturn(account)
+        whenever(appUsers.getReferenceById(user.id)).thenReturn(user)
+        whenever(occurrences.findByChessAccountIdAndPlayerColorAndPositionIdIn(account.id, "WHITE", listOf(position.id)))
+            .thenReturn(listOf(occurrence))
+
+        assertTrue(service.recordSchedulingEvent(schedulingRequest(), principal))
+
+        val event = argumentCaptor<PuzzleSchedulingEvent>()
+        verify(events).save(event.capture())
+        assertEquals(user.id, event.firstValue.appUser?.id)
+        assertEquals(account.id, event.firstValue.chessAccount.id)
+        assertEquals(position.id, event.firstValue.position.id)
+        assertEquals(SchedulingEventType.SOLVED, event.firstValue.eventType)
+        verify(accounts).resolveSharedAccount(account.id, principal)
+    }
+
+    @Test
+    fun `recordSchedulingEvent returns false without saving when the selected account has no occurrence`() {
+        whenever(accounts.resolveSharedAccount(account.id, principal)).thenReturn(account)
+        whenever(occurrences.findByChessAccountIdAndPlayerColorAndPositionIdIn(account.id, "WHITE", listOf(position.id)))
+            .thenReturn(emptyList())
+
+        assertFalse(service.recordSchedulingEvent(schedulingRequest(), principal))
+
+        verify(accounts).resolveSharedAccount(account.id, principal)
+        verify(occurrences).findByChessAccountIdAndPlayerColorAndPositionIdIn(account.id, "WHITE", listOf(position.id))
+        verify(events, never()).save(any())
+    }
+
+    @Test
+    fun `recordSchedulingEvent requires an account selection`() {
+        assertThrows(AccountSelectionRequiredException::class.java) {
+            service.recordSchedulingEvent(schedulingRequest(accountId = null), principal)
+        }
+        verify(events, never()).save(any())
     }
 }

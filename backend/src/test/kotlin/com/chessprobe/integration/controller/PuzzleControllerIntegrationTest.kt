@@ -9,6 +9,7 @@ import com.chessprobe.domain.MoveEvaluation
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.PositionOccurrence
 import com.chessprobe.domain.UserPositionStats
+import com.chessprobe.domain.continuation.TerminationReason
 import com.chessprobe.dto.ContinuationResponse
 import com.chessprobe.dto.PuzzleResponse
 import com.chessprobe.repository.AppUserRepository
@@ -25,7 +26,6 @@ import com.chessprobe.service.EvalScore
 import com.chessprobe.service.PositionAnalysis
 import com.chessprobe.service.PvContinuationResult
 import com.chessprobe.service.StockfishService
-import com.chessprobe.service.continuation.TerminationReason
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test

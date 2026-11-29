@@ -23,7 +23,7 @@ import com.chessprobe.repository.UserPositionStatsRepository
 import com.chessprobe.service.StockfishService
 import com.chessprobe.service.WeaknessCalculationService
 import com.chessprobe.service.auth.AuthenticatedPrincipal
-import com.chessprobe.web.UnauthenticatedException
+import com.chessprobe.service.auth.UnauthenticatedException
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue

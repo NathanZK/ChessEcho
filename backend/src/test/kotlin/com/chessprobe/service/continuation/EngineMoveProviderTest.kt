@@ -1,5 +1,6 @@
 package com.chessprobe.service.continuation
 
+import com.chessprobe.domain.continuation.TerminationReason
 import com.chessprobe.service.EngineCandidate
 import com.chessprobe.service.EvalScore
 import com.chessprobe.service.PositionAnalysis

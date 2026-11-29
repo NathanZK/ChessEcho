@@ -1,7 +1,7 @@
 package com.chessprobe.service
 
 import com.chessprobe.config.StockfishProperties
-import com.chessprobe.service.continuation.TerminationReason
+import com.chessprobe.domain.continuation.TerminationReason
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals

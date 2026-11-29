@@ -4,15 +4,9 @@ import com.chessprobe.config.SessionCookieProperties
 import com.chessprobe.config.SessionWebConfig
 import com.chessprobe.domain.AppUser
 import com.chessprobe.domain.ChessAccount
-import com.chessprobe.domain.Game
 import com.chessprobe.domain.Position
-import com.chessprobe.domain.PositionOccurrence
 import com.chessprobe.dto.PuzzleAttemptCountResponse
 import com.chessprobe.dto.PuzzleSubmissionReceipt
-import com.chessprobe.repository.AppUserRepository
-import com.chessprobe.repository.PositionOccurrenceRepository
-import com.chessprobe.repository.PuzzleSchedulingEventRepository
-import com.chessprobe.service.AccountOwnershipService
 import com.chessprobe.service.PuzzleSubmissionConflictException
 import com.chessprobe.service.PuzzleSubmissionService
 import com.chessprobe.service.auth.AuthenticatedPrincipal
@@ -25,7 +19,6 @@ import jakarta.servlet.http.Cookie
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
-import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -56,18 +49,6 @@ class PuzzleEventControllerHttpTest {
     private lateinit var mockMvc: MockMvc
 
     @MockBean
-    private lateinit var accountOwnershipService: AccountOwnershipService
-
-    @MockBean
-    private lateinit var appUserRepository: AppUserRepository
-
-    @MockBean
-    private lateinit var occurrenceRepository: PositionOccurrenceRepository
-
-    @MockBean
-    private lateinit var eventRepository: PuzzleSchedulingEventRepository
-
-    @MockBean
     private lateinit var submissionService: PuzzleSubmissionService
 
     @MockBean
@@ -77,29 +58,11 @@ class PuzzleEventControllerHttpTest {
     private val principal = AuthenticatedPrincipal(user.id, devPrincipal = false)
     private val account = ChessAccount(platform = "CHESS_COM", username = "player")
     private val position = Position(hash = "position-hash", fen = "fen")
-    private val occurrence =
-        PositionOccurrence(
-            chessAccount = account,
-            game = mock<Game>(),
-            position = position,
-            plyNumber = 1,
-            movePlayed = "e4",
-            playerColor = "WHITE",
-        )
 
     @ParameterizedTest
     @ValueSource(strings = ["PRESENTED", "STARTED", "SKIPPED"])
     fun `removed event type is rejected before event persistence`(eventType: String) {
         whenever(identitySessionService.resolveSession("valid-session")).thenReturn(principal)
-        whenever(accountOwnershipService.resolveSharedAccount(account.id, principal)).thenReturn(account)
-        whenever(appUserRepository.getReferenceById(user.id)).thenReturn(user)
-        whenever(
-            occurrenceRepository.findByChessAccountIdAndPlayerColorAndPositionIdIn(
-                account.id,
-                "WHITE",
-                listOf(position.id),
-            ),
-        ).thenReturn(listOf(occurrence))
 
         mockMvc
             .post("/api/puzzles/events") {
@@ -113,12 +76,7 @@ class PuzzleEventControllerHttpTest {
                 jsonPath("$.error") { value("VALIDATION_ERROR") }
             }
 
-        verify(occurrenceRepository, never()).findByChessAccountIdAndPlayerColorAndPositionIdIn(
-            account.id,
-            "WHITE",
-            listOf(position.id),
-        )
-        verify(eventRepository, never()).save(any())
+        verify(submissionService, never()).recordSchedulingEvent(any(), any())
     }
 
     @org.junit.jupiter.api.Test
@@ -126,15 +84,6 @@ class PuzzleEventControllerHttpTest {
         val submissionId = UUID.randomUUID()
         whenever(submissionService.record(any(), any())).thenReturn(PuzzleSubmissionReceipt(submissionId))
         whenever(identitySessionService.resolveSession("valid-session")).thenReturn(principal)
-        whenever(accountOwnershipService.resolveSharedAccount(account.id, principal)).thenReturn(account)
-        whenever(appUserRepository.getReferenceById(user.id)).thenReturn(user)
-        whenever(
-            occurrenceRepository.findByChessAccountIdAndPlayerColorAndPositionIdIn(
-                account.id,
-                "WHITE",
-                listOf(position.id),
-            ),
-        ).thenReturn(listOf(occurrence))
 
         mockMvc
             .post("/api/puzzles/events") {
@@ -171,18 +120,13 @@ class PuzzleEventControllerHttpTest {
                 jsonPath("$.error") { value("VALIDATION_ERROR") }
             }
 
-        verify(occurrenceRepository, never()).findByChessAccountIdAndPlayerColorAndPositionIdIn(
-            any(),
-            any(),
-            any(),
-        )
+        verify(submissionService, never()).recordSchedulingEvent(any(), any())
     }
 
     @org.junit.jupiter.api.Test
     fun `attempt count endpoint returns exactly the authenticated scoped outcome counts`() {
         whenever(submissionService.count(account.id, position.id, "WHITE", principal)).thenReturn(PuzzleAttemptCountResponse(2, 3))
         whenever(identitySessionService.resolveSession("valid-session")).thenReturn(principal)
-        whenever(accountOwnershipService.resolveSharedAccount(account.id, principal)).thenReturn(account)
 
         mockMvc
             .get("/api/puzzles/${position.id}/attempt-count") {
@@ -230,14 +174,7 @@ class PuzzleEventControllerHttpTest {
     @org.junit.jupiter.api.Test
     fun `record returns 404 Not Found when position occurrence does not exist`() {
         whenever(identitySessionService.resolveSession("valid-session")).thenReturn(principal)
-        whenever(accountOwnershipService.resolveSharedAccount(account.id, principal)).thenReturn(account)
-        whenever(
-            occurrenceRepository.findByChessAccountIdAndPlayerColorAndPositionIdIn(
-                account.id,
-                "WHITE",
-                listOf(position.id),
-            ),
-        ).thenReturn(emptyList())
+        whenever(submissionService.recordSchedulingEvent(any(), any())).thenReturn(false)
 
         mockMvc
             .post("/api/puzzles/events") {

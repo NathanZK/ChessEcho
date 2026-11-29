@@ -17,8 +17,8 @@ import com.chessprobe.service.AccountOwnershipService
 import com.chessprobe.service.AccountSelectionRequiredException
 import com.chessprobe.service.ForbiddenAccountException
 import com.chessprobe.service.auth.AuthenticatedPrincipal
+import com.chessprobe.service.auth.UnauthenticatedException
 import com.chessprobe.service.weakness.RecurringWeaknessDiscoveryService
-import com.chessprobe.web.UnauthenticatedException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test

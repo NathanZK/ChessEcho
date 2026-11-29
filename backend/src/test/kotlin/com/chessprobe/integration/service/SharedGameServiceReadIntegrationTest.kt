@@ -9,7 +9,7 @@ import com.chessprobe.repository.ChessAccountRepository
 import com.chessprobe.repository.GameRepository
 import com.chessprobe.service.GameService
 import com.chessprobe.service.auth.AuthenticatedPrincipal
-import com.chessprobe.web.UnauthenticatedException
+import com.chessprobe.service.auth.UnauthenticatedException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired

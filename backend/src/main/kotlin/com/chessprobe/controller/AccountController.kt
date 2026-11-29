@@ -4,8 +4,8 @@ import com.chessprobe.dto.AccountAssociationRequest
 import com.chessprobe.dto.ChessAccountResponse
 import com.chessprobe.service.AccountOwnershipService
 import com.chessprobe.service.auth.AuthenticatedPrincipal
+import com.chessprobe.service.auth.UnauthenticatedException
 import com.chessprobe.web.SessionAuthenticationFilter
-import com.chessprobe.web.UnauthenticatedException
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity

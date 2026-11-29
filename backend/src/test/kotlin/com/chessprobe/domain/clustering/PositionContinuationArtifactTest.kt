@@ -1,6 +1,6 @@
 package com.chessprobe.domain.clustering
 
-import com.chessprobe.service.continuation.TerminationReason
+import com.chessprobe.domain.continuation.TerminationReason
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test

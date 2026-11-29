@@ -4,9 +4,9 @@ import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.Game
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.PositionOccurrence
-import com.chessprobe.service.ContinuationResult
-import com.chessprobe.service.PrincipalVariation
-import com.chessprobe.service.SearchStatus
+import com.chessprobe.domain.continuation.ContinuationResult
+import com.chessprobe.domain.continuation.PrincipalVariation
+import com.chessprobe.domain.continuation.SearchStatus
 import java.time.Instant
 import java.util.UUID
 

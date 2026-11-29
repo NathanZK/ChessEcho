@@ -11,7 +11,7 @@ import com.chessprobe.repository.AccountConnectionRepository
 import com.chessprobe.repository.AppUserRepository
 import com.chessprobe.repository.ChessAccountRepository
 import com.chessprobe.service.auth.AuthenticatedPrincipal
-import com.chessprobe.web.UnauthenticatedException
+import com.chessprobe.service.auth.UnauthenticatedException
 import org.springframework.jdbc.core.ConnectionCallback
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service

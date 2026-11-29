@@ -1,7 +1,10 @@
 package com.chessprobe.service
 
 import com.chessprobe.config.StockfishProperties
-import com.chessprobe.service.continuation.TerminationReason
+import com.chessprobe.domain.continuation.ContinuationResult
+import com.chessprobe.domain.continuation.PrincipalVariation
+import com.chessprobe.domain.continuation.SearchStatus
+import com.chessprobe.domain.continuation.TerminationReason
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Piece
 import com.github.bhlangonijr.chesslib.PieceType
@@ -50,24 +53,6 @@ data class PvContinuationResult(
     val pliesResolved: Int,
     val isTerminal: Boolean,
     val terminationReason: TerminationReason,
-)
-
-enum class SearchStatus {
-    COMPLETED,
-    INTERRUPTED,
-    FAILED,
-}
-
-data class PrincipalVariation(
-    val rank: Int,
-    val moves: List<String>,
-    val achievedDepth: Int,
-)
-
-data class ContinuationResult(
-    val status: SearchStatus,
-    val achievedDepth: Int,
-    val principalVariations: List<PrincipalVariation>,
 )
 
 data class DynamicAnalysisOptions(

@@ -1,4 +1,4 @@
-package com.chessprobe.service.continuation
+package com.chessprobe.domain.continuation
 
 enum class TerminationReason {
     QUIET_STOP,

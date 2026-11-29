@@ -4,13 +4,13 @@ import com.chessprobe.config.PositionClusteringProperties
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.clustering.PositionContinuationArtifact
 import com.chessprobe.domain.clustering.PositionContinuationStatus
+import com.chessprobe.domain.continuation.TerminationReason
 import com.chessprobe.repository.PositionRepository
 import com.chessprobe.repository.clustering.PositionContinuationArtifactRepository
 import com.chessprobe.service.FullPvAnalysisResult
 import com.chessprobe.service.PvContinuationResult
 import com.chessprobe.service.QuiescenceOptions
 import com.chessprobe.service.StockfishService
-import com.chessprobe.service.continuation.TerminationReason
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue

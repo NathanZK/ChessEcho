@@ -1,5 +1,6 @@
 package com.chessprobe.config
 
+import com.chessprobe.similarity.DynamicTacticalScorer
 import com.chessprobe.similarity.PositionSimilarityScorer
 import com.chessprobe.similarity.PositionTokenExtractor
 import com.chessprobe.similarity.RelationalPawnTokenExtractor
@@ -13,4 +14,7 @@ class PositionSimilarityConfig {
 
     @Bean
     fun positionSimilarityScorer(): PositionSimilarityScorer = PositionSimilarityScorer()
+
+    @Bean
+    fun dynamicTacticalScorer(): DynamicTacticalScorer = DynamicTacticalScorer()
 }
