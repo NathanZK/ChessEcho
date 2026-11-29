@@ -796,7 +796,8 @@ describe('Line Exploration Evaluation & EvalBar Updates', () => {
     });
 
     // 11. visible board remains unchanged throughout Challenge Mode
-    expect(api.fetchPuzzleContinuation).toHaveBeenCalledTimes(2);
+    // (3 = the vs ChessProbe request made on exploration entry + the 2 Challenge requests)
+    expect(api.fetchPuzzleContinuation).toHaveBeenCalledTimes(3);
 
     // 12. Finish Challenge exits cleanly
     fireEvent.click(screen.getByRole('button', { name: 'Back to candidates' }));

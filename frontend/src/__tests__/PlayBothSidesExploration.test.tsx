@@ -472,11 +472,7 @@ describe('Play Both Sides Mode in Line Exploration', () => {
     await waitFor(() => screen.getByRole('button', { name: /Continue Exploration/i }));
     fireEvent.click(screen.getByRole('button', { name: /Continue Exploration/i }));
 
-    // Mode-selection screen appears, choose vs ChessEcho
-    expect(screen.getByText(/Choose how you want to explore/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /vs ChessProbe/i }));
-
-    // In vs ChessEcho mode, ChessEcho will play a6
+    // Exploration starts directly in vs ChessProbe mode; ChessProbe will play a6
     await waitFor(() => expect(screen.getByText('Your turn — explore a move.')).toBeInTheDocument());
 
     // Switch to Play Both Sides
@@ -683,7 +679,7 @@ describe('Play Both Sides Mode in Line Exploration', () => {
     });
   });
 
-  it('13. Initial mode selection state shows correctly, both options available, no auto-move', async () => {
+  it('13. Entering exploration starts vs ChessProbe and plays its reply without a manual mode toggle', async () => {
     vi.mocked(api.fetchPuzzleContinuation).mockResolvedValue({
       fen: 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3',
       requestedMode: 'ENGINE',
@@ -706,30 +702,17 @@ describe('Play Both Sides Mode in Line Exploration', () => {
     await waitFor(() => screen.getByRole('button', { name: /Continue Exploration/i }));
     fireEvent.click(screen.getByRole('button', { name: /Continue Exploration/i }));
 
-    // Verify initial mode selection screen is unmistakably different
-    expect(screen.getByText(/Choose how you want to explore/i)).toBeInTheDocument();
+    // No mode-selection screen: vs ChessProbe is active immediately
+    expect(screen.queryByText(/Choose how you want to explore/i)).not.toBeInTheDocument();
 
-    // Neither mode appears pre-selected (ENGINE/HUMAN controls should be absent)
-    expect(screen.queryByRole('button', { name: 'ENGINE' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'HUMAN' })).not.toBeInTheDocument();
-
-    // Both options are equally available
-    const vsEngineBtn = screen.getByRole('button', { name: /vs ChessProbe/i });
-    const bothSidesBtn = screen.getByRole('button', { name: /Play Both Sides/i });
-    expect(vsEngineBtn).toBeInTheDocument();
-    expect(bothSidesBtn).toBeInTheDocument();
-
-    // No continuation move has been played yet
-    expect(screen.queryByText(/ChessProbe played/i)).not.toBeInTheDocument();
-    expect(screen.queryByText('Your turn — explore a move.')).not.toBeInTheDocument();
-
-    // Now select vs ChessEcho and verify it transitions
-    fireEvent.click(vsEngineBtn);
-
-    // After selection, mode selector remains removed and it transitions into vs ChessEcho exploration
+    // The engine continuation is requested and played without any mode toggle
     await waitFor(() => {
       expect(screen.getByText('Your turn — explore a move.')).toBeInTheDocument();
     });
-    expect(screen.queryByRole('button', { name: 'ENGINE' })).not.toBeInTheDocument();
+    expect(api.fetchPuzzleContinuation).toHaveBeenCalled();
+
+    // The other modes remain available from the workbench toggle
+    expect(screen.getByRole('button', { name: /Play Both Sides/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Challenge/i })).toBeInTheDocument();
   });
 });

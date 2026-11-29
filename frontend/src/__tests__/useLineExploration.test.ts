@@ -1,6 +1,8 @@
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { useLineExploration } from '@/hooks/useLineExploration';
+import * as api from '@/services/api';
+import { continuationService } from '@/services/continuationService';
 import { Puzzle } from '@/types/puzzle';
 
 vi.mock('@/services/api', async () => {
@@ -204,6 +206,107 @@ describe('useLineExploration', () => {
     expect(result.current.explorationFeedback?.message).toBe(
       'Good move. It loses 0.15 pawns compared with the best move.'
     );
+  });
+
+  describe('entry without an explicit play mode (issue 842)', () => {
+    const opponentTurnFen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1';
+
+    const renderAt = (boardFen: string) =>
+      renderHook(() =>
+        useLineExploration({
+          activePuzzle: mockPuzzle,
+          currentBoardFen: boardFen,
+          currentEvalCp: 35,
+          isEvalUnknown: false,
+          onUpdateEval: vi.fn(),
+          onFeedbackChange: vi.fn(),
+        })
+      );
+
+    beforeEach(() => {
+      continuationService.clear();
+      vi.mocked(api.fetchPuzzleContinuation).mockResolvedValue({
+        fen: opponentTurnFen,
+        requestedMode: 'ENGINE',
+        effectiveProvider: 'ENGINE',
+        candidates: [],
+      });
+    });
+
+    it('defaults to vs ChessProbe mode', () => {
+      const { result } = renderAt(opponentTurnFen);
+
+      act(() => {
+        result.current.handleEnterExploration(undefined, 'e4');
+      });
+
+      expect(result.current.explorationPlayMode).toBe('CHESSPROBE');
+    });
+
+    it('requests the engine continuation immediately when the opponent is to move', async () => {
+      const { result } = renderAt(opponentTurnFen);
+
+      act(() => {
+        result.current.handleEnterExploration(undefined, 'e4');
+      });
+
+      await waitFor(() => {
+        expect(api.fetchPuzzleContinuation).toHaveBeenCalledWith(opponentTurnFen, 'ENGINE', expect.anything());
+      });
+    });
+
+    it('does not ask the engine to move for the user on the user’s own turn', async () => {
+      const { result } = renderAt(mockPuzzle.fen);
+
+      act(() => {
+        result.current.handleEnterExploration();
+      });
+
+      expect(result.current.explorationPlayMode).toBe('CHESSPROBE');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(api.fetchPuzzleContinuation).not.toHaveBeenCalled();
+    });
+
+    it('does not ask the engine to play the user’s side after the user moves an opponent piece', async () => {
+      let boardFen = opponentTurnFen;
+      const { result, rerender } = renderHook(() =>
+        useLineExploration({
+          activePuzzle: mockPuzzle,
+          currentBoardFen: boardFen,
+          currentEvalCp: 35,
+          isEvalUnknown: false,
+          onUpdateEval: vi.fn(),
+          onFeedbackChange: vi.fn(),
+        })
+      );
+
+      act(() => {
+        result.current.handleEnterExploration(undefined, 'e4');
+      });
+
+      // Before the engine reply lands, the user plays Black's move themselves: White (the user) is to move.
+      const userTurnFen = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2';
+      act(() => {
+        result.current.handleUserExplorationMove('e5', userTurnFen, { isBest: true, loss: 0, evalCp: 30 });
+        boardFen = userTurnFen;
+      });
+      rerender();
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(api.fetchPuzzleContinuation).not.toHaveBeenCalledWith(userTurnFen, expect.anything(), expect.anything());
+    });
+
+    it('keeps an explicit Play Both Sides entry free of engine continuation requests', async () => {
+      const { result } = renderAt(opponentTurnFen);
+
+      act(() => {
+        result.current.handleEnterExploration('BOTH_SIDES');
+      });
+
+      expect(result.current.explorationPlayMode).toBe('BOTH_SIDES');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(api.fetchPuzzleContinuation).not.toHaveBeenCalled();
+    });
   });
 
   it('clears exploration feedback when resetExploration is invoked', () => {

@@ -154,15 +154,15 @@ export const LongDecisionGridCard: React.FC<CardProps> = ({
             }}
             type="button"
           >
-            <span className="material-symbols-outlined text-sm" aria-hidden="true">explore</span>
-            <span>Explore this position</span>
+            <span className="material-symbols-outlined text-sm" aria-hidden="true">timer</span>
+            <span>Practice this decision</span>
           </button>
         )}
       </div>
 
       {explorationErrorId === occurrence.id && (
         <p className="text-xs text-error font-mono" role="alert">
-          Could not start exploration for this position. Your current state was not changed.
+          Could not start practice for this decision. Your current state was not changed.
         </p>
       )}
     </div>
@@ -249,13 +249,13 @@ export const LongDecisionListRow: React.FC<CardProps> = ({
             }}
             type="button"
           >
-            <span className="material-symbols-outlined text-sm" aria-hidden="true">explore</span>
-            <span>Explore this position</span>
+            <span className="material-symbols-outlined text-sm" aria-hidden="true">timer</span>
+            <span>Practice this decision</span>
           </button>
         )}
         {explorationErrorId === occurrence.id && (
           <p className="text-xs text-error font-mono" role="alert">
-            Could not start exploration for this position.
+            Could not start practice for this decision.
           </p>
         )}
       </div>
