@@ -623,10 +623,9 @@ describe('PracticePuzzlesView', () => {
     // Solve or make move d4 on puzzle-1
     screen.getByTestId('play-d4-drop').click();
 
-    // Verify move is applied on board
+    // Verify move is applied on board (solved, so the board is locked: issue 841)
     await waitFor(() => {
       expect(screen.getByTestId('mock-chessboard')).toHaveAttribute('data-position', POST_D4_FEN);
-      expect(screen.getByTitle(/Previous Move/i)).not.toBeDisabled();
     });
 
     // Click Next Puzzle to navigate to puzzle-weakness-1 (which has identical SAME_FEN)
@@ -1055,3 +1054,379 @@ describe('PracticePuzzlesView', () => {
     vi.useRealTimers();
   });
 });
+
+describe('PracticePuzzlesView solved-puzzle board lock (issue 841)', () => {
+  const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const POST_D4_FEN = 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1';
+
+  beforeEach(() => {
+    vi.mocked(api.fetchPuzzles).mockResolvedValue([
+      {
+        puzzleId: 'puzzle-lock-1',
+        fen: START_FEN,
+        playerColor: 'WHITE',
+        targetMove: 'd4',
+        openingTitle: 'Scotch Game',
+        acceptableMoves: [],
+        movesPlayed: [],
+        priority: 1,
+        timesReached: 1,
+        mistakeCount: 1,
+        mistakeRate: 1,
+        evalCp: 35,
+      },
+    ]);
+    vi.mocked(api.fetchPuzzleContinuation).mockResolvedValue({
+      fen: POST_D4_FEN,
+      requestedMode: 'ENGINE',
+      effectiveProvider: 'ENGINE',
+      candidates: [],
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    vi.resetAllMocks();
+  });
+
+  const renderView = () =>
+    render(
+      <PracticePuzzlesView
+        sessionStatus="authenticated"
+        sessionUserId="user-1"
+        activeAccountId="acc-1"
+        activeUsername="test_user"
+        sessionGatePromise={Promise.resolve(true)}
+        sessionGateOpen={true}
+        onNavigateTab={vi.fn()}
+      />
+    );
+
+  const solveWithD4 = async () => {
+    await waitFor(() => {
+      expect(screen.getByTestId('mock-chessboard')).toHaveAttribute('data-position', START_FEN);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('play-d4-drop'));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('practice-board-area')).toHaveAttribute('data-feedback-status', 'CORRECT');
+      expect(screen.getByTestId('mock-chessboard')).toHaveAttribute('data-position', POST_D4_FEN);
+    });
+  };
+
+  it('ignores piece drops on a solved puzzle so the move history stays unchanged', async () => {
+    renderView();
+    await solveWithD4();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('play-c5-drop'));
+    });
+
+    expect(screen.getByTestId('mock-chessboard')).toHaveAttribute('data-position', POST_D4_FEN);
+    expect(screen.getByTestId('practice-board-area')).toHaveAttribute('data-feedback-status', 'CORRECT');
+    expect(screen.getByTitle(/Next Move/i)).toBeDisabled();
+    expect(api.evaluateMove).not.toHaveBeenCalled();
+  });
+
+  it('returns a precomputed puzzle to its decision position with Try again after a wrong move', async () => {
+    vi.mocked(api.fetchPuzzles).mockResolvedValue([
+      {
+        puzzleId: 'puzzle-retry-1',
+        fen: START_FEN,
+        playerColor: 'WHITE',
+        targetMove: 'e4',
+        openingTitle: 'King Pawn Game',
+        acceptableMoves: [],
+        movesPlayed: [],
+        priority: 1,
+        timesReached: 1,
+        mistakeCount: 1,
+        mistakeRate: 1,
+        evalCp: 35,
+      },
+    ]);
+    renderView();
+    await waitFor(() => {
+      expect(screen.getByTestId('mock-chessboard')).toHaveAttribute('data-position', START_FEN);
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('play-d4-drop'));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('practice-board-area')).toHaveAttribute('data-feedback-status', 'INCORRECT');
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('retry-puzzle-button'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mock-chessboard')).toHaveAttribute('data-position', START_FEN);
+      expect(screen.getByTestId('practice-board-area')).toHaveAttribute('data-feedback-status', 'IDLE');
+    });
+    expect(screen.getByTitle(/Previous Move/i)).toBeDisabled();
+  });
+
+  it('keeps a solved board locked when Undo, the left arrow key or Reset is used', async () => {
+    renderView();
+    await solveWithD4();
+
+    expect(screen.getByTitle(/Previous Move/i)).toBeDisabled();
+    expect(screen.getByTitle(/Reset Position/i)).toBeDisabled();
+
+    await act(async () => {
+      fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    });
+
+    expect(screen.getByTestId('practice-board-area')).toHaveAttribute('data-feedback-status', 'CORRECT');
+    expect(screen.getByTestId('mock-chessboard')).toHaveAttribute('data-position', POST_D4_FEN);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('play-c5-drop'));
+    });
+    expect(screen.getByTestId('mock-chessboard')).toHaveAttribute('data-position', POST_D4_FEN);
+  });
+
+  it('locks the board again after leaving Line Exploration on a solved puzzle', async () => {
+    renderView();
+    await solveWithD4();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Continue Exploration →/i }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTitle(/Exit Exploration/i));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('practice-board-area')).toHaveAttribute('data-feedback-status', 'CORRECT');
+    });
+    const positionAfterExit = screen.getByTestId('mock-chessboard').getAttribute('data-position');
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('play-d4-drop'));
+    });
+
+    expect(screen.getByTestId('mock-chessboard')).toHaveAttribute('data-position', positionAfterExit ?? '');
+    expect(screen.getByTestId('practice-board-area')).toHaveAttribute('data-feedback-status', 'CORRECT');
+  });
+
+  it('makes the solved board playable again after entering Line Exploration', async () => {
+    vi.mocked(api.evaluateMove).mockResolvedValue({
+      fen: POST_D4_FEN,
+      move: 'c5',
+      bestMove: 'c5',
+      bestEvalCp: 30,
+      evalCp: 30,
+      evalLoss: 0,
+      maxEvalLoss: 0.5,
+      threshold: 0.5,
+      acceptable: true,
+    });
+    renderView();
+    await solveWithD4();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Continue Exploration →/i }));
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('play-c5-drop'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mock-chessboard')).not.toHaveAttribute('data-position', POST_D4_FEN);
+    });
+    expect(api.evaluateMove).toHaveBeenCalledWith(POST_D4_FEN, 'c5');
+  });
+
+  it('offers Try again and a named return action on a Decision Timing position', async () => {
+    vi.mocked(api.fetchPuzzles).mockResolvedValue([]);
+    const actionsRef = React.createRef<PracticePuzzlesViewHandle | null>();
+    render(
+      <PracticePuzzlesView
+        actionsRef={actionsRef}
+        sessionStatus="authenticated"
+        sessionUserId="user-1"
+        activeAccountId="acc-1"
+        activeUsername="test_user"
+        sessionGatePromise={Promise.resolve(true)}
+        sessionGateOpen={true}
+        onNavigateTab={vi.fn()}
+        hasLongDecisionReturnContext={true}
+      />
+    );
+    await waitFor(() => {
+      expect(actionsRef.current).not.toBeNull();
+    });
+    const occurrenceFen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    await waitFor(() => {
+      expect(
+        actionsRef.current?.exploreLongDecision({
+          id: 'occ-841',
+          positionId: 'pos-841',
+          fen: occurrenceFen,
+          playerColor: 'BLACK',
+          plyNumber: 2,
+          movePlayed: 'e5',
+          decisionTimeMs: 45_000,
+          timeControl: 'RAPID',
+          platformGameId: 'game-841',
+          playedAt: '2026-03-01T12:00:00Z',
+          opponentUsername: 'opponent',
+          chessComUrl: 'https://www.chess.com/game/live/841?move=2',
+          severity: 'SIGNIFICANT',
+        })
+      ).toBe(true);
+    });
+
+    vi.mocked(api.evaluateMove).mockResolvedValueOnce({
+      fen: occurrenceFen,
+      move: 'e5',
+      bestMove: 'c5',
+      bestEvalCp: 20,
+      evalCp: -100,
+      evalLoss: 1.2,
+      maxEvalLoss: 0.8,
+      threshold: 0.8,
+      acceptable: false,
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('play-e5-drop'));
+    });
+    expect(await screen.findByText(/It loses 1\.20 pawns/)).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('retry-puzzle-button'));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('practice-board-area')).toHaveAttribute('data-feedback-status', 'IDLE');
+    });
+    expect(screen.getByTestId('mock-chessboard')).toHaveAttribute('data-position', occurrenceFen);
+
+    vi.mocked(api.evaluateMove).mockResolvedValueOnce({
+      fen: occurrenceFen,
+      move: 'c5',
+      bestMove: 'c5',
+      bestEvalCp: 20,
+      evalCp: 20,
+      evalLoss: 0,
+      maxEvalLoss: 0.8,
+      threshold: 0.8,
+      acceptable: true,
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('play-c5-drop'));
+    });
+    expect(await screen.findByText('Puzzle Solved! 🎉')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Return to Decision Timing' })).toBeInTheDocument();
+  });
+});
+
+describe('PracticePuzzlesView solved-board lock on single-position sources (issue 841)', () => {
+  const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const POST_D4_FEN = 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1';
+
+  const acceptableD4 = {
+    fen: START_FEN,
+    move: 'd4',
+    bestMove: 'd4',
+    bestEvalCp: 30,
+    evalCp: 30,
+    evalLoss: 0,
+    maxEvalLoss: 0.8,
+    threshold: 0.8,
+    acceptable: true,
+  };
+
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    vi.resetAllMocks();
+  });
+
+  const renderWithActions = async (props: Partial<React.ComponentProps<typeof PracticePuzzlesView>> = {}) => {
+    vi.mocked(api.fetchPuzzles).mockResolvedValue([]);
+    const actionsRef = React.createRef<PracticePuzzlesViewHandle | null>();
+    render(
+      <PracticePuzzlesView
+        actionsRef={actionsRef}
+        sessionStatus="authenticated"
+        sessionUserId="user-1"
+        activeAccountId="acc-1"
+        activeUsername="test_user"
+        sessionGatePromise={Promise.resolve(true)}
+        sessionGateOpen={true}
+        onNavigateTab={vi.fn()}
+        {...props}
+      />
+    );
+    await waitFor(() => {
+      expect(actionsRef.current).not.toBeNull();
+    });
+    return actionsRef;
+  };
+
+  const solveAndTryAnotherMove = async () => {
+    vi.mocked(api.evaluateMove).mockResolvedValueOnce(acceptableD4);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('play-d4-drop'));
+    });
+    expect(await screen.findByTestId('puzzle-locked-notice')).toBeInTheDocument();
+    expect(screen.getByTestId('mock-chessboard')).toHaveAttribute('data-position', POST_D4_FEN);
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('play-c5-drop'));
+    });
+    expect(screen.getByTestId('mock-chessboard')).toHaveAttribute('data-position', POST_D4_FEN);
+    expect(api.evaluateMove).toHaveBeenCalledTimes(1);
+  };
+
+  it('locks a solved supplied position and names the Import Games tab it came from', async () => {
+    const actionsRef = await renderWithActions();
+    await act(async () => {
+      expect(actionsRef.current?.explorePosition({ fen: START_FEN, sanHistory: [] }, false, 'import')).toBe(true);
+    });
+
+    await solveAndTryAnotherMove();
+
+    expect(screen.getByRole('button', { name: 'Return to Import Games' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to Import Games' })).toBeInTheDocument();
+    expect(screen.queryByText(/Decision Timing/)).not.toBeInTheDocument();
+  });
+
+  it('locks a solved similar position', async () => {
+    const actionsRef = await renderWithActions();
+    await act(async () => {
+      expect(actionsRef.current?.exploreSimilarPositions({ fen: START_FEN, sanHistory: [] })).toBe(true);
+    });
+
+    await solveAndTryAnotherMove();
+
+    expect(screen.getByRole('button', { name: 'Return to Similar Positions' })).toBeInTheDocument();
+  });
+
+  it('locks a solved Decision Timing position', async () => {
+    const actionsRef = await renderWithActions({ hasLongDecisionReturnContext: true });
+    await act(async () => {
+      expect(actionsRef.current?.exploreLongDecision(START_FEN)).toBe(true);
+    });
+
+    await solveAndTryAnotherMove();
+
+    expect(screen.getByRole('button', { name: 'Return to Decision Timing' })).toBeInTheDocument();
+  });
+
+  it('locks a solved Game Analysis position', async () => {
+    const actionsRef = await renderWithActions({ hasGameAnalysisReturnContext: true });
+    await act(async () => {
+      expect(actionsRef.current?.explorePosition({ fen: START_FEN, sanHistory: [] }, false, 'game-analysis')).toBe(true);
+    });
+
+    await solveAndTryAnotherMove();
+
+    expect(screen.getByRole('button', { name: 'Return to Game Analysis' })).toBeInTheDocument();
+  });
+});
+

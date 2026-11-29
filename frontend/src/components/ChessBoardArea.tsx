@@ -27,6 +27,11 @@ interface ChessBoardAreaProps {
   puzzleId?: string;
   initialDecisionEnabled?: boolean;
   isMoveEvaluationPending?: boolean;
+  /**
+   * Rejects board input while a solved single-decision puzzle is showing.
+   * Ignored during Line Exploration, which is how a solved board is unlocked.
+   */
+  isLocked?: boolean;
   blindfoldMode?: boolean;
   initialFen: string;
   initialBoardHistory?: ChessBoardHistorySnapshot | null;
@@ -79,6 +84,7 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
   puzzleId,
   initialDecisionEnabled = true,
   isMoveEvaluationPending = false,
+  isLocked = false,
   blindfoldMode = false,
   initialFen,
   initialBoardHistory,
@@ -381,8 +387,11 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
 
 
 
+  const isInputLocked = isLocked && !isExplorationActive;
+
   const handlePieceDrop = (sourceSquare: string, targetSquare: string): boolean => {
     if (isMoveEvaluationPending) return false;
+    if (isInputLocked) return false;
     if (historyIndex === 0 && !initialDecisionEnabled) return false;
     try {
       const gameCopy = cloneChessGameWithHistory(game);
@@ -556,6 +565,7 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
   };
 
   const handleUndo = () => {
+    if (isInputLocked) return;
     setMoveFromSquare(null);
     setCustomSquareStyles({});
     if (historyIndex > 0) {
@@ -570,6 +580,7 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
   };
 
   const handleRedo = () => {
+    if (isInputLocked) return;
     setMoveFromSquare(null);
     setCustomSquareStyles({});
     if (historyIndex < fenHistory.length - 1) {
@@ -608,6 +619,7 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
   }, []);
 
   const handleReset = () => {
+    if (isInputLocked) return;
     const resetGame = createChessGameAtPosition(
       initialFen,
       initialMoveHistorySan,
@@ -654,6 +666,7 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
 
   const handleSquareClick = ({ piece, square }: { piece?: unknown; square: string }) => {
     if (isMoveEvaluationPending) return;
+    if (isInputLocked) return;
     if (explorationPlayMode === 'CHALLENGE') return;
 
     if (!moveFromSquare) {
@@ -692,7 +705,7 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
       <ChessBoardView
         fen={game.fen()}
         boardOrientation={orientation}
-        allowDragging={explorationPlayMode !== 'CHALLENGE' && !isMoveEvaluationPending}
+        allowDragging={explorationPlayMode !== 'CHALLENGE' && !isMoveEvaluationPending && !isInputLocked}
         customSquareStyles={customSquareStyles}
         animationDurationInMs={200}
         onSquareClick={handleSquareClick}
@@ -712,8 +725,9 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
         onHint={handleHint}
         onPreviousPuzzle={onPreviousPuzzle || (() => {})}
         onNextPuzzle={onNextPuzzle}
-        canUndo={historyIndex > 0}
-        canRedo={historyIndex < fenHistory.length - 1}
+        canUndo={!isInputLocked && historyIndex > 0}
+        canRedo={!isInputLocked && historyIndex < fenHistory.length - 1}
+        canReset={!isInputLocked}
         canHint={canHint}
         showPuzzleControls={showPuzzleControls}
         onFlipBoard={onFlipBoard}

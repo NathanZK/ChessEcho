@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import {
   PuzzleFeedbackPanel,
   formatCalculationLine,
@@ -922,5 +922,87 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
         unmount();
       }
     });
+  });
+});
+
+describe('PuzzleFeedbackPanel single-decision completion (issue 841)', () => {
+  it('tells the user a solved puzzle is complete and points to Line Exploration', () => {
+    renderPanel({
+      feedback: { status: 'CORRECT', lastMove: 'e4' },
+      onEnterExploration: vi.fn(),
+    });
+
+    const notice = screen.getByTestId('puzzle-locked-notice');
+    expect(notice).toHaveTextContent(/decision complete/i);
+    expect(notice).toHaveTextContent(/Continue Exploration/i);
+  });
+
+  it('does not show the completion lock notice after a wrong move', () => {
+    renderPanel({ feedback: { status: 'INCORRECT', lastMove: 'd4' } });
+
+    expect(screen.queryByTestId('puzzle-locked-notice')).not.toBeInTheDocument();
+  });
+
+  it('states the single-decision objective before a move is played', () => {
+    renderPanel({ feedback: { status: 'IDLE' } });
+
+    expect(screen.getByText('One move completes this puzzle.')).toBeInTheDocument();
+    expect(screen.queryByTestId('puzzle-locked-notice')).not.toBeInTheDocument();
+  });
+});
+
+describe('PuzzleFeedbackPanel retry and next actions (issue 841)', () => {
+  it('offers Try again after an incorrect move and calls onRetryPuzzle', () => {
+    const onRetryPuzzle = vi.fn();
+    renderPanel({ feedback: { status: 'INCORRECT', lastMove: 'd4' }, onRetryPuzzle });
+
+    fireEvent.click(screen.getByTestId('retry-puzzle-button'));
+
+    expect(onRetryPuzzle).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers Try again after a recurring historical mistake', () => {
+    const onRetryPuzzle = vi.fn();
+    renderPanel({
+      feedback: { status: 'HISTORICAL_MISTAKE', lastMove: 'e4', historicalInfo: { timesPlayed: 2, averageLoss: 0.5 } },
+      onRetryPuzzle,
+    });
+
+    fireEvent.click(screen.getByTestId('retry-puzzle-button'));
+
+    expect(onRetryPuzzle).toHaveBeenCalledTimes(1);
+  });
+
+  it('states how much an incorrect move loses when the engine loss is known', () => {
+    renderPanel({ feedback: { status: 'INCORRECT', lastMove: 'd4', evalLoss: 1.2 }, onRetryPuzzle: vi.fn() });
+
+    expect(screen.getByText(/It loses 1\.20 pawns compared with the best move\./)).toBeInTheDocument();
+  });
+
+  it('names the return destination on a solved single-position puzzle', () => {
+    const onExitExploration = vi.fn();
+    renderPanel({
+      puzzle: { ...basePuzzle, source: 'long-decision' },
+      feedback: { status: 'CORRECT', lastMove: 'e4' },
+      onExitExploration,
+      returnDestinationLabel: 'Decision Timing',
+    });
+
+    const card = screen.getByTestId('puzzle-locked-notice').parentElement as HTMLElement;
+    fireEvent.click(within(card).getByRole('button', { name: 'Return to Decision Timing' }));
+
+    expect(onExitExploration).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a plain Exit action when there is no return destination', () => {
+    renderPanel({
+      puzzle: { ...basePuzzle, source: 'supplied' },
+      feedback: { status: 'CORRECT', lastMove: 'e4' },
+      onExitExploration: vi.fn(),
+    });
+
+    const card = screen.getByTestId('puzzle-locked-notice').parentElement as HTMLElement;
+    expect(within(card).getByRole('button', { name: 'Exit' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Return to/ })).not.toBeInTheDocument();
   });
 });

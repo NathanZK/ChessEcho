@@ -130,6 +130,18 @@ export type PracticePuzzlesViewProps = {
   hasGameAnalysisReturnContext?: boolean;
 };
 
+// Where "Back to …" / "Return to …" leads for each originating tab. Exhaustive over TabType so a
+// new tab cannot silently fall through to another tab's name (issue 841). null: no back target.
+const RETURN_TAB_LABELS: Record<TabType, string | null> = {
+  puzzles: null,
+  weaknesses: 'Weaknesses',
+  'weakness-analysis': 'Weaknesses',
+  'long-decisions': 'Decision Timing',
+  'similar-positions': 'Similar Positions',
+  import: 'Import Games',
+  'game-analysis': 'Game Analysis',
+};
+
 export function PracticePuzzlesView({
   hidden = false,
   actionsRef,
@@ -1536,6 +1548,41 @@ export function PracticePuzzlesView({
     }
   };
 
+  // Single label for where "back"/"return" leads, shared by the header and the completion card.
+  // Without return context, "back" would only reload this route; Browse Puzzles covers it (#834).
+  const originatingTabLabel = activeOriginatingTab ? RETURN_TAB_LABELS[activeOriginatingTab] : null;
+  const returnDestinationLabel: string | null =
+    originatingTabLabel ??
+    (hasLongDecisionReturnContext
+      ? 'Decision Timing'
+      : hasSimilarPositionsReturnContext
+      ? 'Similar Positions'
+      : hasGameAnalysisReturnContext
+      ? 'Game Analysis'
+      : null);
+  // handleExitExplorationInternal resets the board in place for these sources rather than
+  // navigating away, so a "Return to …" label would be wrong there.
+  const exitResetsInPlace =
+    activePuzzle?.source === 'weakness' || activePuzzle?.source === 'puzzle' || !activePuzzle?.source;
+  const completionReturnLabel = exitResetsInPlace ? null : returnDestinationLabel;
+
+  // Issue 841: one retry path for every position source. Precomputed wrong moves stay on the
+  // board and on-demand ones already snapped back; both end at the decision position with IDLE
+  // feedback. Timers keep running so Decision Timing measures the full practice time.
+  const handleRetryPuzzle = () => {
+    evaluationRequestIdRef.current += 1;
+    setIsEvaluatingMove(false);
+    setBoardResetTrigger((prev) => prev + 1);
+    setMoveHistory([]);
+    setHintSquare(undefined);
+    setHistoryIndex(0);
+    setEvalHistory((prev) => prev.slice(0, 1));
+    setFeedbackHistory((prev) => prev.slice(0, 1));
+    setCurrentEvalCp(evalHistory[0] ?? (activePuzzle?.evalCp ?? 35));
+    setIsEvalUnknown(false);
+    setFeedback({ status: 'IDLE' });
+  };
+
   const puzzleBoardOrientation: 'white' | 'black' =
     (activePuzzle?.playerColor === 'WHITE') !== isBoardFlipped ? 'white' : 'black';
 
@@ -1832,34 +1879,14 @@ export function PracticePuzzlesView({
           <div className="flex flex-col w-full">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-outline-variant w-full mb-4">
               <div className="flex flex-wrap items-center gap-2">
-                {/* Without return context, "back" would only reload this route; Browse Puzzles covers it (#834). */}
-                {(hasLongDecisionReturnContext ||
-                  hasSimilarPositionsReturnContext ||
-                  hasGameAnalysisReturnContext ||
-                  (activeOriginatingTab && activeOriginatingTab !== 'puzzles')) && (
+                {returnDestinationLabel && (
                   <button
                     type="button"
                     onClick={handleExitPractice}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container hover:bg-surface-container-high text-xs font-mono text-on-surface transition cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5 text-primary" />
-                    <span>
-                      {hasLongDecisionReturnContext ||
-                      (activeOriginatingTab && activeOriginatingTab !== 'puzzles')
-                        ? `Back to ${
-                            activeOriginatingTab === 'weaknesses' ||
-                            activeOriginatingTab === 'weakness-analysis'
-                              ? 'Weaknesses'
-                              : activeOriginatingTab === 'similar-positions'
-                              ? 'Similar Positions'
-                              : activeOriginatingTab === 'game-analysis'
-                              ? 'Game Analysis'
-                              : 'Decision Timing'
-                          }`
-                        : hasSimilarPositionsReturnContext
-                        ? 'Back to Similar Positions'
-                        : 'Back to Game Analysis'}
-                    </span>
+                    <span>{`Back to ${returnDestinationLabel}`}</span>
                   </button>
                 )}
                 <button
@@ -1941,6 +1968,7 @@ export function PracticePuzzlesView({
                         !isEvaluatingMove && (!isWeaknessPlaylist || puzzleContextReady)
                       }
                       isMoveEvaluationPending={isEvaluatingMove || feedback.status === 'EVALUATION_ERROR'}
+                      isLocked={feedback.status === 'CORRECT' && !lineExploration.isExplorationActive}
                       onPreviousPuzzle={handlePreviousPuzzle}
                       onNextPuzzle={handleNextPuzzle}
                       onUndo={handleBoardUndo}
@@ -2021,6 +2049,8 @@ export function PracticePuzzlesView({
                   explorationDecisionMove={lineExploration.explorationDecisionMove}
                   onEnterExploration={lineExploration.handleEnterExploration}
                   onExitExploration={lineExploration.handleExitExploration}
+                  onRetryPuzzle={handleRetryPuzzle}
+                  returnDestinationLabel={completionReturnLabel}
                   onEnterBlindfold={
                     isWeaknessPlaylist ? handleEnterBlindfold : undefined
                   }

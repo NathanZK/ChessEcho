@@ -78,6 +78,10 @@ interface PuzzleFeedbackPanelProps {
   explorationDecisionMove?: string | null;
   onEnterExploration?: (initialMode?: ExplorationPlayMode, decisionMove?: string) => void;
   onExitExploration?: () => void;
+  /** Returns a wrong attempt to the decision position; offered the same way for every source. */
+  onRetryPuzzle?: () => void;
+  /** Where Exit leads for single-position practice (e.g. "Decision Timing"); null shows plain "Exit". */
+  returnDestinationLabel?: string | null;
   onEnterBlindfold?: () => void;
   isBlindfoldEntryDisabled?: boolean;
   continuationMode?: ContinuationMode;
@@ -149,6 +153,8 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
   explorationDecisionMove,
   onEnterExploration,
   onExitExploration,
+  onRetryPuzzle,
+  returnDestinationLabel = null,
   onEnterBlindfold,
   isBlindfoldEntryDisabled = false,
   explorationPlayMode,
@@ -195,6 +201,21 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
 
   const promptColor = puzzle.playerColor === 'BLACK' ? "Black's" : "White's";
   const activeColorToMove = sideToMove || (puzzle.playerColor === 'BLACK' ? 'Black' : 'White');
+
+  const RETRY_GUIDANCE = 'Try again to find a better move, or explore this decision to see how it plays out.';
+
+  const renderRetryButton = () =>
+    onRetryPuzzle && (
+      <button
+        type="button"
+        data-testid="retry-puzzle-button"
+        onClick={onRetryPuzzle}
+        className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer"
+      >
+        <RotateCcw className="w-3.5 h-3.5 text-slate-300" />
+        <span>Try again</span>
+      </button>
+    );
 
   const renderBlindfoldEntry = (className: string, iconClassName: string) => onEnterBlindfold && (
     <button
@@ -568,6 +589,16 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
             </div>
           </div>
 
+          <p
+            data-testid="puzzle-locked-notice"
+            className="text-xs text-emerald-200/80 bg-slate-950/50 border border-emerald-500/20 rounded-xl px-3 py-2"
+          >
+            Decision complete. This puzzle is a single move, so the board is locked.
+            {onEnterExploration
+              ? ' Choose Continue Exploration to play out the line from here.'
+              : ''}
+          </p>
+
           {/* Decision Timing Post-Attempt Evaluation and Comparison */}
           {isLongDecision && puzzle.longDecisionContext && (() => {
             const comparison = evaluateDecisionTimingComparison({
@@ -695,7 +726,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                   className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Exit</span>
+                  <span>{returnDestinationLabel ? `Return to ${returnDestinationLabel}` : 'Exit'}</span>
                 </button>
               </div>
             )
@@ -722,8 +753,10 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
               </p>
             </div>
           </div>
-          {!isExplorationActive && ((onEnterExploration && feedback.lastMove) || onEnterBlindfold) && (
+          {!isExplorationActive &&
+            ((onEnterExploration && feedback.lastMove) || onEnterBlindfold || onRetryPuzzle) && (
             <div data-testid="exploration-actions" className="flex items-center space-x-2 mt-2">
+              {renderRetryButton()}
               {onEnterExploration && feedback.lastMove && (
                 <button
                   type="button"
@@ -749,7 +782,10 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
               <h4 className="font-bold text-sm text-rose-200">Not the Recommended Move</h4>
               <p className="text-xs mt-0.5 text-rose-300/90">
                 <span className="font-bold text-white">{feedback.lastMove}</span> is not the recommended move.
+                {typeof feedback.evalLoss === 'number' &&
+                  ` It loses ${formatPawnLoss(feedback.evalLoss)} pawns compared with the best move.`}
               </p>
+              <p className="text-xs mt-1 text-rose-200/80">{RETRY_GUIDANCE}</p>
             </div>
           </div>
 
@@ -793,8 +829,10 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
           {!isExplorationActive &&
             ((onEnterExploration && feedback.lastMove) ||
               onEnterBlindfold ||
+              onRetryPuzzle ||
               (!isWeaknessPlaylist && onExitExploration)) && (
               <div data-testid="exploration-actions" className="flex items-center space-x-2 mt-2">
+                {renderRetryButton()}
                 {onEnterExploration && feedback.lastMove && (
                   <button
                     type="button"
@@ -827,15 +865,18 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
         /* IDLE State: Unified Puzzle-Solving Prompt across all five entry points */
         <div className="flex items-center space-x-3 p-3 bg-slate-950/60 border border-slate-800/80 rounded-xl text-slate-400">
           <HelpCircle className="w-4 h-4 text-slate-400 shrink-0" />
-          <p className="text-xs">
-            {isLongDecision
-              ? `Find ${promptColor} best move. Can you improve upon your game decision under timing pressure?`
-              : isSimilarPosition
-              ? `Find ${promptColor} best move or an acceptable alternative from this matching pawn structure.`
-              : isSuppliedPosition
-              ? `Find ${promptColor} best move in this position.`
-              : `Find ${promptColor} best move or an acceptable alternative to fix your opening habit.`}
-          </p>
+          <div>
+            <p className="text-xs">
+              {isLongDecision
+                ? `Find ${promptColor} best move. Can you improve upon your game decision under timing pressure?`
+                : isSimilarPosition
+                ? `Find ${promptColor} best move or an acceptable alternative from this matching pawn structure.`
+                : isSuppliedPosition
+                ? `Find ${promptColor} best move in this position.`
+                : `Find ${promptColor} best move or an acceptable alternative to fix your opening habit.`}
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5">One move completes this puzzle.</p>
+          </div>
         </div>
       ))}
 
