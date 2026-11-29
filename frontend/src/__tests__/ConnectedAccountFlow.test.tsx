@@ -151,6 +151,7 @@ describe('connected Chess.com account flow', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -790,6 +791,8 @@ describe('connected Chess.com account flow', () => {
   });
 
   it('includes the selected account ID in authenticated puzzle and timed-training writes', async () => {
+    // The timed-training attempt starts on a 0 ms timer; drive it instead of waiting on the real clock.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const timerStart = vi.spyOn(soundService, 'playSound');
     localStorage.setItem('chessecho_session_user', 'user-1');
     vi.mocked(api.fetchCurrentSession).mockResolvedValueOnce({
@@ -813,7 +816,10 @@ describe('connected Chess.com account flow', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Puzzle Settings Show/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Stopwatch' }));
-    await waitFor(() => expect(timerStart).toHaveBeenCalledWith('move'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(timerStart).toHaveBeenCalledWith('move');
     fireEvent.click(screen.getByRole('button', { name: 'Play correct move' }));
 
     await waitFor(() =>
@@ -828,6 +834,8 @@ describe('connected Chess.com account flow', () => {
   });
 
   it('omits a persisted account ID from guest timed-training writes', async () => {
+    // The timed-training attempt starts on a 0 ms timer; drive it instead of waiting on the real clock.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const timerStart = vi.spyOn(soundService, 'playSound');
     localStorage.setItem('chessecho_username', serverAccount.username);
     localStorage.setItem('chessecho_active_account', JSON.stringify(serverAccount));
@@ -839,7 +847,10 @@ describe('connected Chess.com account flow', () => {
     expect(await screen.findByText('Account-scoped puzzle')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Puzzle Settings Show/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Stopwatch' }));
-    await waitFor(() => expect(timerStart).toHaveBeenCalledWith('move'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(timerStart).toHaveBeenCalledWith('move');
     fireEvent.click(screen.getByRole('button', { name: 'Play correct move' }));
 
     await waitFor(() => expect(api.submitTrainingAttempt).toHaveBeenCalledTimes(1));

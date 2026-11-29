@@ -68,28 +68,33 @@ describe('Recurring Weakness Discovery & Polling (#735)', () => {
       stage: 'CANCELLED',
     });
 
-    render(<WeaknessesList {...defaultProps} accountId={undefined} username="magnus" sessionStatus="unauthenticated" />);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<WeaknessesList {...defaultProps} accountId={undefined} username="magnus" sessionStatus="unauthenticated" />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
-    expect(screen.queryByRole('heading', { name: 'Connect Account' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
+      expect(screen.queryByRole('heading', { name: 'Connect Account' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
 
-    await waitFor(() => {
-      expect(api.triggerRecurringDiscovery).toHaveBeenCalledWith(
-        expect.objectContaining({ accountId: undefined, username: 'magnus' })
-      );
-    });
-    await waitFor(
-      () => {
-        expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledWith('guest-job-1', 'guest-secret');
-      },
-      { timeout: 3000 }
-    );
+      await waitFor(() => {
+        expect(api.triggerRecurringDiscovery).toHaveBeenCalledWith(
+          expect.objectContaining({ accountId: undefined, username: 'magnus' })
+        );
+      });
+      const cancelBtn = await screen.findByRole('button', { name: /Cancel Discovery/i });
 
-    fireEvent.click(await screen.findByRole('button', { name: /Cancel/i }));
-    await waitFor(() => {
-      expect(api.cancelRecurringDiscoveryJob).toHaveBeenCalledWith('guest-job-1', 'guest-secret');
-    });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1600);
+      });
+      expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledWith('guest-job-1', 'guest-secret');
+
+      fireEvent.click(cancelBtn);
+      await waitFor(() => {
+        expect(api.cancelRecurringDiscoveryJob).toHaveBeenCalledWith('guest-job-1', 'guest-secret');
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   const runPollingWith = async (pollError: Error, ticks: number) => {
@@ -185,7 +190,7 @@ describe('Recurring Weakness Discovery & Polling (#735)', () => {
     });
 
     // 2. Cancel discovery in progress
-    const cancelBtn = await screen.findByRole('button', { name: /Cancel/i });
+    const cancelBtn = await screen.findByRole('button', { name: /Cancel Discovery/i });
     fireEvent.click(cancelBtn);
 
     await waitFor(() => {
@@ -252,28 +257,35 @@ describe('Recurring Weakness Discovery & Polling (#735)', () => {
       updatedAt: '2026-11-09T00:01:00Z',
     };
 
-    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValueOnce(mockJob);
-    vi.mocked(api.getRecurringDiscoveryJobStatus).mockResolvedValue(mockJob);
-    vi.mocked(api.cancelRecurringDiscoveryJob).mockResolvedValueOnce({
-      ...mockJob,
-      status: 'CANCELLED',
-    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      // A slow start keeps the modal, with its own "Cancel" button, mounted while the test waits (#875).
+      vi.mocked(api.triggerRecurringDiscovery).mockImplementationOnce(
+        () => new Promise((resolve) => setTimeout(() => resolve(mockJob), 50))
+      );
+      vi.mocked(api.getRecurringDiscoveryJobStatus).mockResolvedValue(mockJob);
+      vi.mocked(api.cancelRecurringDiscoveryJob).mockResolvedValueOnce({
+        ...mockJob,
+        status: 'CANCELLED',
+      });
 
-    render(<WeaknessesList {...defaultProps} />);
+      render(<WeaknessesList {...defaultProps} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Cancel Discovery|Cancel/i })).toBeInTheDocument();
-    });
+      const bannerCancel = screen.findByRole('button', { name: /Cancel Discovery/i });
+      expect(screen.getByRole('button', { name: /^Cancel$/ })).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      fireEvent.click(await bannerCancel);
 
-    const cancelBtn = screen.getByRole('button', { name: /Cancel Discovery|Cancel/i });
-    fireEvent.click(cancelBtn);
-
-    await waitFor(() => {
       expect(api.cancelRecurringDiscoveryJob).toHaveBeenCalledWith('job-123', null);
-    });
+      expect(api.getRecurringDiscoveryJobStatus).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('cleans up polling timers when component unmounts', async () => {
