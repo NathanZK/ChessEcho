@@ -16,6 +16,7 @@ data class SessionCookieProperties(
     val csrf: Csrf = Csrf(),
     val session: Session = Session(),
     val devMode: DevMode = DevMode(),
+    val rateLimit: RateLimit = RateLimit(),
 ) {
     data class Cookie(
         val name: String = "CHESSPROBE_SESSION",
@@ -36,5 +37,12 @@ data class SessionCookieProperties(
 
     data class DevMode(
         val enabled: Boolean = false,
+    )
+
+    /** Per-process login/registration throttling (#862); one window per email and per client address. */
+    data class RateLimit(
+        val maxAttemptsPerEmail: Int = 5,
+        val maxAttemptsPerClient: Int = 20,
+        val window: Duration = Duration.ofMinutes(15),
     )
 }

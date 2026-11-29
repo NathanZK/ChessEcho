@@ -8,3 +8,5 @@ class InvalidCredentialsException : RuntimeException()
 class UnauthenticatedException(
     message: String = "Authentication required",
 ) : RuntimeException(message)
+
+class TooManyAuthAttemptsException : RuntimeException()

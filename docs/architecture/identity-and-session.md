@@ -48,7 +48,10 @@ provider subject, or duplicate owner identifier.
 CSRF interceptor as logout and other state-changing APIs. Registration returns
 `409 REGISTRATION_CONFLICT` for a duplicate canonical email. Login returns the
 same `401 INVALID_CREDENTIALS` response for both unknown email and wrong
-password, without issuing a session on failure. Success uses
+password, without issuing a session on failure. `AuthRateLimiter` throttles
+both endpoints in-process per canonical email and client address and returns
+`429 TOO_MANY_AUTH_ATTEMPTS` before password hashing once a limit is exceeded
+(#862; see `API_CONTRACT.md`). Success uses
 `IdentitySessionService` and `SessionCookieWriter`; no raw session material is
 returned to JSON or persisted in the frontend.
 

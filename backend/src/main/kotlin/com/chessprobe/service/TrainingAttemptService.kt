@@ -1,21 +1,21 @@
 package com.chessprobe.service
 
-import com.chessprobe.domain.TrainingAttempt
 import com.chessprobe.domain.TrainingAttemptMode
 import com.chessprobe.domain.TrainingAttemptOutcome
 import com.chessprobe.dto.TrainingAttemptRequest
 import com.chessprobe.dto.TrainingAttemptResponse
-import com.chessprobe.repository.AppUserRepository
 import com.chessprobe.repository.TrainingAttemptRepository
 import com.chessprobe.service.auth.AuthenticatedPrincipal
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Isolation
+import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 
 @Service
+@Transactional(isolation = Isolation.READ_COMMITTED)
 class TrainingAttemptService(
     private val trainingAttemptRepository: TrainingAttemptRepository,
     private val accountOwnershipService: AccountOwnershipService,
-    private val appUserRepository: AppUserRepository,
 ) {
     fun submit(
         request: TrainingAttemptRequest,
@@ -58,21 +58,26 @@ class TrainingAttemptService(
                 throw IllegalArgumentException("Invalid outcome: ${request.outcome}", e)
             }
 
-        // Persist attempt with optional account ownership
-        val attempt =
-            TrainingAttempt(
-                id = request.attemptId,
-                puzzleId = request.puzzleId,
-                mode = mode,
-                elapsedMs = request.elapsedMs,
-                allowedMs = request.allowedMs,
-                outcome = outcome,
-                chessAccount = chessAccount,
-                appUser = principal?.let { appUserRepository.getReferenceById(it.appUserId) },
-                createdAt = Instant.now(),
-            )
-
-        val saved = trainingAttemptRepository.save(attempt)
+        // Insert-only: an existing attemptId is never rewritten, so the stored row alone decides ownership (#862).
+        trainingAttemptRepository.insertIfAbsent(
+            id = request.attemptId,
+            puzzleId = request.puzzleId,
+            mode = mode.name,
+            elapsedMs = request.elapsedMs,
+            allowedMs = request.allowedMs,
+            outcome = outcome.name,
+            chessAccountId = chessAccount?.id,
+            appUserId = principal?.appUserId,
+            createdAt = Instant.now(),
+        )
+        // Separate READ COMMITTED statement sees the winner after a concurrent insert waits.
+        val saved =
+            trainingAttemptRepository
+                .findById(request.attemptId)
+                .orElseThrow { IllegalStateException("Persisted training attempt is missing") }
+        if (saved.appUser?.id != principal?.appUserId || saved.chessAccount?.id != chessAccount?.id) {
+            throw PuzzleSubmissionConflictException()
+        }
 
         return TrainingAttemptResponse(
             attemptId = saved.id,

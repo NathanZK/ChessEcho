@@ -560,7 +560,7 @@ Retrieves continuation candidate moves and resulting board states for a given po
 - **Endpoint:** `GET /api/puzzles/continuation`
 
 ### Query Parameters
-- `fen` (string, required): Baseline position in FEN notation.
+- `fen` (string, required): Baseline position in FEN notation. A FEN that does not parse, contains a line break (`\r`, `\n`), or describes a position the engine cannot safely search (not exactly one king per side, a pawn on the first or last rank, a castling right without its king and rook on their home squares, or the side not to move in check) returns `400 VALIDATION_ERROR` before any engine process starts; the engine only ever receives the parsed, re-serialized FEN.
 - `mode` (ContinuationMode enum, optional, default: `ENGINE`): Continuation mode. `ENGINE` is the only value.
 
 ### Provider Behavior
@@ -662,7 +662,7 @@ curl "http://localhost:8080/api/puzzles/evaluate-move?fen=r1bqkbnr%2F1ppp1ppp%2F
 ```
 
 #### `400 Bad Request`
-Returned when the specified position FEN is invalid or the attempted move is illegal.
+Returned when the specified position FEN is invalid (including any FEN containing `\r` or `\n`) or the attempted move is illegal. No engine process starts for a rejected request.
 ```json
 {
   "error": "VALIDATION_ERROR",
@@ -680,7 +680,7 @@ Searches personal-game positions similar to an arbitrary orthodox FEN input usin
 ### `GET /api/positions/similar`
 
 #### Query Parameters
-- `fen` (string, required): Arbitrary FEN position to compare against personal games. Must be a valid orthodox loadable chess position.
+- `fen` (string, required): Arbitrary FEN position to compare against personal games. Must be a valid orthodox loadable chess position; the same engine-safety rules as `GET /api/puzzles/continuation` apply (one king per side, no back-rank pawns, castling rights backed by home-square king and rook, side not to move not in check).
 - `accountId` (UUID, optional): ID of the connected `ChessAccount`. Required for authenticated callers; forbidden for unauthenticated guest callers.
 - `username` (string, optional): Chess.com username. Required for unauthenticated guest callers; forbidden for authenticated callers.
 - `minScore` (double, optional, default `0.0`): Minimum BM25 similarity score required for inclusion. Must be $\ge 0.0$.
@@ -817,6 +817,7 @@ Records a player's interactive training attempt on a puzzle position.
 - Optional session and CSRF required.
 - If authenticated, attempts are privately linked to the caller's active user session.
 - If guest, attempt is recorded anonymously.
+- `attemptId` is the stored attempt's identity. Resubmitting an `attemptId` owned by the same user/account pair (or, for guests, an ownerless one) is idempotent and returns the stored attempt unchanged (later field values are ignored); an `attemptId` owned by a different user or account returns `409 PUZZLE_SUBMISSION_CONFLICT` and leaves the stored attempt unchanged.
 
 #### `200 OK`
 ```json
@@ -1168,6 +1169,7 @@ Requires a matching `XSRF-TOKEN` cookie and `X-XSRF-TOKEN` header.
 sets an HttpOnly session cookie. `409 REGISTRATION_CONFLICT` is returned when
 the canonical email is already registered; validation failures are `400
 VALIDATION_ERROR`; missing or mismatched CSRF is `403 CSRF_FAILED`.
+Every registration attempt counts toward the rate limit below.
 
 ### `POST /api/login`
 
@@ -1180,6 +1182,29 @@ both return the identical `401` response:
 ```
 
 Neither failure creates a session or reveals whether the email exists.
+
+### Authentication rate limit (#862)
+
+Login and registration are throttled in-process (no external store) per
+canonical email and per client address (`remoteAddr`), each in a fixed window.
+The client count includes every attempt; for login, the email count includes
+failed attempts only. Emails longer than 254 characters are rejected with
+`400 VALIDATION_ERROR`. Once a limit is exceeded, or the in-memory key table is
+full, the endpoint returns `429` before any password hashing:
+
+```json
+{"error":"TOO_MANY_AUTH_ATTEMPTS","details":["Too many attempts; try again later"]}
+```
+
+Defaults: 5 attempts per email and 20 per client within 15 minutes, configured
+by `chessprobe.auth.rate-limit.max-attempts-per-email`,
+`max-attempts-per-client`, and `window`. A locked email does not block other
+emails from the same client until the client limit is reached.
+
+Known limitation (shortcut): the client key is the socket address, and
+forwarded-for headers are not trusted. Behind a reverse proxy every user shares
+the proxy's bucket, so the per-client limit becomes global; revisit before
+deploying behind one.
 
 ## Current Session
 
