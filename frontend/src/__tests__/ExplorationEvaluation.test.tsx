@@ -520,28 +520,21 @@ describe('Line Exploration Evaluation & EvalBar Updates', () => {
     expect(screen.getByText('+0.30')).toBeInTheDocument();
   });
 
-  it('11. Manual exploration on the board without Continue Exploration remains locked', async () => {
+  it('11. A solved board rejects manual moves until Continue Exploration is chosen (issue 841)', async () => {
     render(<Home />);
     await waitFor(() => screen.getByText('+0.30'));
 
-    // Move 1: Puzzle target move Bb5 (historyIndex = 1) -> Solved and unlocked
+    // Move 1: Puzzle target move Bb5 -> Solved
     fireEvent.click(screen.getByTestId('simulate-puzzle-move-white'));
     await waitFor(() => expect(screen.getByText('Puzzle Solved! 🎉')).toBeInTheDocument());
     expect(screen.queryByText(/🔒 EXPL/)).not.toBeInTheDocument();
 
-    // Move 2: User plays a manual move on the board WITHOUT clicking Continue Exploration (historyIndex = 2)
+    // Move 2: a manual move WITHOUT clicking Continue Exploration is rejected by the locked board
     fireEvent.click(screen.getByTestId('simulate-expl-move-black'));
-
-    // EvalBar must now show the locked 🔒 EXPL badge
-    await waitFor(() => {
-      expect(screen.getByText(/🔒 EXPL/)).toBeInTheDocument();
-    });
-
-    // Undo back to Move 1 (historyIndex = 1) -> Unlocks again
-    fireEvent.click(screen.getByTitle(/Previous Move/i));
-    await waitFor(() => {
-      expect(screen.queryByText(/🔒 EXPL/)).not.toBeInTheDocument();
-    });
+    expect(screen.getByTestId('mock-chessboard')).toHaveAttribute('data-last-drop-result', 'false');
+    expect(screen.getByText('Puzzle Solved! 🎉')).toBeInTheDocument();
+    expect(screen.queryByText(/🔒 EXPL/)).not.toBeInTheDocument();
+    expect(screen.getByTitle(/Next Move/i)).toBeDisabled();
   });
 
   it('12. Challenge Mode uses multi-candidate discovery via batched SAN input', async () => {

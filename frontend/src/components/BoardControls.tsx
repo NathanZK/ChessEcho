@@ -12,6 +12,7 @@ interface BoardControlsProps {
   onNextPuzzle: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  canReset?: boolean;
   canHint?: boolean;
   showPuzzleControls?: boolean;
   onFlipBoard?: () => void;
@@ -28,6 +29,7 @@ export const BoardControls: React.FC<BoardControlsProps> = ({
   onNextPuzzle,
   canUndo,
   canRedo,
+  canReset = true,
   canHint = true,
   showPuzzleControls = true,
   onFlipBoard,
@@ -58,8 +60,9 @@ export const BoardControls: React.FC<BoardControlsProps> = ({
 
         <button
           onClick={onReset}
+          disabled={!canReset}
           title="Reset Position"
-          className="flex items-center space-x-1 px-3 h-9 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold transition border border-slate-700/60"
+          className="flex items-center space-x-1 px-3 h-9 bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300 rounded-lg text-xs font-semibold transition border border-slate-700/60"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">Reset</span>

@@ -15,14 +15,20 @@ import {
  * (`isInitialDecision === false`), so it was never evaluated: no rejection, no
  * rollback, and no attempt-count update. The session silently absorbed the move.
  *
+ * Issue #841 changed the post-exit contract: a solved puzzle is single-decision, so
+ * its board stays locked until the user enters Line Exploration, and leaving
+ * exploration locks it again. The #779 invariant still holds and is what this test
+ * pins: a post-exit move must never be silently absorbed as a line continuation.
+ *
  * What this regression proves:
  *   1. The first attempt on a dynamic-evaluation puzzle (`targetMove` empty) issues
  *      exactly one network `/api/puzzles/evaluate-move` request for the played move.
- *   2. After entering and exiting exploration, the restored board is a fresh initial
- *      decision rather than a line continuation: the next move is evaluated against
- *      the puzzle, is rejected, increments the failure counter, and the session stays
- *      usable afterwards.
- *   3. No stale evaluation request is replayed after exit.
+ *   2. After entering and exiting exploration, the board is back at the entry FEN
+ *      and locked: a move is refused outright (board, feedback and attempt counter
+ *      unchanged), not appended to history, and Undo/Reset cannot reopen it.
+ *   3. The session stays usable: entering exploration again makes the board
+ *      playable from the entry position.
+ *   4. No stale evaluation request is replayed after exit.
  *
  * Known deviation from #831 AC2 (awaiting maintainer approval):
  *   AC2 asked for a request-level assertion that the post-exit attempt triggers a new
@@ -36,7 +42,7 @@ import {
  *   and signed off by a maintainer before publication.
  */
 test.describe('Issue #779: exploration exit preserves fresh evaluation of the next move', () => {
-  test('solve -> enter exploration -> exit exploration -> post-exit mistake is newly rejected', async ({
+  test('solve -> enter exploration -> exit exploration -> post-exit move is refused by the locked board', async ({
     page,
   }) => {
     const evaluationRequests: Array<{ fen: string | null; move: string | null }> = [];
@@ -90,26 +96,25 @@ test.describe('Issue #779: exploration exit preserves fresh evaluation of the ne
     await expect(boardArea).toHaveAttribute('data-board-fen', DYNAMIC_EVAL_MOCK_PUZZLE.fen);
     await expect(boardArea).toHaveAttribute('data-feedback-status', 'CORRECT');
 
-    // 4. Submit a mistake from the restored baseline position.
+    // 4. Try a move from the restored baseline position.
     await playMove('a2', 'a3');
 
-    // 5. The attempt must be evaluated and rejected. Before the fix the move was
-    //    treated as a continuation: no banner, no rollback, no counter update.
-    await expect(page.getByRole('heading', { name: /Not the Recommended Move/i })).toBeVisible();
-    await expect(page.getByText(/Failed:\s*1\b/i)).toBeVisible();
-    await expect(boardArea).toHaveAttribute('data-feedback-status', 'INCORRECT');
-
-    // 6. The session remains usable: after resetting, the correct move is still
-    //    evaluated and solves.
-    await page.locator('button[title="Reset Position"]').first().click();
+    // 5. The solved board is locked (issue 841): the move is refused, not absorbed as a
+    //    line continuation (#779). Board, feedback and attempt counter are unchanged.
     await expect(boardArea).toHaveAttribute('data-board-fen', DYNAMIC_EVAL_MOCK_PUZZLE.fen);
-    await playMove('d2', 'd4');
-    await expect(page.getByRole('button', { name: /Continue Exploration →/i })).toBeVisible();
     await expect(boardArea).toHaveAttribute('data-feedback-status', 'CORRECT');
+    await expect(page.getByTestId('puzzle-locked-notice')).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Not the Recommended Move/i })).toHaveCount(0);
+    await expect(page.getByText(/Failed:\s*0\b/i)).toBeVisible();
+    await expect(page.locator('button[title="Reset Position"]').first()).toBeDisabled();
+
+    // 6. The session remains usable: entering exploration again unlocks the board.
+    await page.getByRole('button', { name: /Continue Exploration →/i }).click();
+    await expect(page.getByTitle(/Exit Exploration/i).first()).toBeVisible();
+    await expect(boardArea).toHaveAttribute('data-feedback-status', 'EXPLORING');
 
     // 7. No stale evaluation was replayed. The single network evaluation belongs to
-    //    the original dynamic attempt; the two post-exit attempts are target-move
-    //    evaluations performed locally by ChessBoardArea (see the AC2 note above).
+    //    the original dynamic attempt; the refused post-exit move issued none.
     expect(evaluationRequests).toHaveLength(1);
     expect(evaluationRequests[0].move).toBe('d4');
   });

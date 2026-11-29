@@ -78,12 +78,12 @@ describe('submitted-answer count in the production puzzle page', () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Try illegal answer' }));
     expect(api.recordPuzzleEvent).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Submit alternative' }));
-    await waitFor(() => expectCounts(1, 0));
-    fireEvent.click(screen.getByTitle('Reset Position'));
     fireEvent.click(screen.getByRole('button', { name: 'Submit other incorrect answer' }));
+    await waitFor(() => expectCounts(0, 1));
+    fireEvent.click(screen.getByTitle('Reset Position'));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit alternative' }));
     await waitFor(() => expectCounts(1, 1));
-    expect(vi.mocked(api.recordPuzzleEvent).mock.calls.map(([request]) => request.eventType)).toEqual(['SOLVED', 'FAILED']);
+    expect(vi.mocked(api.recordPuzzleEvent).mock.calls.map(([request]) => request.eventType)).toEqual(['FAILED', 'SOLVED']);
   });
 
   it('does not fetch or display a personal count for a guest', async () => {
@@ -96,19 +96,30 @@ describe('submitted-answer count in the production puzzle page', () => {
     expect(api.recordPuzzleEvent).not.toHaveBeenCalled();
   });
 
+  // Wrong answers stay retryable; a solved puzzle is locked until Line Exploration (issue 841).
   it('counts identical answers separately after undo, not undo or redo themselves', async () => {
     await open();
-    fireEvent.click(screen.getByRole('button', { name: 'Submit best answer' }));
-    await waitFor(() => expectCounts(1, 0));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit historical mistake' }));
+    await waitFor(() => expectCounts(0, 1));
     fireEvent.keyDown(window, { key: 'ArrowLeft' });
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     expect(api.recordPuzzleEvent).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(window, { key: 'ArrowLeft' });
-    fireEvent.click(screen.getByRole('button', { name: 'Submit best answer' }));
-    await waitFor(() => expectCounts(2, 0));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit historical mistake' }));
+    await waitFor(() => expectCounts(0, 2));
     const requests = vi.mocked(api.recordPuzzleEvent).mock.calls.map(([request]) => request);
     expect(requests[0].submittedMove).toBe(requests[1].submittedMove);
     expect(requests[0].submissionId).not.toBe(requests[1].submissionId);
+  });
+
+  it('does not count a second answer after undo on a solved puzzle (issue 841)', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Submit best answer' }));
+    await waitFor(() => expectCounts(1, 0));
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    fireEvent.click(screen.getByTitle('Reset Position'));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit best answer' }));
+    expect(api.recordPuzzleEvent).toHaveBeenCalledTimes(1);
   });
 
   it.each([false, true])('recovers a failed response with persistence=%s by replaying the same answer', async (persisted) => {
