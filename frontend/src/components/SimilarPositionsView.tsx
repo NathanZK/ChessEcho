@@ -119,11 +119,6 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
     resetFenErrors();
   };
 
-  const handleSampleClick = (fen: string) => {
-    setFenInput(fen);
-    resetFenErrors();
-  };
-
   const executeSearch = async (
     validFenString: string,
     searchLimit: number = limit,
@@ -182,6 +177,13 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
         setIsLoading(false);
       }
     }
+  };
+
+  const handleSampleClick = (fen: string) => {
+    setFenInput(fen);
+    resetFenErrors();
+    // Without an account the search cannot run; just stage the FEN like the disabled Search button implies.
+    if (connectedAccount || guestUsername) void executeSearch(fen);
   };
 
   const handleModeChange = (newMode: 'STRUCTURAL' | 'DYNAMIC') => {
@@ -322,7 +324,7 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
                   aria-label="Clear FEN input"
                   className="absolute right-3 text-on-surface-variant hover:text-on-surface cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-sm">close</span>
+                  <span className="material-symbols-outlined text-sm" aria-hidden="true">close</span>
                 </button>
               )}
             </div>
@@ -373,7 +375,7 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
                 disabled={isLoading || !fenInput.trim() || !isAccountAvailable}
                 className="inline-flex items-center gap-2 rounded-xl bg-primary-container hover:bg-primary px-5 py-2.5 text-sm font-semibold font-mono text-on-primary-container shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
               >
-                <span className={`material-symbols-outlined text-base ${isLoading ? 'animate-spin' : ''}`}>
+                <span className={`material-symbols-outlined text-base ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true">
                   {isLoading ? 'sync' : 'search'}
                 </span>
                 <span>{isLoading ? 'Searching...' : 'Search'}</span>
@@ -384,7 +386,7 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
           {inputError && (
             <div className="space-y-2 mt-1">
               <p className="text-xs text-error font-mono flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-sm">warning</span>
+                <span className="material-symbols-outlined text-sm" aria-hidden="true">warning</span>
                 <span>{inputError}</span>
               </p>
               {incompletePiecePlacement && (
@@ -424,7 +426,8 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
                 key={sample.name}
                 type="button"
                 onClick={() => handleSampleClick(sample.fen)}
-                className="rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-mono text-on-surface-variant hover:text-on-surface hover:border-primary/50 transition cursor-pointer"
+                disabled={isLoading}
+                className="rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-mono text-on-surface-variant hover:text-on-surface hover:border-primary/50 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {sample.name}
               </button>
@@ -436,7 +439,7 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
       {/* Global Search Error */}
       {searchError && (
         <div role="alert" className="rounded-2xl border border-error-container bg-error-container/20 p-4 text-sm text-error flex items-start gap-3">
-          <span className="material-symbols-outlined text-base text-error mt-0.5">error</span>
+          <span className="material-symbols-outlined text-base text-error mt-0.5" aria-hidden="true">error</span>
           <div>
             <p className="font-semibold font-mono">Retrieval Error</p>
             <p className="mt-1 text-xs font-mono">{searchError}</p>

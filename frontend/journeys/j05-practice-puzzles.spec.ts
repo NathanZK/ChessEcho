@@ -138,10 +138,12 @@ test.describe('Journey J05: Practice Puzzles Discovery and Carousel Flow (UOBS-1
 
     await page.goto('/#puzzles', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-testid="practice-board-area"]')).toBeVisible();
+    // Direct entry has no return context, so no circular back button (issue #834).
+    await expect(page.getByRole('button', { name: /Back to/i })).toHaveCount(0);
 
     await playSanMove(page, DYNAMIC_EVAL_MOCK_PUZZLE.fen, 'd4');
 
-    await page.getByRole('button', { name: /Back to Puzzles/i }).click();
+    await page.getByRole('button', { name: /Browse Puzzles/i }).click();
     await expect(page.getByRole('button', { name: /Start Practice/i })).toBeVisible();
 
     releaseEvaluation();
@@ -198,7 +200,7 @@ test.describe('Journey J05: Practice Puzzles Discovery and Carousel Flow (UOBS-1
     await playSanMove(page, DYNAMIC_EVAL_MOCK_PUZZLE.fen, 'd4');
     await expect(page.getByText('Move Evaluation Failed')).toBeVisible();
 
-    await page.getByRole('button', { name: /Back to Puzzles/i }).click();
+    await page.getByRole('button', { name: /Browse Puzzles/i }).click();
     await expect(page.getByRole('button', { name: /Start Practice/i })).toBeVisible();
     await expect(page.locator('[data-testid="practice-board-area"]')).not.toBeVisible();
   });
@@ -305,8 +307,8 @@ test.describe('Journey J05: Practice Puzzles Discovery and Carousel Flow (UOBS-1
     await expect(boardArea).toHaveAttribute('data-board-fen', solvedFen!);
 
     await page.getByTitle(/Exit Exploration/i).first().click();
-    await expect(page.getByRole('button', { name: /Back to Puzzles/i })).toBeVisible();
-    await page.getByRole('button', { name: /Back to Puzzles/i }).click();
+    await expect(page.getByRole('button', { name: /Browse Puzzles/i })).toBeVisible();
+    await page.getByRole('button', { name: /Browse Puzzles/i }).click();
     await expect(page.getByRole('button', { name: /Start Practice/i })).toBeVisible();
   });
 });

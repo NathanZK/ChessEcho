@@ -26,6 +26,15 @@ describe('ImportGamesView Presentation & Header Unification', () => {
     expect(screen.queryByText(/chess\.com game importer/i)).not.toBeInTheDocument();
   });
 
+  it('hides Material Symbols ligature text from assistive technology', () => {
+    const { container } = render(<ImportGamesView />);
+
+    expect(screen.getByRole('button', { name: 'Start Import' })).toBeInTheDocument();
+    container.querySelectorAll('.material-symbols-outlined').forEach((icon) => {
+      expect(icon).toHaveAttribute('aria-hidden', 'true');
+    });
+  });
+
   it('migrates container, cards, inputs, buttons, and status monitor to semantic design tokens', () => {
     const { container } = render(<ImportGamesView />);
 

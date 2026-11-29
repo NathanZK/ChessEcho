@@ -377,7 +377,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
         <div className="xl:col-span-7 bg-surface-container-low p-6 rounded-2xl border border-outline-variant shadow-xl space-y-5">
           <h3 className="text-sm font-bold text-on-surface border-b border-outline-variant pb-3 flex items-center justify-between">
             <span className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-primary text-base">tune</span>
+              <span className="material-symbols-outlined text-primary text-base" aria-hidden="true">tune</span>
               <span>Import Configuration</span>
             </span>
             {isAuthenticated && accountStatus === 'connected' && connectedAccount && (
@@ -435,7 +435,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
                 {accountStatus === 'connected' && connectedAccount && (
                   <div className="flex items-center justify-between">
                     <p role="status" className="text-xs font-mono text-primary flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-sm text-primary">check_circle</span>
+                      <span className="material-symbols-outlined text-sm text-primary" aria-hidden="true">check_circle</span>
                       <span>Connected Chess.com account: {connectedAccount.username}</span>
                     </p>
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-primary/10 text-primary border border-primary/20">
@@ -470,7 +470,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
                       disabled={!username.trim() || isAssociating}
                       className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-primary hover:underline disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
                     >
-                      <span className="material-symbols-outlined text-sm">link</span>
+                      <span className="material-symbols-outlined text-sm" aria-hidden="true">link</span>
                       <span>{isAssociating ? 'Connecting account…' : 'Connect Chess.com account'}</span>
                     </button>
                     {accountStatus === 'connected' && onDisconnect && (
@@ -480,7 +480,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
                         disabled={isDisconnecting}
                         className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-on-surface-variant hover:text-error disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
                       >
-                        <span className="material-symbols-outlined text-sm">link_off</span>
+                        <span className="material-symbols-outlined text-sm" aria-hidden="true">link_off</span>
                         <span>Disconnect</span>
                       </button>
                     )}
@@ -530,7 +530,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between w-full">
-                      <span className="material-symbols-outlined text-base">{tc.icon}</span>
+                      <span className="material-symbols-outlined text-base" aria-hidden="true">{tc.icon}</span>
                       <input
                         type="checkbox"
                         checked={isSelected}
@@ -580,7 +580,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
           <div className="pt-2 border-t border-outline-variant space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-2 text-xs font-bold font-mono text-on-surface">
-                <span className="material-symbols-outlined text-primary text-sm">calendar_month</span>
+                <span className="material-symbols-outlined text-primary text-sm" aria-hidden="true">calendar_month</span>
                 <span>Advanced Date Range</span>
               </div>
               <span className="text-[11px] font-mono text-on-surface-variant">Optional date bounds</span>
@@ -601,7 +601,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
 
           {errorMessage && (
             <div role="alert" className="p-3.5 bg-error-container/20 border border-error-container rounded-xl text-xs font-mono font-semibold text-error whitespace-pre-line flex items-center gap-2">
-              <span className="material-symbols-outlined text-base">warning</span>
+              <span className="material-symbols-outlined text-base" aria-hidden="true">warning</span>
               <span>{errorMessage}</span>
             </div>
           )}
@@ -614,7 +614,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
               disabled={!canStartImport || activeJob?.status === 'QUEUED' || activeJob?.status === 'PROCESSING'}
               className="w-full py-3.5 bg-primary-container hover:bg-primary disabled:opacity-50 text-on-primary-container font-bold font-mono text-sm rounded-xl transition shadow-sm flex items-center justify-center space-x-2 cursor-pointer disabled:cursor-not-allowed"
             >
-              <span className="material-symbols-outlined text-lg">rocket_launch</span>
+              <span className="material-symbols-outlined text-lg" aria-hidden="true">rocket_launch</span>
               <span>
                 {activeJob?.status === 'QUEUED' || activeJob?.status === 'PROCESSING'
                   ? 'Import Job Active...'
@@ -632,12 +632,12 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
           <div>
             <h3 className="text-sm font-bold text-on-surface border-b border-outline-variant pb-3 flex items-center justify-between">
               <span className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-primary text-base">monitoring</span>
+                <span className="material-symbols-outlined text-primary text-base" aria-hidden="true">monitoring</span>
                 <span>Live Job Status Monitor</span>
               </span>
               {activeJob && (
                 <span className="text-xs font-mono text-on-surface-variant flex items-center gap-1">
-                  <span className="material-symbols-outlined text-xs">timer</span>
+                  <span className="material-symbols-outlined text-xs" aria-hidden="true">timer</span>
                   <span>{elapsedSeconds}s</span>
                 </span>
               )}
@@ -646,7 +646,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
             {!activeJob ? (
               <div className="py-12 text-center space-y-4">
                 <div className="w-16 h-16 rounded-2xl bg-surface-container-lowest border border-outline-variant flex items-center justify-center mx-auto text-on-surface-variant shadow-inner">
-                  <span className="material-symbols-outlined text-3xl">cloud_download</span>
+                  <span className="material-symbols-outlined text-3xl" aria-hidden="true">cloud_download</span>
                 </div>
                 <div className="space-y-1">
                   <h4 className="text-sm font-semibold font-mono text-on-surface">No Active Import Job</h4>
@@ -667,10 +667,10 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
                       <span className="w-2.5 h-2.5 rounded-full bg-amber-accent animate-ping" />
                     )}
                     {activeJob.status === 'COMPLETED' && (
-                      <span className="material-symbols-outlined text-primary text-base">task_alt</span>
+                      <span className="material-symbols-outlined text-primary text-base" aria-hidden="true">task_alt</span>
                     )}
                     {activeJob.status === 'FAILED' && (
-                      <span className="material-symbols-outlined text-error text-base">error</span>
+                      <span className="material-symbols-outlined text-error text-base" aria-hidden="true">error</span>
                     )}
                     <span>Import Progress</span>
                   </span>
@@ -714,7 +714,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
                 {/* Engine Analysis Indicator */}
                 {activeJob.analysisStatus === 'ANALYZING' && (
                   <div className="p-3 bg-primary/10 border border-primary/30 rounded-xl flex items-center gap-2.5 text-xs font-mono text-primary">
-                    <span className="material-symbols-outlined animate-spin text-base">sync</span>
+                    <span className="material-symbols-outlined animate-spin text-base" aria-hidden="true">sync</span>
                     <span>Stockfish 16.1 engine analysis active in background...</span>
                   </div>
                 )}
@@ -722,7 +722,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
                 {activeJob.status === 'COMPLETED' && (
                   <div className="p-4 bg-surface-container border border-primary/40 rounded-xl space-y-3">
                     <div className="text-xs font-bold font-mono text-primary flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-primary text-base">task_alt</span>
+                      <span className="material-symbols-outlined text-primary text-base" aria-hidden="true">task_alt</span>
                       <span>Import Completed Successfully!</span>
                     </div>
                     <div className="text-[11px] text-on-surface-variant">
@@ -787,7 +787,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
                 {activeJob.status === 'FAILED' && (
                   <div className="p-4 bg-error-container/10 border border-error/40 rounded-xl space-y-3">
                     <div className="text-xs font-bold font-mono text-error flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-error text-base">error</span>
+                      <span className="material-symbols-outlined text-error text-base" aria-hidden="true">error</span>
                       <span>Import Job Failed</span>
                     </div>
                     <p className="text-xs text-on-surface-variant font-mono">

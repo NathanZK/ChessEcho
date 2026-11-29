@@ -48,12 +48,7 @@ test.describe('Journey J03: Similar Positions Practice & Return Flow (UOBS-20, A
     const fenInput = page.getByLabel('FEN Position');
     await expect(fenInput).toHaveValue(/2p5/);
 
-    // 4. Submit search
-    const searchButton = page.getByRole('button', { name: /Search/i });
-    await expect(searchButton).toBeEnabled();
-    await searchButton.click();
-
-    // 5. Verify results render and demonstrate cross-game diversity (occurrences from distinct games)
+    // 4–5. The sample chip runs the search itself (issue #834): verify results render without clicking Search and demonstrate cross-game diversity (occurrences from distinct games)
     const exploreButton = page.getByRole('button', { name: /Explore this position/i });
     await expect(exploreButton).toBeVisible();
 

@@ -31,7 +31,7 @@ stateDiagram-v2
         EXPLORING --> IDLE: Exit line
     }
 
-    Practice --> Discovery: Back to puzzles
+    Practice --> Discovery: Browse puzzles
     Practice --> [*]
 ```
 

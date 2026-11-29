@@ -16,7 +16,7 @@ The state model represents the core practice puzzle lifecycle without importing 
 | Abstract State | Description | Invariant Oracle (DOM Assertion) |
 |---|---|---|
 | `DISCOVERY` | Puzzle catalog view | `Start Practice` button and catalog description visible |
-| `PRACTICE_IDLE` | Interactive board baseline ready | Baseline square interactive (e.g. `d2`), `Back to Puzzles` button visible |
+| `PRACTICE_IDLE` | Interactive board baseline ready | Baseline square interactive (e.g. `d2`), `Browse Puzzles` button visible (no back button on direct entry) |
 | `EVALUATING` | Engine move evaluation pending | Evaluating indicator visible; board input locked |
 | `CORRECT` | Target move solved optimally | `Continue Exploration →` button visible; `Solved: 1` count verified |
 | `INCORRECT` | Inaccurate move submitted | `Not the Recommended Move` banner; board rolled back to baseline FEN |
