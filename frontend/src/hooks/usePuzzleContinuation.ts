@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useCallback, useState } from 'react';
+import { useEffect, useReducer, useCallback, useState } from 'react';
 import { ContinuationMode, ContinuationResponse, ContinuationCandidate } from '../services/api';
 import { continuationService, CandidateSelectionPolicy, defaultSelectionPolicy } from '../services/continuationService';
 
@@ -27,6 +27,8 @@ interface ContinuationState {
   response: ContinuationResponse | null;
   selectedCandidate: ContinuationCandidate | null;
   pendingRequest: ContinuationRequest | null;
+  // The latest request; only its own response (same FEN, mode, band) may be applied.
+  activeRequest: ContinuationRequest | null;
 }
 
 const INITIAL_STATE: ContinuationState = {
@@ -35,23 +37,42 @@ const INITIAL_STATE: ContinuationState = {
   response: null,
   selectedCandidate: null,
   pendingRequest: null,
+  activeRequest: null,
 };
 
 type Action =
-  | { type: 'REQUEST_STARTED' }
+  | { type: 'REQUEST_STARTED'; request: ContinuationRequest }
   | { type: 'REQUEST_ENQUEUED'; request: ContinuationRequest }
-  | { type: 'REQUEST_SUCCEEDED'; response: ContinuationResponse | null; candidate: ContinuationCandidate | null }
-  | { type: 'REQUEST_FAILED' }
-  | { type: 'REQUEST_SETTLED' }
+  | {
+      type: 'REQUEST_SUCCEEDED';
+      request: ContinuationRequest;
+      response: ContinuationResponse | null;
+      candidate: ContinuationCandidate | null;
+    }
+  | { type: 'REQUEST_FAILED'; request: ContinuationRequest }
   | { type: 'CANDIDATE_SELECTED'; candidate: ContinuationCandidate | null }
   | { type: 'CLEARED' };
 
+// Stale: superseded or cleared while in flight.
+const isStaleResult = (state: ContinuationState, action: Action) =>
+  (action.type === 'REQUEST_SUCCEEDED' || action.type === 'REQUEST_FAILED') &&
+  action.request !== state.activeRequest;
+
 function reducer(state: ContinuationState, action: Action): ContinuationState {
+  if (isStaleResult(state, action)) {
+    return state.pendingRequest ? { ...state, pendingRequest: null } : state;
+  }
   switch (action.type) {
     case 'REQUEST_STARTED':
-      return { ...state, loading: true, error: false };
+      return { ...state, loading: true, error: false, activeRequest: action.request };
     case 'REQUEST_ENQUEUED':
-      return { ...state, loading: true, error: false, pendingRequest: action.request };
+      return {
+        ...state,
+        loading: true,
+        error: false,
+        pendingRequest: action.request,
+        activeRequest: action.request,
+      };
     case 'REQUEST_SUCCEEDED':
       return {
         ...state,
@@ -70,8 +91,6 @@ function reducer(state: ContinuationState, action: Action): ContinuationState {
         loading: false,
         pendingRequest: null,
       };
-    case 'REQUEST_SETTLED':
-      return state.pendingRequest ? { ...state, pendingRequest: null } : state;
     case 'CANDIDATE_SELECTED':
       return { ...state, selectedCandidate: action.candidate };
     case 'CLEARED':
@@ -89,12 +108,10 @@ export function usePuzzleContinuation(
   initialRatingBand?: string
 ): UseContinuationResult {
   const [state, dispatch] = useReducer(reducer, INITIAL_STATE);
-  const lastRequestedFenRef = useRef<string | null>(null);
 
-  // The single request owner: the only caller of continuationService.getContinuation
+  // The single request owner: the only caller of continuationService.getContinuation.
+  // The reducer drops the result unless `request` is still the active one.
   const runRequest = useCallback(async (request: ContinuationRequest) => {
-    lastRequestedFenRef.current = request.fen;
-
     try {
       const result = await continuationService.getContinuation(
         request.fen,
@@ -102,28 +119,18 @@ export function usePuzzleContinuation(
         request.policy,
         request.ratingBand
       );
-
-      // Stale request guard: ensure position hasn't changed while async fetch was in flight
-      if (lastRequestedFenRef.current !== request.fen) {
-        dispatch({ type: 'REQUEST_SETTLED' });
-        return;
-      }
-
-      dispatch({ type: 'REQUEST_SUCCEEDED', response: result.response, candidate: result.candidate });
+      dispatch({ type: 'REQUEST_SUCCEEDED', request, response: result.response, candidate: result.candidate });
     } catch {
-      if (lastRequestedFenRef.current === request.fen) {
-        dispatch({ type: 'REQUEST_FAILED' });
-      } else {
-        dispatch({ type: 'REQUEST_SETTLED' });
-      }
+      dispatch({ type: 'REQUEST_FAILED', request });
     }
   }, []);
 
   const fetchContinuation = useCallback(
     async (fen: string, mode: ContinuationMode = initialMode, ratingBand: string | undefined = initialRatingBand) => {
       if (!fen) return;
-      dispatch({ type: 'REQUEST_STARTED' });
-      await runRequest({ fen, mode, ratingBand, policy });
+      const request = { fen, mode, ratingBand, policy };
+      dispatch({ type: 'REQUEST_STARTED', request });
+      await runRequest(request);
     },
     [initialMode, policy, initialRatingBand, runRequest]
   );

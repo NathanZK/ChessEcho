@@ -358,5 +358,122 @@ describe('Game Analysis Practice and Similarity Regressions', () => {
       // The stale response must NOT populate Game Beta's state!
       expect(result.current.structuralResults).toBeNull();
     });
+
+    it.each([
+      ['STRUCTURAL', 'handleToggleStructural', 'isSearchingStructural', 'structuralResults'],
+      ['DYNAMIC', 'handleToggleDynamic', 'isSearchingDynamic', 'dynamicResults'],
+    ] as const)(
+      'lets the %s section search again for a new move after switching during an in-flight search',
+      async (mode, toggle, searchingFlag, resultsKey) => {
+        const nextPly: AnalyzedPly = {
+          ...mockPly,
+          plyNumber: 2,
+          preMoveFen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
+        };
+        const freshResult: SimilarPositionResult = {
+          rank: 1,
+          score: 0.8,
+          staticScore: 0.8,
+          dynamicScore: 0.8,
+          searchStatus: 'EXACT',
+          achievedDepth: 16,
+          positionId: 'fresh-pos',
+          fen: nextPly.preMoveFen,
+          canonicalFen: nextPly.preMoveFen,
+          occurrences: [],
+          principalVariations: [],
+        };
+        vi.mocked(api.fetchSimilarPositions)
+          .mockImplementationOnce(() => new Promise(() => {}))
+          .mockResolvedValueOnce({
+            queryFen: nextPly.preMoveFen,
+            candidatesEvaluated: 1,
+            shortlistedCandidatesCount: 1,
+            engineCompletedCount: 1,
+            dynamicSimilarityApplied: false,
+            fallbackReason: null,
+            queryStatus: 'SUCCESS',
+            queryAchievedDepth: 16,
+            queryPrincipalVariations: [],
+            results: [freshResult],
+          });
+
+        const { result, rerender } = renderHook(
+          ({ ply }) => useMistakeSimilarity(ply, mockAnalysis1, undefined, undefined, 'acc-1'),
+          { initialProps: { ply: mockPly } }
+        );
+
+        act(() => {
+          result.current[toggle]();
+        });
+        expect(result.current[searchingFlag]).toBe(true);
+
+        rerender({ ply: nextPly });
+        expect(result.current[searchingFlag]).toBe(false);
+
+        await act(async () => {
+          result.current[toggle]();
+        });
+
+        expect(api.fetchSimilarPositions).toHaveBeenCalledTimes(2);
+        expect(api.fetchSimilarPositions).toHaveBeenLastCalledWith(
+          expect.objectContaining({ fen: nextPly.preMoveFen, mode })
+        );
+        expect(result.current[resultsKey]).toEqual([freshResult]);
+        expect(result.current[searchingFlag]).toBe(false);
+      }
+    );
+
+    describe('wired like page.tsx: onExpandedChange feeds back into initialSections', () => {
+      type Sections = { structural?: boolean; dynamic?: boolean };
+      const emptyResponse = {
+        queryFen: startFen,
+        candidatesEvaluated: 0,
+        shortlistedCandidatesCount: 0,
+        engineCompletedCount: 0,
+        dynamicSimilarityApplied: false,
+        fallbackReason: null,
+        queryStatus: 'SUCCESS',
+        queryAchievedDepth: 16,
+        queryPrincipalVariations: [],
+        results: [],
+      } as api.SimilarPositionsResponse;
+
+      const renderWired = (initial?: Sections) =>
+        renderHook(
+          ({ ply }) => {
+            const [sections, setSections] = React.useState<Sections | undefined>(initial);
+            return useMistakeSimilarity(ply, mockAnalysis1, sections, setSections, 'acc-1');
+          },
+          { initialProps: { ply: mockPly } }
+        );
+
+      it('expanding a section issues exactly one request', async () => {
+        vi.mocked(api.fetchSimilarPositions).mockResolvedValue(emptyResponse);
+        const { result } = renderWired();
+
+        await act(async () => {
+          result.current.handleToggleStructural();
+        });
+
+        expect(api.fetchSimilarPositions).toHaveBeenCalledTimes(1);
+      });
+
+      it('a move switch sends no request for the collapsed restored section', async () => {
+        vi.mocked(api.fetchSimilarPositions).mockResolvedValue(emptyResponse);
+        const { result, rerender } = renderWired({ structural: true });
+        await act(async () => {});
+        expect(api.fetchSimilarPositions).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+          rerender({
+            ply: { ...mockPly, plyNumber: 2, preMoveFen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1' },
+          });
+        });
+
+        expect(result.current.isStructuralExpanded).toBe(false);
+        expect(api.fetchSimilarPositions).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 });

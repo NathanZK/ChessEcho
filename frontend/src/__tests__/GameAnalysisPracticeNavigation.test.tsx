@@ -150,6 +150,10 @@ describe('GameAnalysisPracticeNavigation', () => {
     });
 
     expect(await screen.findByText(/OpponentMaster/i)).toBeInTheDocument();
+
+    // Results render must not re-trigger the restore fetch (issue 864 request loop).
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(api.fetchSimilarPositions).toHaveBeenCalledTimes(1);
   });
 
   it('prioritizes engine principal variation best move over historical played move for puzzle target move', () => {
