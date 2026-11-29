@@ -10,12 +10,12 @@ import com.chessprobe.dto.SimilarPositionsResponse
 import com.chessprobe.service.AccountOwnershipService
 import com.chessprobe.service.AccountSelectionRequiredException
 import com.chessprobe.service.auth.AuthenticatedPrincipal
+import com.chessprobe.service.auth.UnauthenticatedException
 import com.chessprobe.service.similarity.FenPositionValidator
 import com.chessprobe.service.similarity.PositionSimilarityService
 import com.chessprobe.service.similarity.SimilarPositionsResult
 import com.chessprobe.web.OptionalAuthenticatedPrincipal
 import com.chessprobe.web.SessionAuthenticationFilter
-import com.chessprobe.web.UnauthenticatedException
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestAttribute
 import org.springframework.web.bind.annotation.RequestMapping

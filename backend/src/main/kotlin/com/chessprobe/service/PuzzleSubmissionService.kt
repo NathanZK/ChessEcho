@@ -5,6 +5,7 @@ import com.chessprobe.domain.SchedulingEventType
 import com.chessprobe.dto.PuzzleAttemptCountResponse
 import com.chessprobe.dto.PuzzleEventRequest
 import com.chessprobe.dto.PuzzleSubmissionReceipt
+import com.chessprobe.repository.AppUserRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.service.auth.AuthenticatedPrincipal
@@ -19,6 +20,7 @@ class PuzzleSubmissionService(
     private val accounts: AccountOwnershipService,
     private val occurrences: PositionOccurrenceRepository,
     private val events: PuzzleSchedulingEventRepository,
+    private val appUsers: AppUserRepository,
 ) {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun record(
@@ -52,6 +54,37 @@ class PuzzleSubmissionService(
             throw PuzzleSubmissionConflictException()
         }
         return PuzzleSubmissionReceipt(submissionId)
+    }
+
+    /**
+     * Records a non-submission scheduling event for the principal on the selected shared account.
+     * Returns false when the account has no occurrence of the position (nothing is saved).
+     */
+    fun recordSchedulingEvent(
+        request: PuzzleEventRequest,
+        principal: AuthenticatedPrincipal,
+    ): Boolean {
+        val accountId = request.accountId ?: throw AccountSelectionRequiredException()
+        val account = accounts.resolveSharedAccount(accountId, principal)
+        val occurrence =
+            occurrences
+                .findByChessAccountIdAndPlayerColorAndPositionIdIn(
+                    account.id,
+                    request.playerColor,
+                    listOf(request.positionId),
+                ).firstOrNull()
+                ?: return false
+        events.save(
+            PuzzleSchedulingEvent(
+                appUser = appUsers.getReferenceById(principal.appUserId),
+                chessAccount = occurrence.chessAccount,
+                position = occurrence.position,
+                playerColor = request.playerColor,
+                eventType = request.eventType,
+                occurredAt = Instant.now(),
+            ),
+        )
+        return true
     }
 
     private fun isMatchingSubmission(

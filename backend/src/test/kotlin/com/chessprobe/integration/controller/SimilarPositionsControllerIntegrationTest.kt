@@ -5,6 +5,9 @@ import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.Game
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.PositionOccurrence
+import com.chessprobe.domain.continuation.ContinuationResult
+import com.chessprobe.domain.continuation.PrincipalVariation
+import com.chessprobe.domain.continuation.SearchStatus
 import com.chessprobe.dto.SimilarPositionsResponse
 import com.chessprobe.repository.AccountConnectionRepository
 import com.chessprobe.repository.ChessAccountRepository
@@ -12,9 +15,6 @@ import com.chessprobe.repository.GameRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.repository.PositionRepository
 import com.chessprobe.service.BatchContinuationResult
-import com.chessprobe.service.ContinuationResult
-import com.chessprobe.service.PrincipalVariation
-import com.chessprobe.service.SearchStatus
 import com.chessprobe.service.StockfishService
 import com.chessprobe.service.auth.IdentitySessionService
 import com.chessprobe.service.auth.VerifiedIdentityClaims

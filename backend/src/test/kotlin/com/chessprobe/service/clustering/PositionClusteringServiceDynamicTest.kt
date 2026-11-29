@@ -9,6 +9,7 @@ import com.chessprobe.domain.clustering.PositionClusterSnapshotStatus
 import com.chessprobe.domain.clustering.PositionContinuationArtifact
 import com.chessprobe.domain.clustering.PositionContinuationStatus
 import com.chessprobe.domain.clustering.TacticalResolutionStatus
+import com.chessprobe.domain.continuation.TerminationReason
 import com.chessprobe.repository.GameRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.repository.PositionRepository
@@ -19,7 +20,6 @@ import com.chessprobe.service.FullPvAnalysisResult
 import com.chessprobe.service.PvContinuationResult
 import com.chessprobe.service.QuiescenceOptions
 import com.chessprobe.service.StockfishService
-import com.chessprobe.service.continuation.TerminationReason
 import com.chessprobe.testsupport.WeaknessTestFixtures
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals

@@ -1,14 +1,13 @@
 package com.chessprobe.similarity
 
-import com.chessprobe.service.ContinuationResult
-import com.chessprobe.service.SearchStatus
+import com.chessprobe.domain.continuation.ContinuationResult
+import com.chessprobe.domain.continuation.SearchStatus
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Piece
 import com.github.bhlangonijr.chesslib.PieceType
 import com.github.bhlangonijr.chesslib.Side
 import com.github.bhlangonijr.chesslib.Square
 import com.github.bhlangonijr.chesslib.move.Move
-import org.springframework.stereotype.Component
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.ln
@@ -39,7 +38,6 @@ data class RankedDynamicMatch(
  *
  * Grounded in the Bizjak tactical motif feature extraction methodology (exp/tactical-motif-v1).
  */
-@Component
 class DynamicTacticalScorer {
     fun rank(
         queryFen: String,

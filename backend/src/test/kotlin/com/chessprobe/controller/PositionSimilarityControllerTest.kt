@@ -3,9 +3,9 @@ package com.chessprobe.controller
 import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.Platform
 import com.chessprobe.domain.SimilarityRetrievalMode
+import com.chessprobe.domain.continuation.PrincipalVariation
+import com.chessprobe.domain.continuation.SearchStatus
 import com.chessprobe.service.AccountOwnershipService
-import com.chessprobe.service.PrincipalVariation
-import com.chessprobe.service.SearchStatus
 import com.chessprobe.service.similarity.FenPositionValidator
 import com.chessprobe.service.similarity.PositionSimilarityService
 import com.chessprobe.service.similarity.SimilarPositionMatch

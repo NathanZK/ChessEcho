@@ -1,6 +1,7 @@
 package com.chessprobe.web
 
 import com.chessprobe.service.auth.AuthenticatedPrincipal
+import com.chessprobe.service.auth.UnauthenticatedException
 import org.springframework.core.MethodParameter
 import org.springframework.lang.Nullable
 import org.springframework.web.bind.support.WebDataBinderFactory

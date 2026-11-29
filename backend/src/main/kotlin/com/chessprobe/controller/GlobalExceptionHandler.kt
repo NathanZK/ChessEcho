@@ -9,11 +9,11 @@ import com.chessprobe.service.ActiveImportJobException
 import com.chessprobe.service.AnalysisNotTriggerableException
 import com.chessprobe.service.ForbiddenAccountException
 import com.chessprobe.service.PuzzleSubmissionConflictException
+import com.chessprobe.service.auth.DuplicateRegistrationException
+import com.chessprobe.service.auth.InvalidCredentialsException
+import com.chessprobe.service.auth.UnauthenticatedException
 import com.chessprobe.service.weakness.DiscoveryJobConflictException
 import com.chessprobe.web.CsrfException
-import com.chessprobe.web.DuplicateRegistrationException
-import com.chessprobe.web.InvalidCredentialsException
-import com.chessprobe.web.UnauthenticatedException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity

@@ -1,8 +1,8 @@
 package com.chessprobe.similarity
 
-import com.chessprobe.service.ContinuationResult
-import com.chessprobe.service.PrincipalVariation
-import com.chessprobe.service.SearchStatus
+import com.chessprobe.domain.continuation.ContinuationResult
+import com.chessprobe.domain.continuation.PrincipalVariation
+import com.chessprobe.domain.continuation.SearchStatus
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows

@@ -29,11 +29,11 @@ import com.chessprobe.service.EvaluationLossPolicy
 import com.chessprobe.service.ForbiddenAccountException
 import com.chessprobe.service.ObjectiveEvidenceState
 import com.chessprobe.service.WeaknessPriorityPolicy
+import com.chessprobe.service.auth.UnauthenticatedException
 import com.chessprobe.service.clustering.CommunityWeaknessProfile
 import com.chessprobe.service.clustering.CommunityWeaknessService
 import com.chessprobe.service.clustering.PositionClusteringService
 import com.chessprobe.service.similarity.SimilarityConcurrencyManager
-import com.chessprobe.web.UnauthenticatedException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service

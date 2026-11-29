@@ -4,13 +4,13 @@ import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.EngineAnalysis
 import com.chessprobe.domain.PositionOccurrence
 import com.chessprobe.domain.SimilarityRetrievalMode
+import com.chessprobe.domain.continuation.ContinuationResult
+import com.chessprobe.domain.continuation.PrincipalVariation
+import com.chessprobe.domain.continuation.SearchStatus
 import com.chessprobe.repository.EngineAnalysisRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
-import com.chessprobe.service.ContinuationResult
 import com.chessprobe.service.DynamicAnalysisOptions
 import com.chessprobe.service.GameOutcomeNormalizer
-import com.chessprobe.service.PrincipalVariation
-import com.chessprobe.service.SearchStatus
 import com.chessprobe.service.StockfishService
 import com.chessprobe.similarity.CandidateContinuation
 import com.chessprobe.similarity.DynamicInvertedIndex

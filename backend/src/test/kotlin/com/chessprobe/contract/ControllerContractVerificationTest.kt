@@ -12,6 +12,8 @@ import com.chessprobe.domain.DecisionSeverity
 import com.chessprobe.domain.PlayerColor
 import com.chessprobe.domain.SimilarityRetrievalMode
 import com.chessprobe.domain.TimeControl
+import com.chessprobe.domain.continuation.PrincipalVariation
+import com.chessprobe.domain.continuation.SearchStatus
 import com.chessprobe.dto.ClusterMemberPositionDto
 import com.chessprobe.dto.ClusterMemberPositionsResponse
 import com.chessprobe.dto.LongDecisionOccurrenceResponse
@@ -25,8 +27,6 @@ import com.chessprobe.service.LongDecisionService
 import com.chessprobe.service.ObjectiveEvidenceState
 import com.chessprobe.service.PracticalConfidenceState
 import com.chessprobe.service.PracticalConfigurationState
-import com.chessprobe.service.PrincipalVariation
-import com.chessprobe.service.SearchStatus
 import com.chessprobe.service.WeaknessCalculationService
 import com.chessprobe.service.auth.AuthenticatedPrincipal
 import com.chessprobe.service.similarity.FenPositionValidator

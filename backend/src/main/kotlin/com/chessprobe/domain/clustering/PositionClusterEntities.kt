@@ -1,6 +1,6 @@
 package com.chessprobe.domain.clustering
 
-import com.chessprobe.service.continuation.TerminationReason
+import com.chessprobe.domain.continuation.TerminationReason
 import jakarta.persistence.Column
 import jakarta.persistence.Embeddable
 import jakarta.persistence.EmbeddedId

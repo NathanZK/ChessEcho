@@ -8,6 +8,7 @@ import com.chessprobe.repository.AsyncJobRepository
 import com.chessprobe.service.AccountOwnershipService
 import com.chessprobe.service.ForbiddenAccountException
 import com.chessprobe.service.GameImportService
+import com.chessprobe.service.ImportJobStatusService
 import com.chessprobe.service.auth.AuthenticatedPrincipal
 import com.chessprobe.service.similarity.DynamicSimilarityCache
 import com.chessprobe.service.similarity.FenPositionValidator
@@ -79,7 +80,7 @@ class DualTenantCacheAndSecurityIsolationTest {
         val importController =
             GameImportController(
                 gameImportService = gameImportService,
-                asyncJobRepository = asyncJobRepository,
+                importJobStatusService = ImportJobStatusService(asyncJobRepository, mock()),
                 accountOwnershipService = accountOwnershipService,
             )
         val accountController =

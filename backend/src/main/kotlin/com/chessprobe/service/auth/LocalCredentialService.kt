@@ -8,8 +8,6 @@ import com.chessprobe.dto.RegistrationRequest
 import com.chessprobe.repository.AppUserRepository
 import com.chessprobe.repository.AuthIdentityRepository
 import com.chessprobe.repository.LocalCredentialRepository
-import com.chessprobe.web.DuplicateRegistrationException
-import com.chessprobe.web.InvalidCredentialsException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional

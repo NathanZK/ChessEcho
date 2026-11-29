@@ -9,10 +9,10 @@ import com.chessprobe.repository.clustering.PositionClusterAssignmentRepository
 import com.chessprobe.repository.clustering.PositionClusterRepository
 import com.chessprobe.repository.clustering.PositionClusterSnapshotRepository
 import com.chessprobe.service.ForbiddenAccountException
+import com.chessprobe.service.auth.UnauthenticatedException
 import com.chessprobe.service.clustering.CommunityWeaknessService
 import com.chessprobe.service.clustering.PositionClusteringService
 import com.chessprobe.service.similarity.SimilarityConcurrencyManager
-import com.chessprobe.web.UnauthenticatedException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull

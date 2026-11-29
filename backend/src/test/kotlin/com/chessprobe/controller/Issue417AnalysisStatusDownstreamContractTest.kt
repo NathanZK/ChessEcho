@@ -32,6 +32,7 @@ import kotlin.test.assertTrue
 @WebMvcTest(GameImportController::class)
 @Import(
     com.chessprobe.web.SessionAuthenticationFilter::class,
+    com.chessprobe.service.ImportJobStatusService::class,
 )
 @EnableConfigurationProperties(com.chessprobe.config.SessionCookieProperties::class)
 class Issue417AnalysisStatusDownstreamContractTest {

@@ -1,7 +1,7 @@
 package com.chessprobe.similarity
 
+import com.chessprobe.domain.continuation.SearchStatus
 import com.chessprobe.service.DynamicAnalysisOptions
-import com.chessprobe.service.SearchStatus
 import com.chessprobe.service.StockfishService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull

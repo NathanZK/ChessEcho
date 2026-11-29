@@ -1,5 +1,7 @@
 package com.chessprobe.service.continuation
 
+import com.chessprobe.domain.continuation.TerminationReason
+
 data class ContinuationCandidate(
     val move: String,
     val resultingFen: String,

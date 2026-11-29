@@ -1,5 +1,6 @@
 package com.chessprobe.service.continuation
 
+import com.chessprobe.domain.continuation.TerminationReason
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
