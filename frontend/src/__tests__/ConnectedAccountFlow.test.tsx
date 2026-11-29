@@ -1,10 +1,16 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Home from '../app/page';
 import * as api from '../services/api';
 import { activeJobStore } from '../utils/browserStores';
 import { soundService } from '../services/soundService';
+
+// ImportGamesView renders two Disconnect controls; these tests drive the one in the Import Configuration heading.
+const importConfigurationDisconnectButton = () =>
+  within(screen.getByRole('heading', { name: /import configuration/i })).getByRole('button', {
+    name: /^disconnect$/i,
+  });
 
 const accountApi = vi.hoisted(() => ({
   fetchCurrentSession: vi.fn(),
@@ -500,7 +506,7 @@ describe('connected Chess.com account flow', () => {
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Sign In' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Register' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^disconnect$/i }));
+    fireEvent.click(importConfigurationDisconnectButton());
 
     await waitFor(() => expect(api.disconnectAccount).toHaveBeenCalledWith('server-account'));
     expect(JSON.parse(localStorage.getItem('chessecho_active_account') ?? '{}')).toMatchObject({
@@ -534,7 +540,7 @@ describe('connected Chess.com account flow', () => {
 
     openImportView();
     expect(await screen.findByText('Chess.com Connected')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^disconnect$/i }));
+    fireEvent.click(importConfigurationDisconnectButton());
     await waitFor(() => expect(api.disconnectAccount).toHaveBeenCalledWith(serverAccount.id));
     await waitFor(() => expect(screen.queryByText('Chess.com Connected')).not.toBeInTheDocument());
 
@@ -589,7 +595,7 @@ describe('connected Chess.com account flow', () => {
         accountId: serverAccount.id,
       });
     });
-    fireEvent.click(screen.getByRole('button', { name: /^disconnect$/i }));
+    fireEvent.click(importConfigurationDisconnectButton());
 
     await waitFor(() => expect(api.fetchAccounts).toHaveBeenCalledTimes(2));
     expect(screen.getByText('Loading your connected Chess.com account…')).toBeInTheDocument();
@@ -625,7 +631,7 @@ describe('connected Chess.com account flow', () => {
 
     openImportView();
     expect(await screen.findByText('Chess.com Connected')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^disconnect$/i }));
+    fireEvent.click(importConfigurationDisconnectButton());
 
     await waitFor(() => expect(api.fetchAccounts).toHaveBeenCalledTimes(2));
     expect(await screen.findByText('Chess.com Connected')).toBeInTheDocument();
@@ -663,7 +669,7 @@ describe('connected Chess.com account flow', () => {
         accountId: serverAccount.id,
       });
     });
-    fireEvent.click(screen.getByRole('button', { name: /^disconnect$/i }));
+    fireEvent.click(importConfigurationDisconnectButton());
 
     expect(await screen.findByText('remaining-player')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Unable to disconnect account. ACCOUNT_NOT_FOUND');
@@ -689,7 +695,7 @@ describe('connected Chess.com account flow', () => {
 
     openImportView();
     expect(await screen.findByText('Chess.com Connected')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^disconnect$/i }));
+    fireEvent.click(importConfigurationDisconnectButton());
 
     expect(await screen.findByText(/unable to load your connected account/i)).toBeInTheDocument();
     expect(screen.getByText(/Unable to disconnect account\.\s+ACCOUNT_NOT_FOUND/)).toBeInTheDocument();
@@ -726,7 +732,7 @@ describe('connected Chess.com account flow', () => {
     window.location.hash = '#import';
     const firstSession = render(<Home />);
     expect(await screen.findByText('Chess.com Connected')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^disconnect$/i }));
+    fireEvent.click(importConfigurationDisconnectButton());
     await waitFor(() => expect(api.fetchAccounts).toHaveBeenCalledTimes(2));
 
     firstSession.unmount();
@@ -771,7 +777,7 @@ describe('connected Chess.com account flow', () => {
         accountId: serverAccount.id,
       });
     });
-    fireEvent.click(screen.getByRole('button', { name: /^disconnect$/i }));
+    fireEvent.click(importConfigurationDisconnectButton());
 
     await waitFor(() => expect(api.disconnectAccount).toHaveBeenCalledWith(serverAccount.id));
     expect(await screen.findByRole('alert')).toHaveTextContent(error.message);

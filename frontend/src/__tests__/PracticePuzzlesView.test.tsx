@@ -159,7 +159,7 @@ describe('PracticePuzzlesView', () => {
     });
   });
 
-  it('transitions to practice shell when clicking Start Practice and returns to discovery on back', async () => {
+  it('transitions to practice shell when clicking Start Practice and returns to discovery via Browse Puzzles', async () => {
     vi.mocked(api.fetchPuzzles).mockResolvedValueOnce([
       {
         puzzleId: 'puzzle-1',
@@ -204,11 +204,12 @@ describe('PracticePuzzlesView', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('mock-chessboard')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Back to Puzzles/i })).toBeInTheDocument();
     });
+    // Without originating return context a back button would only reload this route (issue #834).
+    expect(screen.queryByRole('button', { name: /Back to/i })).not.toBeInTheDocument();
 
     // Exit practice back to discovery
-    screen.getByRole('button', { name: /Back to Puzzles/i }).click();
+    screen.getByRole('button', { name: /Browse Puzzles/i }).click();
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Practice Puzzles/i })).toBeInTheDocument();
@@ -260,8 +261,8 @@ describe('PracticePuzzlesView', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('mock-chessboard')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Back to Puzzles/i })).toBeInTheDocument();
     });
+    expect(screen.queryByRole('button', { name: /Back to/i })).not.toBeInTheDocument();
   });
 
   it('bypasses discovery catalog and mounts practice shell directly when selectPracticeFromLibrary is called', async () => {

@@ -122,7 +122,7 @@ export const SimilarPositionCard: React.FC<SimilarPositionCardProps> = ({ result
           onClick={() => onExplore(result.fen)}
           className="inline-flex items-center gap-1.5 rounded-lg bg-primary/10 border border-primary/30 px-3 py-1.5 text-xs font-semibold font-mono text-primary hover:bg-primary/20 transition cursor-pointer"
         >
-          <span className="material-symbols-outlined text-sm">explore</span>
+          <span className="material-symbols-outlined text-sm" aria-hidden="true">explore</span>
           <span>Explore this position</span>
         </button>
       </div>

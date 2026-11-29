@@ -239,7 +239,7 @@ flowchart TD
 **Key Interaction Details (J05):**
 - **Dual Mode**: Toggles between discovery catalog (`mode: 'discovery'`) and interactive puzzle carousel (`mode: 'practice'`).
 - **Carousel Navigation**: Solving a puzzle enables "Next Puzzle &rarr;" button to advance through the filtered list.
-- **Return Navigation**: Clicking "Back to Puzzles" returns to discovery mode while preserving active filter bar selections.
+- **Return Navigation**: Clicking "Browse Puzzles" returns to discovery mode while preserving active filter bar selections. A "Back to …" button appears only when practice was entered from another tab (Weaknesses, Similar Positions, Game Analysis, Decision Timing); direct entry shows none.
 
 ---
 

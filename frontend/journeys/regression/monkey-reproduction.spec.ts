@@ -74,8 +74,8 @@ test.describe('Phase 4 Regression: Monkey-Discovered Sequence Conversion', () =>
     await expect(page.getByText(/Recurring Weakness Detected!|Matches your previous blunder|blunder/i)).toBeVisible();
     await expect(page.getByText(/Failed:\s*2\b/i)).toBeVisible();
 
-    // [Step 5] HISTORICAL_MISTAKE -> DISCOVERY (Back to Puzzles transition)
-    const backBtn = page.getByRole('button', { name: /Back to Puzzles/i });
+    // [Step 5] HISTORICAL_MISTAKE -> DISCOVERY (Browse Puzzles transition; direct entry has no back button, issue #834)
+    const backBtn = page.getByRole('button', { name: /Browse Puzzles/i });
     await expect(backBtn).toBeVisible();
     await backBtn.click();
     await expect(page.getByRole('button', { name: /Start Practice/i })).toBeVisible();

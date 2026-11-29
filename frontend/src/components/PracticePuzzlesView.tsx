@@ -1830,32 +1830,36 @@ export function PracticePuzzlesView({
           <div className="flex flex-col w-full">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-outline-variant w-full mb-4">
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleExitPractice}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container hover:bg-surface-container-high text-xs font-mono text-on-surface transition cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5 text-primary" />
-                  <span>
-                    {hasLongDecisionReturnContext ||
-                    (activeOriginatingTab && activeOriginatingTab !== 'puzzles')
-                      ? `Back to ${
-                          activeOriginatingTab === 'weaknesses' ||
-                          activeOriginatingTab === 'weakness-analysis'
-                            ? 'Weaknesses'
-                            : activeOriginatingTab === 'similar-positions'
-                            ? 'Similar Positions'
-                            : activeOriginatingTab === 'game-analysis'
-                            ? 'Game Analysis'
-                            : 'Decision Timing'
-                        }`
-                      : hasSimilarPositionsReturnContext
-                      ? 'Back to Similar Positions'
-                      : hasGameAnalysisReturnContext
-                      ? 'Back to Game Analysis'
-                      : 'Back to Puzzles'}
-                  </span>
-                </button>
+                {/* Without return context, "back" would only reload this route; Browse Puzzles covers it (#834). */}
+                {(hasLongDecisionReturnContext ||
+                  hasSimilarPositionsReturnContext ||
+                  hasGameAnalysisReturnContext ||
+                  (activeOriginatingTab && activeOriginatingTab !== 'puzzles')) && (
+                  <button
+                    type="button"
+                    onClick={handleExitPractice}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container hover:bg-surface-container-high text-xs font-mono text-on-surface transition cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 text-primary" />
+                    <span>
+                      {hasLongDecisionReturnContext ||
+                      (activeOriginatingTab && activeOriginatingTab !== 'puzzles')
+                        ? `Back to ${
+                            activeOriginatingTab === 'weaknesses' ||
+                            activeOriginatingTab === 'weakness-analysis'
+                              ? 'Weaknesses'
+                              : activeOriginatingTab === 'similar-positions'
+                              ? 'Similar Positions'
+                              : activeOriginatingTab === 'game-analysis'
+                              ? 'Game Analysis'
+                              : 'Decision Timing'
+                          }`
+                        : hasSimilarPositionsReturnContext
+                        ? 'Back to Similar Positions'
+                        : 'Back to Game Analysis'}
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setViewMode('discovery')}

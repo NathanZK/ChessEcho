@@ -190,6 +190,67 @@ describe('SimilarPositionsView', () => {
     expect(input.value).toContain('r1bqk1nr/pppp1ppp');
   });
 
+  it('runs the similar-position search immediately when clicking a sample position', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.fetchSimilarPositions).mockResolvedValue(mockResponse);
+    render(
+      <SimilarPositionsView
+        connectedAccount={mockConnectedAccount}
+        onExplorePosition={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByText('Italian Game'));
+
+    await waitFor(() => {
+      expect(api.fetchSimilarPositions).toHaveBeenCalledWith(
+        expect.objectContaining({ fen: expect.stringContaining('r1bqk1nr/pppp1ppp') })
+      );
+    });
+  });
+
+  it('only fills the FEN input when clicking a sample position without an account', async () => {
+    const user = userEvent.setup();
+    render(<SimilarPositionsView onExplorePosition={vi.fn()} />);
+
+    await user.click(screen.getByText('Italian Game'));
+
+    const input = screen.getByLabelText(/FEN Position/i) as HTMLInputElement;
+    expect(input.value).toContain('r1bqk1nr/pppp1ppp');
+    expect(api.fetchSimilarPositions).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('disables sample positions while a search is in flight', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.fetchSimilarPositions).mockReturnValue(new Promise(() => {}));
+    render(
+      <SimilarPositionsView
+        connectedAccount={mockConnectedAccount}
+        onExplorePosition={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Italian Game' }));
+
+    expect(screen.getByRole('button', { name: 'Italian Game' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Sicilian Defense' })).toBeDisabled();
+  });
+
+  it('hides Material Symbols ligature text from assistive technology', () => {
+    const { container } = render(
+      <SimilarPositionsView
+        connectedAccount={mockConnectedAccount}
+        onExplorePosition={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument();
+    container.querySelectorAll('.material-symbols-outlined').forEach((icon) => {
+      expect(icon).toHaveAttribute('aria-hidden', 'true');
+    });
+  });
+
   it('shows error on invalid FEN submission', async () => {
     const user = userEvent.setup();
     render(
