@@ -248,8 +248,10 @@ export function parseStrykerJson(jsonString, verifiedLedger = []) {
         noCoverage++;
       } else if (status === 'Timeout') {
         timeout++;
-        // EXACT mutant-ID match ONLY. Location-only matching is strictly forbidden.
-        if (mutantId && provenTimeoutIds.has(mutantId)) {
+        // Proven by an EXACT mutant-ID ledger match (location-only matching is forbidden), or by
+        // Stryker's own hit-limit stop, which is evidence of an infinite loop rather than a slow runner.
+        const hitLimitReached = String(mutant.statusReason ?? '').startsWith('Hit limit reached');
+        if ((mutantId && provenTimeoutIds.has(mutantId)) || hitLimitReached) {
           timedOutProven++;
         } else {
           unresolvedTimeouts++;
@@ -258,7 +260,9 @@ export function parseStrykerJson(jsonString, verifiedLedger = []) {
         compileError++;
       } else if (status === 'Ignored') {
         ignored++;
-        if ((mutantId && equivalentIds.has(mutantId)) || (locId && equivalentIds.has(locId))) {
+        // A mutator excluded in stryker.config.mjs is a deliberate config decision, not an unproven exclusion.
+        const excludedByConfig = String(mutant.statusReason ?? '').startsWith('Ignored because of excluded mutation');
+        if (excludedByConfig || (mutantId && equivalentIds.has(mutantId)) || (locId && equivalentIds.has(locId))) {
           // Verified equivalent exclusion
         } else {
           unresolvedExclusions++;
@@ -764,6 +768,34 @@ export function runSelfTests() {
   } else {
     throw new Error(`Test 22 failed: unexpected calibration config: ${JSON.stringify(calibConfig)}`);
   }
+
+  // Test 23: Stryker's hit-limit stop is proof of an infinite loop; a wall-clock timeout is not
+  const r23 = parseStrykerJson(JSON.stringify({
+    files: {
+      'src/utils/positionImport.ts': {
+        mutants: [
+          { id: '7', status: 'Timeout', statusReason: 'Hit limit reached (100001/100000)' },
+          { id: '8', status: 'Timeout' },
+        ],
+      },
+    },
+  }));
+  if (r23.timeout === 2 && r23.timedOutProven === 1 && r23.unresolvedTimeouts === 1) passed++;
+  else throw new Error(`Test 23 failed: expected 1 proven and 1 unresolved timeout, got ${JSON.stringify(r23)}`);
+
+  // Test 24: Mutants Ignored by a configured excludedMutations entry need no ledger proof; other Ignored mutants still do
+  const r24 = parseStrykerJson(JSON.stringify({
+    files: {
+      'src/utils/urlUtils.ts': {
+        mutants: [
+          { id: '9', status: 'Ignored', statusReason: 'Ignored because of excluded mutation "StringLiteral"', location: { start: { line: 3 } } },
+          { id: '10', status: 'Ignored', statusReason: 'Disabled by user comment', location: { start: { line: 4 } } },
+        ],
+      },
+    },
+  }));
+  if (r24.ignored === 2 && r24.unresolvedExclusions === 1) passed++;
+  else throw new Error(`Test 24 failed: expected 1 unresolved exclusion, got ${JSON.stringify(r24)}`);
 
   // Cleanup tmp dir
   fs.rmSync(tmpDir, { recursive: true, force: true });

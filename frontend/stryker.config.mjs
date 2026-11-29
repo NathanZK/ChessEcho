@@ -5,6 +5,10 @@ const config = {
   reporters: ['html', 'clear-text', 'progress', 'json'],
   testRunner: 'vitest',
   coverageAnalysis: 'perTest',
+  // Mutants on hook lines that run every render are covered by ~200+ UI tests. Mutant runs share the CI
+  // runner's CPUs across workers, so they take more than the default 1.5x of the uncontended dry run.
+  // The factor scales with that slowdown; real infinite loops are still stopped by Stryker's hit limit.
+  timeoutFactor: 3,
   mutate: [
     'src/utils/urlUtils.ts',
     'src/utils/chessGame.ts',
