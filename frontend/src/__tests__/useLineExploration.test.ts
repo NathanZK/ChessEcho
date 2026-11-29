@@ -251,7 +251,7 @@ describe('useLineExploration', () => {
       });
 
       await waitFor(() => {
-        expect(api.fetchPuzzleContinuation).toHaveBeenCalledWith(opponentTurnFen, 'ENGINE', expect.anything());
+        expect(api.fetchPuzzleContinuation).toHaveBeenCalledWith(opponentTurnFen, 'ENGINE');
       });
     });
 
@@ -293,7 +293,7 @@ describe('useLineExploration', () => {
       rerender();
 
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(api.fetchPuzzleContinuation).not.toHaveBeenCalledWith(userTurnFen, expect.anything(), expect.anything());
+      expect(api.fetchPuzzleContinuation).not.toHaveBeenCalledWith(userTurnFen, expect.anything());
     });
 
     it('keeps an explicit Play Both Sides entry free of engine continuation requests', async () => {

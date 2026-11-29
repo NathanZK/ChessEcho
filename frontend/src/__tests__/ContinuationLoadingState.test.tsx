@@ -61,7 +61,7 @@ describe('Issue 98 — continuation loading state and request ownership', () => 
     expect(committedLoading[0]).toBe(true);
   });
 
-  it('T11 — exposes the nine-member surface with its documented semantics', async () => {
+  it('T11 — exposes the eight-member surface with its documented semantics', async () => {
     const { result } = renderHook(() => usePuzzleContinuation());
 
     expect(Object.keys(result.current).sort()).toEqual(
@@ -70,7 +70,6 @@ describe('Issue 98 — continuation loading state and request ownership', () => 
         'effectiveProvider',
         'error',
         'fetchContinuation',
-        'isFallback',
         'loading',
         'response',
         'selectCandidate',
@@ -80,41 +79,21 @@ describe('Issue 98 — continuation loading state and request ownership', () => 
 
     expect(typeof result.current.loading).toBe('boolean');
     expect(typeof result.current.error).toBe('boolean');
-    expect(typeof result.current.isFallback).toBe('boolean');
     expect(typeof result.current.fetchContinuation).toBe('function');
     expect(typeof result.current.selectCandidate).toBe('function');
 
-    // response === null ⇒ empty candidate list, null provider, no fallback
+    // response === null ⇒ empty candidate list, null provider
     expect(result.current.response).toBeNull();
     expect(result.current.candidates).toEqual([]);
     expect(result.current.selectedCandidate).toBeNull();
     expect(result.current.effectiveProvider).toBeNull();
-    expect(result.current.isFallback).toBe(false);
 
-    // HUMAN requested but served by the engine ⇒ fallback
-    vi.mocked(api.fetchPuzzleContinuation).mockResolvedValueOnce(responseFor(fen1, 'HUMAN', 'ENGINE'));
-    const humanFallback = renderHook(() => usePuzzleContinuation(fen1, 'HUMAN'));
-    await act(async () => {});
-    expect(humanFallback.result.current.effectiveProvider).toBe('ENGINE');
-    expect(humanFallback.result.current.isFallback).toBe(true);
-    expect(humanFallback.result.current.candidates).toHaveLength(2);
-    humanFallback.unmount();
-
-    // ENGINE requested and served by the engine ⇒ no fallback
+    // ENGINE requested and served by the engine
     vi.mocked(api.fetchPuzzleContinuation).mockResolvedValueOnce(responseFor(fen2, 'ENGINE', 'ENGINE'));
     const engineOnly = renderHook(() => usePuzzleContinuation(fen2, 'ENGINE'));
     await act(async () => {});
     expect(engineOnly.result.current.effectiveProvider).toBe('ENGINE');
-    expect(engineOnly.result.current.isFallback).toBe(false);
     engineOnly.unmount();
-
-    // HUMAN requested and served by human data ⇒ no fallback
-    vi.mocked(api.fetchPuzzleContinuation).mockResolvedValueOnce(responseFor(fen3, 'HUMAN', 'HUMAN'));
-    const humanServed = renderHook(() => usePuzzleContinuation(fen3, 'HUMAN'));
-    await act(async () => {});
-    expect(humanServed.result.current.effectiveProvider).toBe('HUMAN');
-    expect(humanServed.result.current.isFallback).toBe(false);
-    humanServed.unmount();
   });
 
   it('T12 — clearing the initialFen resets the surface and a repeated clear costs no extra render', async () => {
@@ -204,39 +183,6 @@ describe('Issue 98 — continuation loading state and request ownership', () => 
     expect(result.current.response?.fen).toBe(fen2);
     expect(result.current.loading).toBe(false);
     expect(commits.length).toBe(commitsBeforeStaleSettle);
-  });
-
-  it('Issue 864 — a late ENGINE response is ignored after switching to HUMAN on the same FEN', async () => {
-    const resolvers: Partial<Record<api.ContinuationMode, (value: api.ContinuationResponse) => void>> = {};
-    vi.mocked(api.fetchPuzzleContinuation).mockImplementation(
-      (_fen, mode) =>
-        new Promise((resolve) => {
-          resolvers[mode as api.ContinuationMode] = resolve;
-        })
-    );
-
-    const { result, rerender } = renderHook(
-      ({ mode }: { mode: api.ContinuationMode }) => usePuzzleContinuation(fen1, mode),
-      { initialProps: { mode: 'ENGINE' as api.ContinuationMode } }
-    );
-    await act(async () => {});
-
-    await act(async () => {
-      rerender({ mode: 'HUMAN' });
-    });
-
-    await act(async () => {
-      resolvers.ENGINE?.(responseFor(fen1, 'ENGINE', 'ENGINE'));
-    });
-    expect(result.current.response).toBeNull();
-    expect(result.current.loading).toBe(true);
-
-    await act(async () => {
-      resolvers.HUMAN?.(responseFor(fen1, 'HUMAN', 'HUMAN'));
-    });
-    expect(result.current.response?.requestedMode).toBe('HUMAN');
-    expect(result.current.effectiveProvider).toBe('HUMAN');
-    expect(result.current.loading).toBe(false);
   });
 
   it('Issue 864 — clearing the request ignores a response still in flight', async () => {

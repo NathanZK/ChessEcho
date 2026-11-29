@@ -2056,10 +2056,6 @@ export function PracticePuzzlesView({
                     isWeaknessPlaylist ? handleEnterBlindfold : undefined
                   }
                   isBlindfoldEntryDisabled={isPuzzleBoardUnsettled}
-                  continuationMode={lineExploration.continuationMode}
-                  onContinuationModeChange={lineExploration.setContinuationMode}
-                  opponentRatingBand={lineExploration.opponentRatingBand}
-                  onOpponentRatingBandChange={lineExploration.setOpponentRatingBand}
                   explorationPlayMode={lineExploration.explorationPlayMode}
                   onExplorationPlayModeChange={lineExploration.handleExplorationPlayModeChange}
                   sideToMove={lineExploration.sideToMove}

@@ -22,9 +22,7 @@ export const createDeterministicSelectionPolicy = (): CandidateSelectionPolicy =
 };
 
 /**
- * Creates a selection policy that uses a provided random function.
- * - ENGINE mode: uniformly samples from engine candidates
- * - HUMAN mode: stochastic, weighted by timesPlayed
+ * Creates a selection policy that samples uniformly from engine candidates using a provided random function.
  */
 export const createStochasticSelectionPolicy = (
   randomFn: () => number = Math.random
@@ -32,74 +30,41 @@ export const createStochasticSelectionPolicy = (
   return (candidates) => {
     if (candidates.length === 0) return null;
 
-    // Mixed provider responses are invalid for stochastic selection, so use a safe fallback.
-    const isHuman = candidates.every(c => c.providerType === 'HUMAN');
-    const isEngine = candidates.every(c => c.providerType === 'ENGINE');
-    if (!isHuman && !isEngine) {
+    // Engine providers are expected to return only candidates within the
+    // backend's strong-candidate threshold; keep malformed responses safe.
+    if (candidates.some(c => c.evalLoss != null && c.evalLoss > 0.5)) {
       return candidates[0];
     }
-
-    if (isEngine) {
-      // Engine providers are expected to return only candidates within the
-      // backend's strong-candidate threshold; keep malformed responses safe.
-      if (candidates.some(c => c.evalLoss != null && c.evalLoss > 0.5)) {
-        return candidates[0];
-      }
-      const index = Math.floor(randomFn() * candidates.length);
-      return candidates[index] || candidates[0];
-    }
-
-    // Weighted random selection for HUMAN
-    let totalWeight = 0;
-    for (const c of candidates) {
-      if (c.timesPlayed && c.timesPlayed > 0) {
-        totalWeight += c.timesPlayed;
-      }
-    }
-
-    if (totalWeight <= 0) {
-      return candidates[0]; // Safe fallback if no positive weights
-    }
-
-    let random = randomFn() * totalWeight;
-    for (const c of candidates) {
-      if (c.timesPlayed && c.timesPlayed > 0) {
-        random -= c.timesPlayed;
-        if (random <= 0) return c;
-      }
-    }
-
-    return candidates[0]; // Fallback
+    const index = Math.floor(randomFn() * candidates.length);
+    return candidates[index] || candidates[0];
   };
 };
 
 /**
- * Default candidate selection policy:
- * ENGINE -> picks the first candidate.
- * HUMAN -> picks stochastically weighted by timesPlayed.
+ * Default candidate selection policy: picks the first candidate.
  */
 export const defaultSelectionPolicy: CandidateSelectionPolicy = createDeterministicSelectionPolicy();
 
 class ContinuationCacheService {
   private cache: Map<string, ContinuationResponse> = new Map();
 
-  private getCacheKey(fen: string, mode: ContinuationMode, ratingBand?: string): string {
-    return `${fen.trim()}:${mode}${ratingBand ? `:${ratingBand}` : ''}`;
+  private getCacheKey(fen: string, mode: ContinuationMode): string {
+    return `${fen.trim()}:${mode}`;
   }
 
   /**
    * Retrieves continuation response from cache if available.
    */
-  get(fen: string, mode: ContinuationMode, ratingBand?: string): ContinuationResponse | null {
-    const key = this.getCacheKey(fen, mode, ratingBand);
+  get(fen: string, mode: ContinuationMode): ContinuationResponse | null {
+    const key = this.getCacheKey(fen, mode);
     return this.cache.get(key) || null;
   }
 
   /**
    * Stores continuation response in cache.
    */
-  set(fen: string, mode: ContinuationMode, response: ContinuationResponse, ratingBand?: string): void {
-    const key = this.getCacheKey(fen, mode, ratingBand);
+  set(fen: string, mode: ContinuationMode, response: ContinuationResponse): void {
+    const key = this.getCacheKey(fen, mode);
     this.cache.set(key, response);
   }
 
@@ -117,14 +82,13 @@ class ContinuationCacheService {
   async getContinuation(
     fen: string,
     mode: ContinuationMode = 'ENGINE',
-    selectionPolicy: CandidateSelectionPolicy = defaultSelectionPolicy,
-    ratingBand?: string
+    selectionPolicy: CandidateSelectionPolicy = defaultSelectionPolicy
   ): Promise<SelectionResult> {
     if (!fen) {
       return { candidate: null, response: null, fromCache: false };
     }
 
-    const cachedResponse = this.get(fen, mode, ratingBand);
+    const cachedResponse = this.get(fen, mode);
     if (cachedResponse) {
       const selected = selectionPolicy(cachedResponse.candidates);
       return {
@@ -134,9 +98,9 @@ class ContinuationCacheService {
       };
     }
 
-    const response = await fetchPuzzleContinuation(fen, mode, ratingBand);
+    const response = await fetchPuzzleContinuation(fen, mode);
     if (response) {
-      this.set(fen, mode, response, ratingBand);
+      this.set(fen, mode, response);
       const selected = selectionPolicy(response.candidates);
       return {
         candidate: selected,

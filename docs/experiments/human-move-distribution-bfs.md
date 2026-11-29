@@ -1,5 +1,7 @@
 # Human Move Distribution BFS Experiment
 
+> Historical: the Human Move Corpus subsystem this experiment used was retired in #833.
+
 ## 1. PURPOSE
 The Human Move Distribution initiative aims to empirically determine which moves human players in a specific rating band actually choose when encountering recurring positions, rather than relying strictly on engine evaluations or optimal theory. 
 

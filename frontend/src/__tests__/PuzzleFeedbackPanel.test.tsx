@@ -208,16 +208,6 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
       expect(onExplorationPlayModeChange).toHaveBeenCalledWith('CHESSPROBE');
     });
 
-    it('does not render continuation mode toggle (ENGINE / HUMAN) and defaults to ENGINE', () => {
-      renderPanel({
-        isExplorationActive: true,
-        explorationPlayMode: 'CHESSPROBE',
-      });
-
-      expect(screen.queryByRole('button', { name: 'ENGINE' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'HUMAN' })).not.toBeInTheDocument();
-    });
-
     it('renders evaluative move quality badge on played move card instead of Quiet badge when plies is 0', () => {
       const bestMoveCandidate = {
         ...makeCandidate('e4'),

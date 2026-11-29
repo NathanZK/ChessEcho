@@ -99,7 +99,7 @@ class PuzzleControllerTest {
     @Test
     fun `getContinuation returns 404 Not Found when candidates list is empty`() {
         val fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
-        whenever(continuationService.getContinuation(fen = fen, mode = ContinuationMode.ENGINE, ratingBand = null))
+        whenever(continuationService.getContinuation(fen = fen, mode = ContinuationMode.ENGINE))
             .thenReturn(
                 ContinuationResult(
                     fen = fen,

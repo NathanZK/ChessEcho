@@ -51,7 +51,6 @@ class ContinuationCandidateModelTest {
                 providerType = "STOCKFISH",
                 evalCp = 25,
                 evalLoss = 0.05,
-                timesPlayed = null,
                 continuationMoves = listOf("d7c6"),
                 continuationSanMoves = listOf("dxc6"),
                 terminalFen = "r1bqkbnr/1pp2ppp/p1p5/4p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5",

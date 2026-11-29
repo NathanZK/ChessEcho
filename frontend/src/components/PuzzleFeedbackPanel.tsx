@@ -28,7 +28,7 @@ import {
   type ChallengeSubmissionResult,
 } from './LineExplorationWorkbench';
 import { isEvaluatedFeedback } from '@/hooks/useLineExploration';
-import { ContinuationMode, ContinuationCandidate, ExplorationPlayMode } from '../services/api';
+import { ContinuationCandidate, ExplorationPlayMode } from '../services/api';
 import type { PuzzleAttemptCountState } from '../hooks/usePuzzleAttemptCount';
 import {
   formatDecimal,
@@ -84,10 +84,6 @@ interface PuzzleFeedbackPanelProps {
   returnDestinationLabel?: string | null;
   onEnterBlindfold?: () => void;
   isBlindfoldEntryDisabled?: boolean;
-  continuationMode?: ContinuationMode;
-  onContinuationModeChange?: (mode: ContinuationMode) => void;
-  opponentRatingBand?: string;
-  onOpponentRatingBandChange?: (band: string) => void;
   explorationPlayMode?: ExplorationPlayMode;
   onExplorationPlayModeChange?: (mode: ExplorationPlayMode) => void;
   continuationCandidate?: ContinuationCandidate | null;
