@@ -1,0 +1,163 @@
+name: Docs
+
+# Source-derived documentation (#820): drift gate on PRs, GitHub Pages publishing and a backstop
+# sync PR for docs/generated/ on main. docs/architecture/ narrative is never written by CI.
+# Required repository settings are listed in docs/generated/README.md.
+'on':
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'backend/src/main/kotlin/**'
+      - 'backend/src/main/resources/db/migration/**'
+      - 'docs/**'
+      - 'README.md'
+      - 'API_CONTRACT.md'
+      - 'scripts/generate-docs.mjs'
+      - 'scripts/generate-docs.test.mjs'
+      - 'scripts/build-docs-site.mjs'
+      - '.github/workflows/docs.yml'
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A started main run is never cancelled mid-deploy.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  drift:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node --test scripts/generate-docs.test.mjs
+      - run: node scripts/generate-docs.mjs
+      - name: Fail when docs/generated is stale
+        run: |
+          git add --intent-to-add -- docs/generated
+          if git diff --quiet -- docs/generated; then
+            echo "docs/generated is up to date with this PR's sources." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "::error title=Stale generated docs::docs/generated no longer matches the backend sources or migrations. Run 'node scripts/generate-docs.mjs' and commit the result."
+          {
+            echo '### docs/generated is stale'
+            echo
+            echo "Run \`node scripts/generate-docs.mjs\` and commit the result. Expected changes:"
+            echo
+            echo '```diff'
+            git diff -- docs/generated
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+  site:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read # preflight: read the Pages configuration
+    env:
+      PUBLISH: ${{ github.repository == 'NathanZK/ChessEcho' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Regenerate source-derived docs
+        run: node scripts/generate-docs.mjs
+      - name: Check GitHub Pages is set to deploy from Actions
+        id: pages
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! site="$(gh api "repos/$GITHUB_REPOSITORY/pages" 2>&1)"; then
+            echo "::error title=GitHub Pages is not enabled::Set Settings → Pages → Build and deployment → Source to 'GitHub Actions' (see docs/generated/README.md). API response: $site"
+            exit 1
+          fi
+          build_type="$(jq -r .build_type <<<"$site")"
+          if [ "$build_type" != "workflow" ]; then
+            echo "::error title=GitHub Pages source is not GitHub Actions::Settings → Pages → Build and deployment → Source is '$build_type'; set it to 'GitHub Actions' (see docs/generated/README.md)."
+            exit 1
+          fi
+          # Project sites live under /<repo>; a custom domain serves from the root.
+          echo "base_path=$(jq -r .html_url <<<"$site" | sed -E 's#^https?://[^/]+##; s#/$##')" >> "$GITHUB_OUTPUT"
+      - name: Stage site and check links and anchors
+        env:
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        run: node scripts/build-docs-site.mjs --out=build/docs-site --baseurl="$BASE_PATH"
+      - uses: actions/jekyll-build-pages@v1
+        with:
+          source: build/docs-site
+          destination: build/_site
+      - uses: actions/upload-pages-artifact@v5
+        if: env.PUBLISH == 'true'
+        with:
+          path: build/_site
+
+  deploy:
+    needs: site
+    if: github.repository == 'NathanZK/ChessEcho' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+
+  sync-pr:
+    if: github.repository == 'NathanZK/ChessEcho' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node scripts/generate-docs.mjs
+      # Backstop for pushes that skipped the PR gate. GITHUB_TOKEN pushes never trigger workflows, so this
+      # PR cannot cascade into further sync PRs; one fixed branch means later pushes update the same PR.
+      - id: sync
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          branch: automation/docs-generated-sync
+          delete-branch: true
+          add-paths: docs/generated
+          commit-message: 'docs(generated): sync source-derived references'
+          title: 'docs(generated): sync source-derived references'
+          body: |
+            ## What
+
+            Regenerates `docs/generated/` with `node scripts/generate-docs.mjs` from `${{ github.sha }}`.
+
+            ## Why
+
+            Backend sources or migrations changed on `main` without a matching regeneration (#820).
+            Only `docs/generated/` is touched; `docs/architecture/` is maintained by hand.
+
+            ## Testing
+
+            Generated output; review the diff against the source change. CI does not start automatically on
+            PRs opened with `GITHUB_TOKEN`: close and reopen this PR to run checks.
+      - name: Explain a failed sync PR
+        if: failure() && steps.sync.outcome == 'failure'
+        run: |
+          msg="Could not open or update the docs sync PR. If the log above says GitHub Actions is not permitted to create pull requests, enable Settings → Actions → General → Workflow permissions → 'Allow GitHub Actions to create and approve pull requests' (see docs/generated/README.md) and re-run this job."
+          echo "::error title=Docs sync PR failed::$msg"
+          printf '### Docs sync PR failed\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"

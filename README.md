@@ -485,6 +485,8 @@ npm run build          # production build
 
 Backend responsibilities and implementation-level endpoint traces are documented in [`docs/architecture/backend-architecture.md`](docs/architecture/backend-architecture.md). Full API details are documented in [`API_CONTRACT.md`](./API_CONTRACT.md). A Swagger UI is available at **http://localhost:8080/swagger-ui.html** when the backend is running.
 
+A source-derived reference of endpoints, request/response types, error codes and the database schema is generated into [`docs/generated/`](docs/generated/README.md) by `node scripts/generate-docs.mjs`; that page also describes the CI drift check, the GitHub Pages publishing and the repository settings they need.
+
 **Start a game import**
 ```http
 POST /api/games/import
