@@ -9,5 +9,9 @@ import jakarta.servlet.http.HttpServletRequest
  * concrete adapter and it exists solely inside the development allowlist.
  */
 interface IdentityProviderAdapter {
+    /**
+     * Returns the verified identity behind [request]. Implementations must only return claims they have
+     * validated; the session core trusts them as-is and provisions a user for an unseen issuer/subject.
+     */
     fun claims(request: HttpServletRequest): VerifiedIdentityClaims
 }

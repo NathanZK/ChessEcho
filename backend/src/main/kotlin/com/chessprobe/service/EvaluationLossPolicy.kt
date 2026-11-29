@@ -55,9 +55,17 @@ object EvaluationLossPolicy {
     }
 
     // Provisional calibration boundaries for pawn evaluation loss classification (in pawns).
+
+    /** Exclusive upper bound, in pawns, of [MistakeSeverity.NO_CONCERN] in [classifyMistakeSeverity]. */
     const val THRESHOLD_NO_CONCERN = 0.30
+
+    /** Exclusive upper bound, in pawns, of [MistakeSeverity.MINOR] in [classifyMistakeSeverity]. */
     const val THRESHOLD_MINOR = 0.80
+
+    /** Exclusive upper bound, in pawns, of [MistakeSeverity.MODERATE] in [classifyMistakeSeverity]. */
     const val THRESHOLD_MODERATE = 1.50
+
+    /** Exclusive upper bound, in pawns, of [MistakeSeverity.SIGNIFICANT]; losses at or above it are SEVERE. */
     const val THRESHOLD_SIGNIFICANT = 3.00
 
     /**

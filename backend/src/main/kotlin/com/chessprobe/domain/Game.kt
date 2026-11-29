@@ -14,6 +14,12 @@ import org.hibernate.annotations.OnDeleteAction
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * A game imported from a platform for a [ChessAccount] (`game` table), keyed on the platform by [platformGameId].
+ *
+ * [importedArchive] is set to `null` in the database when its archive row is deleted. [timeControl] and [result] are
+ * the platform's raw values.
+ */
 @Entity
 @Table(name = "game")
 class Game(

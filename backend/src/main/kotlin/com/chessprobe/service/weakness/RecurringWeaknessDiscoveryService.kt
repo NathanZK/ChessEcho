@@ -50,21 +50,38 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * Mutable, in-memory state of one discovery job, shared between the request thread and the pipeline worker.
+ *
+ * Status changes happen under `synchronized(this)`; once the status is terminal it never changes again.
+ * [toString] redacts [guestAccessToken].
+ */
 data class DiscoveryJobState(
+    /** Key for status and cancel requests; also the key of the in-memory job registry. */
     val jobId: UUID,
+    /** Chess account the job analyses; at most one non-terminal job per account. */
     val accountId: UUID,
     /** App user who started the job; null for guest-initiated jobs. Immutable, like import job initiators. */
     val initiatorUserId: UUID? = null,
     /** Secret returned only to the guest who started the job; null for authenticated jobs. */
     val guestAccessToken: String? = null,
+    /** Lifecycle status; see [DiscoveryJobStatus.canTransitionTo]. */
     @Volatile var status: DiscoveryJobStatus = DiscoveryJobStatus.QUEUED,
+    /** Pipeline step currently running, or the terminal stage. */
     @Volatile var stage: DiscoveryStage = DiscoveryStage.INITIALIZING,
+    /** Progress in 0..100; never decreases. */
     @Volatile var progressPercent: Int = 0,
+    /** Failure reason; set only when the job FAILED. */
     @Volatile var errorMessage: String? = null,
+    /** Set on a COMPLETED job whose results are partial (some cluster types failed or were unavailable). */
     @Volatile var warningMessage: String? = null,
+    /** Set by cancellation; the pipeline checks it between steps and stops without overwriting the state. */
     val cancellationRequested: AtomicBoolean = AtomicBoolean(false),
+    /** Released once when the job reaches a terminal status (see `awaitJobCompletion`). */
     val completionLatch: CountDownLatch = CountDownLatch(1),
+    /** Creation time; never changes, unlike [updatedAt]. */
     val createdAt: Instant = Instant.now(),
+    /** Last status, stage or progress change. */
     @Volatile var updatedAt: Instant = Instant.now(),
 ) {
     override fun toString(): String =
@@ -92,6 +109,13 @@ private data class ResolvedSnapshotsResult(
     val unavailableTypes: List<ClusterType>,
 )
 
+/**
+ * Runs asynchronous recurring-weakness discovery jobs: resolves (or generates on demand) the account's ACTIVE
+ * cluster snapshots, profiles each community and ranks the recurring ones.
+ *
+ * Jobs, the per-account active-job lock and the latest results are held in memory only and are lost on
+ * restart. Pipelines run on [executor]; per-cluster evaluation is throttled by [SimilarityConcurrencyManager].
+ */
 @Service
 class RecurringWeaknessDiscoveryService(
     private val occurrenceRepository: PositionOccurrenceRepository,
@@ -110,6 +134,15 @@ class RecurringWeaknessDiscoveryService(
     private val activeAccountJobs = ConcurrentHashMap<UUID, UUID>()
     private val cachedWeaknesses = ConcurrentHashMap<Pair<UUID, ClusterType>, List<RecurringWeaknessResponse>>()
 
+    /**
+     * Validates [request], registers a QUEUED job and starts its pipeline asynchronously; returns immediately.
+     *
+     * Jobs without [initiatorUserId] (guests) get a fresh access token, returned only in this response. A
+     * signed-in caller pre-empts (cancels) an active guest-started job for the same account.
+     *
+     * @throws IllegalArgumentException if [request] fails validation.
+     * @throws DiscoveryJobConflictException if another non-terminal job for the account cannot be pre-empted.
+     */
     fun triggerDiscovery(
         account: ChessAccount,
         request: RecurringDiscoveryRequest,
@@ -228,6 +261,13 @@ class RecurringWeaknessDiscoveryService(
         }
     }
 
+    /**
+     * Results of the account's last completed job, from the in-memory cache, ranked by recommendation priority
+     * within each cluster type.
+     *
+     * With a null [clusterType], the per-type lists are concatenated. Empty when no job has completed since
+     * startup or the last [clearCache].
+     */
     fun getLatestRecurringWeaknesses(
         account: ChessAccount,
         clusterType: ClusterType? = null,
@@ -238,16 +278,29 @@ class RecurringWeaknessDiscoveryService(
             cachedWeaknesses.filterKeys { it.first == account.id }.values.flatten()
         }
 
+    /**
+     * Drops cached results for every cluster type of the account. Called when a new clustering snapshot is
+     * promoted and after import derived processing changes the account's games.
+     */
     fun clearCache(accountId: UUID) {
         cachedWeaknesses.keys.removeIf { it.first == accountId }
     }
 
+    /** Account owning the cluster's snapshot, or null if the cluster or snapshot does not exist. */
     fun getClusterAccountId(clusterId: UUID): UUID? {
         val cluster = clusterRepository.findById(clusterId).orElse(null) ?: return null
         val snapshot = snapshotRepository.findById(cluster.snapshotId).orElse(null) ?: return null
         return snapshot.accountId
     }
 
+    /**
+     * Pages through the account's occurrences of the cluster's ASSIGNED positions, with engine-derived target
+     * move, acceptable moves (eval loss <= 0.80 pawns), mistake and decision-time severity.
+     *
+     * [page] is 0-based. With [playableOnly], occurrences whose position has no engine best move are skipped.
+     *
+     * @throws ResponseStatusException 404 if the cluster or snapshot is missing or belongs to another account.
+     */
     fun getClusterPositions(
         clusterId: UUID,
         account: ChessAccount,
@@ -724,6 +777,10 @@ class RecurringWeaknessDiscoveryService(
         error: String,
     ) = failJob(jobState, accountId, error)
 
+    /**
+     * Blocks up to [timeoutMs] ms for the job to reach a terminal status. Returns false on timeout or for an
+     * unknown job.
+     */
     fun awaitJobCompletion(
         jobId: UUID,
         timeoutMs: Long = 5000,
@@ -767,6 +824,7 @@ class RecurringWeaknessDiscoveryService(
         return job
     }
 
+    /** Pipeline tuning: minimum community size, permit retries and backoff (all private). */
     companion object {
         private val logger = LoggerFactory.getLogger(RecurringWeaknessDiscoveryService::class.java)
         private const val MIN_COMMUNITY_SIZE = 10
@@ -960,7 +1018,10 @@ private fun toResponse(
         )
     }
 
-/** A discovery job request conflicts with current job state (duplicate active job, or cancel of a finished job). */
+/**
+ * A discovery trigger found another non-terminal job for the account that could not be pre-empted.
+ * Cancelling a finished job is not a conflict: it is a no-op that reports the terminal state.
+ */
 class DiscoveryJobConflictException(
     message: String,
 ) : IllegalStateException(message)

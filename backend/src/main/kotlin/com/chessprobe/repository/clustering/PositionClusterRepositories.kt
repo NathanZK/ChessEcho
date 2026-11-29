@@ -18,18 +18,30 @@ import org.springframework.data.repository.query.Param
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Persistence for [PositionClusterSnapshot]s, versioned per (account, [ClusterType]); the schema allows at most one
+ * ACTIVE snapshot per pair.
+ */
 interface PositionClusterSnapshotRepository : JpaRepository<PositionClusterSnapshot, UUID> {
+    /**
+     * The snapshot of account [accountId] and [clusterType] in [status], or `null` if none.
+     *
+     * Unique for ACTIVE; for a status several versions can share, more than one match throws
+     * `IncorrectResultSizeDataAccessException`.
+     */
     fun findByAccountIdAndClusterTypeAndStatus(
         accountId: UUID,
         clusterType: ClusterType,
         status: PositionClusterSnapshotStatus,
     ): PositionClusterSnapshot?
 
+    /** [findByAccountIdAndClusterTypeAndStatus] for [ClusterType.STRUCTURAL] snapshots. */
     fun findByAccountIdAndStatus(
         accountId: UUID,
         status: PositionClusterSnapshotStatus,
     ): PositionClusterSnapshot? = findByAccountIdAndClusterTypeAndStatus(accountId, ClusterType.STRUCTURAL, status)
 
+    /** Highest snapshot version of account [accountId] and [clusterType] in any status, or 0 when none exist. */
     @Query(
         "SELECT COALESCE(MAX(s.snapshotVersion), 0) FROM PositionClusterSnapshot s " +
             "WHERE s.accountId = :accountId AND s.clusterType = :clusterType",
@@ -39,11 +51,20 @@ interface PositionClusterSnapshotRepository : JpaRepository<PositionClusterSnaps
         @Param("clusterType") clusterType: ClusterType,
     ): Int
 
+    /** Every snapshot of account [accountId] and [clusterType], in any status, newest version first. */
     fun findByAccountIdAndClusterTypeOrderBySnapshotVersionDesc(
         accountId: UUID,
         clusterType: ClusterType,
     ): List<PositionClusterSnapshot>
 
+    /**
+     * Moves every snapshot of account [accountId] and [clusterType] that is in [oldStatus] and older than
+     * [currentVersion] to [newStatus]; returns the number changed. Used to supersede the previous ACTIVE snapshot
+     * before promoting a new one.
+     *
+     * Bulk JPQL update without flush or clear: it bypasses the persistence context, so snapshot entities already
+     * loaded in the transaction keep their old status.
+     */
     @Modifying
     @Query(
         "UPDATE PositionClusterSnapshot s SET s.status = :newStatus " +
@@ -59,32 +80,57 @@ interface PositionClusterSnapshotRepository : JpaRepository<PositionClusterSnaps
     ): Int
 }
 
+/**
+ * Clusters of a [PositionClusterSnapshot], unique per (snapshot, cluster index); saved by `PositionClusteringService`
+ * while it generates the snapshot and read back by snapshot or by id.
+ */
 interface PositionClusterRepository : JpaRepository<PositionCluster, UUID> {
+    /** Clusters of snapshot [snapshotId] in ascending cluster-index order; empty for an unknown or empty snapshot. */
     fun findBySnapshotIdOrderByClusterIndexAsc(snapshotId: UUID): List<PositionCluster>
 }
 
+/** Persistence for [PositionClusterAssignment]s: one clustering outcome per position per snapshot. */
 interface PositionClusterAssignmentRepository : JpaRepository<PositionClusterAssignment, PositionClusterAssignmentId> {
+    /** Every position's assignment in snapshot [snapshotId], whatever its status, in no defined order. */
     fun findByIdSnapshotId(snapshotId: UUID): List<PositionClusterAssignment>
 
+    /** Members of cluster [clusterId], in no defined order; only ASSIGNED rows match, since others have no cluster. */
     fun findByClusterId(clusterId: UUID): List<PositionClusterAssignment>
 
+    /** Assignments in snapshot [snapshotId] whose status is one of [statuses], in no defined order. */
     fun findByIdSnapshotIdAndAssignmentStatusIn(
         snapshotId: UUID,
         statuses: Collection<PositionClusterAssignmentStatus>,
     ): List<PositionClusterAssignment>
 }
 
+/**
+ * Persistence and lease operations for [PositionContinuationArtifact]s, unique per (position, config hash).
+ *
+ * Each modifying method returns the number of rows changed; 0 means the caller did not get (or no longer holds) the
+ * lease. None of them flush or clear the persistence context, so artifacts already loaded in the same context are
+ * not refreshed.
+ */
 interface PositionContinuationArtifactRepository : JpaRepository<PositionContinuationArtifact, UUID> {
+    /** The artifact for [positionId] under [configHash], in any status, or `null` if never requested. */
     fun findByPositionIdAndConfigHash(
         positionId: UUID,
         configHash: String,
     ): PositionContinuationArtifact?
 
+    /** Artifacts under [configHash] for those of [positionIds] that have one, in any status and no defined order. */
     fun findByPositionIdInAndConfigHash(
         positionIds: Collection<UUID>,
         configHash: String,
     ): List<PositionContinuationArtifact>
 
+    /**
+     * Claims a new artifact for [positionId] and [configHash] as PENDING with zero retries, leased to [leaseToken]
+     * until [leaseExpiresAt].
+     *
+     * Returns 1 on success and 0 when an artifact for the pair already exists (PostgreSQL
+     * `ON CONFLICT DO NOTHING`); use [reclaimStaleOrFailed] for an existing row.
+     */
     @Modifying
     @Query(
         value =
@@ -103,6 +149,13 @@ interface PositionContinuationArtifactRepository : JpaRepository<PositionContinu
         @Param("now") now: Instant,
     ): Int
 
+    /**
+     * Re-leases the existing artifact for [positionId] and [configHash] to [leaseToken] until [leaseExpiresAt],
+     * resetting it to PENDING and incrementing its retry count.
+     *
+     * Only succeeds (returns 1) when the row is FAILED or PENDING with a lease that expired before [now], and has
+     * fewer than [maxRetries] retries; returns 0 for a completed, actively leased, exhausted or missing artifact.
+     */
     @Modifying
     @Query(
         value =
@@ -127,6 +180,10 @@ interface PositionContinuationArtifactRepository : JpaRepository<PositionContinu
         @Param("now") now: Instant,
     ): Int
 
+    /**
+     * Writes the continuation result to artifact [id] and releases its lease, only if it is still leased to
+     * [leaseToken]; returns 0 when the lease was lost (reclaimed by another worker or already released).
+     */
     @Modifying
     @Query(
         "UPDATE PositionContinuationArtifact a " +
@@ -157,6 +214,10 @@ interface PositionContinuationArtifactRepository : JpaRepository<PositionContinu
         @Param("now") now: Instant,
     ): Int
 
+    /**
+     * Failure path: writes [status], [resolutionStatus] and [errorMessage] to artifact [id] and releases its lease,
+     * only if it is still leased to [leaseToken]; returns 0 when the lease was lost. The retry count is unchanged.
+     */
     @Modifying
     @Query(
         "UPDATE PositionContinuationArtifact a " +

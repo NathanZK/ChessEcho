@@ -13,6 +13,12 @@ import jakarta.persistence.UniqueConstraint
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Per-account weakness summary for a position and color (`user_position_weakness` table, unique per account,
+ * position and color).
+ *
+ * Its presence gates game-derived [PuzzleSchedulingEvent]s for that position.
+ */
 @Entity
 @Table(
     name = "user_position_weakness",

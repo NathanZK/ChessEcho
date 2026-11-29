@@ -3,6 +3,28 @@ package com.chessprobe.config
 import org.springframework.beans.factory.InitializingBean
 import org.springframework.boot.context.properties.ConfigurationProperties
 
+/**
+ * Tuning for recurring-position clustering, bound from `chessprobe.clustering.*` and read by
+ * `PositionClusteringService`.
+ *
+ * Validated at startup ([validate] via `afterPropertiesSet`); an out-of-range value fails context
+ * startup with an [IllegalArgumentException] instead of clustering with bad parameters. All
+ * similarities below are cosine similarities in [0.0, 1.0].
+ *
+ * @property alpha Share of each position vector's weight given to pawn-structure tokens; pieces get
+ *   `1 - alpha`. Applies to the static (pawn/piece token) clustering path only. In [0.0, 1.0].
+ * @property topK Ranked neighbours kept per position; an edge needs both positions in each other's
+ *   top [topK] (a mutual nearest neighbour). In 25..40.
+ * @property candidateLimit Maximum candidates retrieved from the inverted index per position before
+ *   similarity ranking. In 50..500.
+ * @property floorThreshold Minimum similarity for a mutual top-[topK] edge. In [0.0, 1.0].
+ * @property top1Threshold Minimum similarity for an edge to a position's single nearest neighbour
+ *   when the pair is not mutual top-[topK]. In [0.0, 1.0].
+ * @property rbResolution Leiden resolution (Reichardt-Bornholdt); higher values give more, smaller
+ *   communities. Must be finite and > 0.
+ * @property centroidThreshold Minimum similarity to its community centroid for a position to stay
+ *   assigned to that cluster; positions below it are left unassigned. In [0.0, 1.0].
+ */
 @ConfigurationProperties(prefix = "chessprobe.clustering")
 data class PositionClusteringProperties(
     val alpha: Double = 0.60,
@@ -17,6 +39,7 @@ data class PositionClusteringProperties(
         validate()
     }
 
+    /** Checks every range listed on the class; throws [IllegalArgumentException] on the first violation. */
     fun validate() {
         require(alpha.isFinite() && alpha in 0.0..1.0) { "alpha must be finite and in [0.0, 1.0]" }
         require(topK in 25..40) { "topK must be in [25, 40]" }

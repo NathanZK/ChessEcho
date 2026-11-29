@@ -124,6 +124,10 @@ class AnalysisTriggerService(
     }
 }
 
+/**
+ * The import job is not completed or its analysis is already running; mapped to HTTP 409
+ * `ANALYSIS_NOT_TRIGGERABLE`.
+ */
 class AnalysisNotTriggerableException(
     message: String,
 ) : RuntimeException(message)

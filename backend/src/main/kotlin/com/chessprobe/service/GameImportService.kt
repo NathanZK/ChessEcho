@@ -35,6 +35,13 @@ import java.time.ZoneOffset
 import java.util.UUID
 import javax.sql.DataSource
 
+/**
+ * Creates, runs and recovers Chess.com game-import jobs ([AsyncJob]): fetches monthly archives,
+ * stores games and runs the derived position stages, without ever starting engine analysis.
+ *
+ * Job execution is guarded by a 30-minute worker lease so a crashed worker's job can be reclaimed.
+ * Optional collaborators default to locally constructed instances when not injected (test seams).
+ */
 @Service
 class GameImportService(
     private val asyncJobRepository: AsyncJobRepository,
@@ -107,6 +114,10 @@ class GameImportService(
             transactionTemplate = transactionTemplate,
         )
 
+    /**
+     * Statuses that count as an account's active import job, the 30-minute lease stamped on a claimed job, and the
+     * derived-processing batch-size default.
+     */
     companion object {
         private val ACTIVE_STATUSES = listOf("QUEUED", "PROCESSING")
         private val ASYNC_JOB_LEASE = Duration.ofMinutes(30)
@@ -120,6 +131,14 @@ class GameImportService(
      */
     fun createImportJob(request: ImportGamesRequest): AsyncJob = createImportJob(request, null)
 
+    /**
+     * Resolves and authorizes the import account via [AccountOwnershipService.resolveImportAccount]
+     * (null [principal] means a guest import) and persists a QUEUED job for it; does not start it.
+     *
+     * Runs in one transaction with the account row locked. An existing PROCESSING job whose lease
+     * expired is marked FAILED and replaced; any other active job causes [ActiveImportJobException]
+     * (HTTP 409). Ownership and validation failures propagate from the resolver.
+     */
     fun createImportJob(
         request: ImportGamesRequest,
         principal: AuthenticatedPrincipal?,
@@ -295,8 +314,16 @@ class GameImportService(
         recoverStaleImportJobs(Instant.now())
     }
 
+    /** Recovers stale jobs as of now; see the overload taking `now`. */
     fun recoverStaleImportJobs(): List<UUID> = recoverStaleImportJobs(Instant.now())
 
+    /**
+     * Re-runs every PROCESSING job whose worker lease had expired at [now], synchronously on the
+     * calling thread (the internal call bypasses `@Async`).
+     *
+     * Returns the ids whose re-run did not throw (an import failure is recorded on the job, not
+     * thrown); a job that throws is logged and left out, and the others still run.
+     */
     fun recoverStaleImportJobs(now: Instant): List<UUID> {
         val staleJobIds =
             transactionTemplate.execute {
@@ -464,6 +491,7 @@ class GameImportService(
     }
 }
 
+/** The account already has a QUEUED or live PROCESSING import job; mapped to HTTP 409 `CONFLICT`. */
 class ActiveImportJobException(
     message: String,
 ) : RuntimeException(message)

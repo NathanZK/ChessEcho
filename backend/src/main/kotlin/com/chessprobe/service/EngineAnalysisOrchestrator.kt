@@ -6,6 +6,13 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import java.util.UUID
 
+/**
+ * Selects which import-affected positions deserve Stockfish analysis and runs it one position at a
+ * time, synchronously on the calling thread.
+ *
+ * Only positions with at least `chess.analysis.min-occurrences` (default [DEFAULT_MIN_OCCURRENCES])
+ * occurrences are analyzed, to spend engine time on recurring positions.
+ */
 @Service
 class EngineAnalysisOrchestrator(
     private val positionRepository: PositionRepository,
@@ -15,13 +22,18 @@ class EngineAnalysisOrchestrator(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    /** Defaults applied when the corresponding configuration property is unset. */
     companion object {
+        /** Minimum stored occurrences a position needs before it is analyzed, when the property is unset. */
         const val DEFAULT_MIN_OCCURRENCES = 5L
     }
 
     /**
      * Determines which affected positions meet the minimum occurrence threshold
      * using a single batch query, then delegates analysis per position with isolated failure handling.
+     *
+     * A failure on one position is logged and recorded in [AnalysisOutcome.failedPositionIds]; it never
+     * aborts the others and is not rethrown.
      *
      * @param affectedPositionIds Set of distinct position IDs to analyze.
      * @param analysisMultiPv Optional MultiPV override; null uses the engine default.
@@ -65,6 +77,12 @@ class EngineAnalysisOrchestrator(
     }
 }
 
+/**
+ * Result of [EngineAnalysisOrchestrator.analyzeAffectedPositions].
+ *
+ * @property failedPositionIds qualifying positions whose analysis threw; empty when all succeeded or
+ * nothing qualified.
+ */
 data class AnalysisOutcome(
     val failedPositionIds: Set<UUID> = emptySet(),
 )

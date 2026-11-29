@@ -2,25 +2,53 @@ package com.chessprobe.similarity.clustering
 
 import java.util.UUID
 
+/** Undirected similarity edge; [sourceId] is always the smaller UUID of the pair. */
 data class PositionGraphEdge(
+    /** Smaller position id of the pair. */
     val sourceId: UUID,
+    /** Larger position id of the pair. */
     val targetId: UUID,
+    /** Cosine similarity of the two positions, in [0, 1]. */
     val weight: Double,
 )
 
+/** Similarity graph over positions; at most one edge per unordered pair. */
 data class PositionGraph(
+    /** All input positions, including those left without edges. */
     val positions: List<PositionClusterVector>,
+    /** Edges between [positions]. */
     val edges: List<PositionGraphEdge>,
 )
 
+/**
+ * Builds a relaxed mutual-nearest-neighbour graph: an edge joins two positions when they are in each other's
+ * top-K with similarity at least the floor, or when one is the other's top-1 neighbour with similarity at least
+ * the (higher) top-1 threshold, so strongly similar pairs connect even without mutuality.
+ */
 class RelaxedMnnGraphBuilder(
     private val similarityScorer: PositionClusterSimilarityScorer = PositionClusterSimilarityScorer(),
 ) {
+    /** A neighbour candidate and its similarity to the position being ranked. */
     data class CandidateRank(
+        /** Neighbour candidate. */
         val vector: PositionClusterVector,
+        /** Cosine similarity to the ranked position, in [0, 1]. */
         val similarity: Double,
     )
 
+    /**
+     * Ranks neighbours for every vector and returns the relaxed MNN graph over [vectors].
+     *
+     * When [candidateMap] is given, each position is compared only with its listed candidates (unknown ids are
+     * ignored; a position with no entry is compared with all others); otherwise all pairs are compared, which is
+     * quadratic. Neighbour ties break by canonical FEN, then position id, so the result is deterministic.
+     *
+     * @param vectors positions to connect; an empty list yields an empty graph.
+     * @param candidateMap optional candidate ids to compare per position id; `null` compares all pairs.
+     * @param topK neighbourhood size for the mutual top-K test.
+     * @param floorThreshold minimum similarity for a mutual top-K edge.
+     * @param top1Threshold minimum similarity for a one-sided top-1 edge.
+     */
     fun buildGraph(
         vectors: List<PositionClusterVector>,
         candidateMap: Map<UUID, Collection<UUID>>? = null,

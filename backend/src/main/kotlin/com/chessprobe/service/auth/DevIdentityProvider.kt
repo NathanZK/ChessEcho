@@ -26,8 +26,12 @@ class DevIdentityProvider : IdentityProviderAdapter {
             emailVerified = null,
         )
 
+    /** The fixed issuer/subject pair under which every development sign-in is stored as an identity. */
     companion object {
+        /** Issuer of the single shared development identity; never produced by a real provider. */
         const val DEV_ISSUER = "dev-local"
+
+        /** Subject of the development identity; every dev sign-in maps to the same user. */
         const val DEV_SUBJECT = "local-dev"
     }
 }

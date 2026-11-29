@@ -24,6 +24,15 @@ import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
 
+/**
+ * Runs the derived stages of an import (positions and occurrences, puzzle-scheduling events, per-user
+ * position stats) over saved games, in batches of `chessprobe.import.derived-game-batch-size`
+ * (default [DEFAULT_DERIVED_GAME_BATCH_SIZE], minimum 1).
+ *
+ * Per-archive work is guarded by an `ArchiveDerivedProcessing` row acting as a 30-minute lease, so
+ * concurrent or crashed workers do not process the same archive twice and a completed archive is
+ * not reprocessed.
+ */
 @Component
 class DerivedProcessingCoordinator(
     private val archiveDerivedProcessingRepository: ArchiveDerivedProcessingRepository,
@@ -40,12 +49,24 @@ class DerivedProcessingCoordinator(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    /** Runs the derived stages over every game of [archive]; see [processDerivedGames]. */
     fun processDerivedArchive(
         account: ChessAccount,
         initiatingUser: AppUser?,
         archive: ImportedArchive,
     ): Set<UUID> = processDerivedGames(account, initiatingUser, emptyList(), archive)
 
+    /**
+     * Runs the derived stages and returns the ids of the positions they touched.
+     *
+     * With an [archive], its games are loaded from the database (oldest first) and [savedGames] is
+     * ignored; the archive's lease is claimed first and an empty set is returned when it is already
+     * completed or leased by another live worker. Without one, [savedGames] are processed unguarded.
+     * [initiatingUser] (null for guest imports) owns any emitted scheduling events.
+     *
+     * The lease is renewed after each batch. On failure the claim is marked FAILED (so a later import
+     * can retry) and the exception is rethrown.
+     */
     fun processDerivedGames(
         account: ChessAccount,
         initiatingUser: AppUser?,
@@ -80,11 +101,25 @@ class DerivedProcessingCoordinator(
         }
     }
 
+    /**
+     * Proof of a held derived-processing lease; lease updates are ignored once another worker has
+     * re-claimed the record with a different [workerToken].
+     *
+     * @property processingId id of the `ArchiveDerivedProcessing` row.
+     * @property workerToken random token identifying this claim attempt.
+     */
     data class DerivedProcessingClaim(
         val processingId: UUID,
         val workerToken: UUID,
     )
 
+    /**
+     * Tries to take the derived-processing lease for [archive], creating its record if needed.
+     *
+     * Returns null when the archive is COMPLETED or PROCESSING under an unexpired lease; otherwise
+     * moves it to PROCESSING with a fresh token and 30-minute lease and increments the attempt count
+     * (committed in its own transaction). Throws [IllegalStateException] if the record cannot be found.
+     */
     fun claimDerivedProcessing(archive: ImportedArchive): DerivedProcessingClaim? {
         ensureDerivedProcessingRecord(archive)
         return transactionTemplate.execute {
@@ -118,6 +153,12 @@ class DerivedProcessingCoordinator(
         }
     }
 
+    /**
+     * Makes sure a PENDING derived-processing record exists for [archive], tolerating a concurrent
+     * creator (PostgreSQL `ON CONFLICT`, otherwise a swallowed constraint violation).
+     *
+     * Throws [IllegalStateException] if no record exists afterwards.
+     */
     fun ensureDerivedProcessingRecord(archive: ImportedArchive) {
         if (archiveDerivedProcessingRepository.findByImportedArchive(archive) != null) return
         if (supportsConflictSafeInsert()) {
@@ -169,6 +210,10 @@ class DerivedProcessingCoordinator(
         }
     }
 
+    /**
+     * Extends [claim]'s lease to 30 minutes from now; a no-op if the claim is no longer the active
+     * PROCESSING holder.
+     */
     fun renewDerivedProcessingLease(claim: DerivedProcessingClaim) {
         transactionTemplate.executeWithoutResult {
             val record = archiveDerivedProcessingRepository.findByIdForUpdate(claim.processingId) ?: return@executeWithoutResult
@@ -181,6 +226,10 @@ class DerivedProcessingCoordinator(
         }
     }
 
+    /**
+     * Marks the archive COMPLETED and clears the lease; a no-op if [claim] is no longer the active
+     * PROCESSING holder.
+     */
     fun completeDerivedProcessing(claim: DerivedProcessingClaim) {
         transactionTemplate.executeWithoutResult {
             val record = archiveDerivedProcessingRepository.findByIdForUpdate(claim.processingId) ?: return@executeWithoutResult
@@ -195,6 +244,10 @@ class DerivedProcessingCoordinator(
         }
     }
 
+    /**
+     * Marks the archive FAILED with [ex]'s message (or class name) and clears the lease so a later
+     * import can retry; a no-op if [claim] is no longer the active PROCESSING holder.
+     */
     fun failDerivedProcessing(
         claim: DerivedProcessingClaim,
         ex: Exception,
@@ -222,7 +275,9 @@ class DerivedProcessingCoordinator(
         return supported
     }
 
+    /** Batch-size default and the 30-minute lease stamped on an archive's processing record when a worker claims it. */
     companion object {
+        /** Games per derived-processing batch (and transaction) when the property is not set. */
         const val DEFAULT_DERIVED_GAME_BATCH_SIZE = 1000
         private val DERIVED_PROCESSING_LEASE = Duration.ofMinutes(30)
     }

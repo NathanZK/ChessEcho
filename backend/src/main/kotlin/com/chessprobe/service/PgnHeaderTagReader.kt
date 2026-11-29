@@ -2,13 +2,38 @@ package com.chessprobe.service
 
 import org.springframework.stereotype.Component
 
+/** Outcome of scanning a PGN tag-pair header with [PgnHeaderTagReader]. */
 enum class PgnHeaderStatus {
+    /** A well-formed header ended at a blank line or end of input; retained tags are populated. */
     OK,
+
+    /** The text (after blank lines) does not start with a `[` tag line; no tags are returned. */
     ABSENT,
+
+    /** A tag line failed to parse or a retained tag repeated; tags read before that line are returned. */
     MALFORMED,
+
+    /**
+     * The header hit a size cap (16 384 chars, 64 lines, 1 024 chars per line, or the 32-tag-pair limit); no tags
+     * are returned.
+     */
     LIMIT_EXCEEDED,
 }
 
+/**
+ * Values of the header tags the importer keeps, as written in the PGN (unescaped, otherwise untrimmed and
+ * unvalidated). A tag is `null` when absent or when [status] is not [PgnHeaderStatus.OK] and it was not read
+ * before the failure.
+ *
+ * @property white `White` tag (player name).
+ * @property black `Black` tag (player name).
+ * @property result `Result` tag, for example `1-0`, `0-1`, `1/2-1/2` or `*`.
+ * @property variant `Variant` tag; absent for standard chess.
+ * @property eco `ECO` opening code.
+ * @property ecoUrl the Chess.com `ECOUrl` tag (opening page link).
+ * @property timeControl the raw PGN `TimeControl` value, for example `180+2`.
+ * @property status how the header scan ended; decides which tags can be trusted.
+ */
 data class PgnHeaderTags(
     val white: String? = null,
     val black: String? = null,
@@ -20,8 +45,17 @@ data class PgnHeaderTags(
     val status: PgnHeaderStatus,
 )
 
+/**
+ * Bounded reader for the tag-pair header at the top of a PGN; the movetext is never parsed.
+ * Stateless and thread-safe.
+ */
 @Component
 class PgnHeaderTagReader {
+    /**
+     * Reads the header of [pgn] (a leading BOM is skipped; LF or CRLF line endings) and returns the retained tags
+     * with a [PgnHeaderStatus]. Never throws on bad input: oversize or malformed headers are reported through
+     * [PgnHeaderTags.status].
+     */
     fun read(pgn: String): PgnHeaderTags {
         var index = if (pgn.startsWith('\uFEFF')) 1 else 0
         var lineCount = 0
@@ -240,6 +274,10 @@ class PgnHeaderTagReader {
         val value: String,
     )
 
+    /**
+     * Size caps that bound header scanning of untrusted PGN (exceeding one yields [PgnHeaderStatus.LIMIT_EXCEEDED]) and
+     * the tag names whose values are kept.
+     */
     companion object {
         private const val MAX_CHARACTERS = 16_384
         private const val MAX_LOGICAL_LINES = 64

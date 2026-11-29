@@ -14,12 +14,14 @@ object SessionSecrets {
     private val random = SecureRandom()
     private val urlEncoder = Base64.getUrlEncoder().withoutPadding()
 
+    /** Returns a new 256-bit random secret, base64url-encoded without padding (43 characters). */
     fun generateSecret(): String {
         val bytes = ByteArray(SECRET_BYTES)
         random.nextBytes(bytes)
         return urlEncoder.encodeToString(bytes)
     }
 
+    /** Returns the lower-case hex SHA-256 of [value]'s UTF-8 bytes; the form under which secrets are stored. */
     fun sha256Hex(value: String): String =
         MessageDigest
             .getInstance("SHA-256")

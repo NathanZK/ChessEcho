@@ -15,6 +15,13 @@ import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Kind of evidence recorded for puzzle scheduling.
+ *
+ * `SOLVED` and `FAILED` come from puzzle submissions. The `GAME_*` types are derived from imported games: the position
+ * was reached again, and the move played either lost at least the weakness threshold (`GAME_MISTAKE`) or did not
+ * (`GAME_HANDLED_SUCCESSFULLY`).
+ */
 enum class SchedulingEventType {
     SOLVED,
     FAILED,

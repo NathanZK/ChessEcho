@@ -7,6 +7,14 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 
+/**
+ * [MoveProvider] backed by Stockfish: a depth-16 MultiPV search (at least 2 lines, `engine.continuation.multi-pv`),
+ * keeping moves whose loss against the best line is at most `engine.continuation.max-eval-loss` pawns.
+ *
+ * Each kept move is followed by a forcing-PV continuation; a failed continuation degrades to an empty one
+ * rather than dropping the move. When the MultiPV search yields nothing, falls back to the single best move
+ * from a baseline analysis. Blocks on engine subprocesses.
+ */
 @Component("engineMoveProvider")
 class EngineMoveProvider(
     private val stockfishService: StockfishService,
@@ -17,8 +25,12 @@ class EngineMoveProvider(
 ) : MoveProvider {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    /** Defaults applied when the corresponding configuration property is unset. */
     companion object {
+        /** Default number of MultiPV lines requested when the property is unset. */
         const val DEFAULT_MULTI_PV = 5
+
+        /** Default maximum eval loss, in pawns, against the best line for a candidate to be kept. */
         const val DEFAULT_MAX_EVAL_LOSS = 0.50
     }
 

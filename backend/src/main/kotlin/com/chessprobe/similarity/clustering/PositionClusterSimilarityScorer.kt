@@ -3,6 +3,7 @@ package com.chessprobe.similarity.clustering
 import java.util.UUID
 import kotlin.math.sqrt
 
+/** Builds TF-IDF position vectors with separately normalised pawn and piece blocks, and scores them by cosine. */
 class PositionClusterSimilarityScorer {
     private data class WeightedEnergies(
         val terms: Map<String, Double>,
@@ -10,6 +11,16 @@ class PositionClusterSimilarityScorer {
         val pieceNorm: Double,
     )
 
+    /**
+     * Weights [terms] (term frequencies) by [idfs] (missing IDF counts as 0, so the term is dropped), then
+     * L2-normalises the pawn-structure block and the piece block separately and scales them by `sqrt(alpha)` and
+     * `sqrt(1 - alpha)`.
+     *
+     * [alpha] is the pawn block's share of the squared norm: with both blocks non-empty the result has unit norm;
+     * a missing block contributes nothing. The reported sub-vector norms are pre-normalisation.
+     *
+     * @throws IllegalArgumentException if [alpha] is not finite or outside [0.0, 1.0].
+     */
     fun buildVector(
         positionId: UUID,
         canonicalFen: String,
@@ -111,6 +122,11 @@ class PositionClusterSimilarityScorer {
             }
         }
 
+    /**
+     * Cosine similarity of the weighted terms, clamped to [0.0, 1.0].
+     *
+     * Returns 0.0 when either vector has zero norm and 1.0 for two vectors with the same position id.
+     */
     fun cosineSimilarity(
         u: PositionClusterVector,
         v: PositionClusterVector,

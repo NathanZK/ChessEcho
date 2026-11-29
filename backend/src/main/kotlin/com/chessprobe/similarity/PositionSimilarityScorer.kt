@@ -2,13 +2,32 @@ package com.chessprobe.similarity
 
 import kotlin.math.ln
 
+/**
+ * A structural candidate scored against the query.
+ *
+ * @property document the candidate document.
+ * @property score BM25 relevance to the query terms, with central-pawn tokens weighted 3x: non-negative,
+ *   unbounded, comparable only within one [PositionSimilarityScorer.score] call.
+ * @property rank 1-based position in that call's result.
+ */
 data class RankedPositionMatch(
     val document: PositionDocument,
     val score: Double,
     val rank: Int,
 )
 
+/**
+ * Stateless BM25 (k1 = 1.2, b = 0.75) scorer for structural similarity, with document statistics taken
+ * from the candidate pool of each call.
+ */
 class PositionSimilarityScorer {
+    /**
+     * Ranks [candidates] against [query], best first (ties by canonical FEN), with 1-based ranks.
+     *
+     * Candidates with a different side to move or the same canonical FEN as [query] are dropped, and
+     * duplicates by canonical FEN are collapsed to the first seen. Returns an empty list when none remain.
+     * Pawn tokens on e4, c5, d4 or d5 count three times as much.
+     */
     fun score(
         query: PositionDocument,
         candidates: Collection<PositionDocument>,
@@ -90,6 +109,7 @@ class PositionSimilarityScorer {
         return totalScore
     }
 
+    /** BM25 parameters (standard `k1 = 1.2`, `b = 0.75`) and the 3x weight given to central-pawn tokens. */
     companion object {
         private const val CENTRAL_PAWN_BOOST = 3.0
         private const val BM25_K1 = 1.2

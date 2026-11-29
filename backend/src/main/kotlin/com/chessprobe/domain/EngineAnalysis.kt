@@ -15,6 +15,13 @@ import jakarta.persistence.UniqueConstraint
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Stockfish analysis of one [Position] (`engine_analysis` table, at most one row per position) with its per-move
+ * [moveEvaluations].
+ *
+ * Each score is either centipawns or mate-in-N, never both; a mate value is never 0. [baselineEvalCp] and
+ * [baselineEvalMate] score the position itself; [bestMoveEvalCp] and [bestMoveEvalMate] score it after [bestMove].
+ */
 @Entity
 @Table(name = "engine_analysis", uniqueConstraints = [UniqueConstraint(columnNames = ["position_id"])])
 class EngineAnalysis(

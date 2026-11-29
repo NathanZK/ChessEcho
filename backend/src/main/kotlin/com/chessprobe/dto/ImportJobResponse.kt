@@ -3,6 +3,12 @@ package com.chessprobe.dto
 import com.fasterxml.jackson.annotation.JsonInclude
 import java.util.UUID
 
+/**
+ * Body of the 202 response to `POST /api/games/import`: the queued job and the options captured on it.
+ *
+ * Null fields are omitted. The account fields and [configurationState] are absent when the job has no resolved
+ * chess account.
+ */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class ImportJobResponse(
     val jobId: UUID,
@@ -26,6 +32,12 @@ data class ImportJobResponse(
     val maxEligibleGames: Int? = null,
 )
 
+/**
+ * Body of `GET /api/jobs/{id}`: an import job's status, counters and captured options.
+ *
+ * Null fields are omitted, except [errorMessage], which is always present. The account fields and
+ * [configurationState] are absent when the job has no resolved chess account.
+ */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class JobStatusResponse(
     val jobId: UUID,

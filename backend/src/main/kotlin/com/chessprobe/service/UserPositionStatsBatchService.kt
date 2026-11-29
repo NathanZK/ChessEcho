@@ -12,6 +12,7 @@ import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
 import java.util.UUID
 
+/** Keeps per-account `UserPositionStats.timesReached` in sync with stored position occurrences after an import. */
 @Component
 class UserPositionStatsBatchService(
     private val positionOccurrenceRepository: PositionOccurrenceRepository,
@@ -19,6 +20,12 @@ class UserPositionStatsBatchService(
     private val positionRepository: PositionRepository,
     private val transactionTemplate: TransactionTemplate,
 ) {
+    /**
+     * Recounts occurrences of [affectedPositionIds] for [account] (per position and colour) and upserts the matching
+     * stats rows, in batches of 1 000 positions, each in its own transaction. No-op for an empty set.
+     *
+     * @throws IllegalStateException when a counted position id has no `Position` row.
+     */
     fun updateUserPositionStats(
         account: ChessAccount,
         affectedPositionIds: Set<UUID>,
@@ -88,6 +95,7 @@ class UserPositionStatsBatchService(
         }
     }
 
+    /** Number of affected positions whose stats are recomputed per batch. */
     companion object {
         private const val DEFAULT_STATS_BATCH_SIZE = 1000
     }

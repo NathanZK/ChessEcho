@@ -9,7 +9,16 @@ import org.springframework.data.repository.query.Param
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Persistence for [PuzzleSchedulingEvent]s: puzzle answers a user submitted and events derived from imported games.
+ */
 interface PuzzleSchedulingEventRepository : JpaRepository<PuzzleSchedulingEvent, UUID> {
+    /**
+     * Per-outcome counts of the `SOLVED`/`FAILED` answers user [userId] submitted for one position, account and
+     * [playerColor]; game-derived events (those with a source occurrence) are excluded.
+     *
+     * Outcomes with no submissions are absent from the list rather than reported as zero.
+     */
     @Query(
         """
         SELECT e.eventType AS outcome, COUNT(e) AS submissionCount FROM PuzzleSchedulingEvent e
@@ -27,11 +36,24 @@ interface PuzzleSchedulingEventRepository : JpaRepository<PuzzleSchedulingEvent,
         playerColor: String,
     ): List<PuzzleOutcomeCount>
 
+    /**
+     * The submission event user [appUserId] stored under the client-generated [submissionId] (unique per user by
+     * schema), or `null`. Used after [insertSubmission] to read back the stored row, whether new or a replay.
+     */
     fun findByAppUserIdAndSubmissionId(
         appUserId: UUID,
         submissionId: UUID,
     ): PuzzleSchedulingEvent?
 
+    /**
+     * Records a submitted puzzle answer unless a conflicting row already exists.
+     *
+     * Returns 1 when inserted and 0 on any unique conflict (PostgreSQL `ON CONFLICT DO NOTHING`), notably a replay of
+     * the same [submissionId] for [userId]; callers then compare the row from [findByAppUserIdAndSubmissionId] to
+     * tell an idempotent replay from a conflicting one. [eventType] must be `SOLVED` or `FAILED` and [submittedMove]
+     * non-blank and trimmed, or the schema check constraint fails the statement. Flushes pending changes first; the
+     * persistence context is not cleared.
+     */
     @Modifying(flushAutomatically = true)
     @Query(
         value = """
@@ -93,6 +115,7 @@ interface PuzzleSchedulingEventRepository : JpaRepository<PuzzleSchedulingEvent,
     ): PuzzleSchedulingEvent?
 }
 
+/** Count of puzzle submissions with one outcome, projected by `countSubmittedAnswers`. */
 interface PuzzleOutcomeCount {
     val outcome: SchedulingEventType
     val submissionCount: Long

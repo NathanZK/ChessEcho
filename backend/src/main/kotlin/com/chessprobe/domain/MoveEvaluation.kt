@@ -12,6 +12,12 @@ import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import java.util.UUID
 
+/**
+ * Stockfish evaluation of one candidate [move] in an [EngineAnalysis] (`engine_move_evaluation` table, unique per
+ * analysis and move).
+ *
+ * The score is either [evalCp] (centipawns) or [evalMate] (mate-in-N, never 0), not both.
+ */
 @Entity
 @Table(
     name = "engine_move_evaluation",

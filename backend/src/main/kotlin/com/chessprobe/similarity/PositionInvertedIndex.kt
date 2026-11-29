@@ -4,10 +4,20 @@ import com.chessprobe.similarity.clustering.isPawnToken
 import java.util.UUID
 import kotlin.math.ln
 
+/**
+ * In-memory inverted index over structural [PositionDocument]s that shortlists candidates by summed IDF of
+ * shared tokens (term weights are ignored); full BM25 scoring happens later in [PositionSimilarityScorer].
+ *
+ * Not thread-safe for writes: build it with [index] before sharing; concurrent queries afterwards are safe.
+ */
 class PositionInvertedIndex : PositionSimilarityCandidateGenerator {
     private val documents = mutableMapOf<UUID, PositionDocument>()
     private val postings = mutableMapOf<String, MutableList<UUID>>()
 
+    /**
+     * Adds [docs] to the index. A position indexed twice replaces its document but keeps duplicate
+     * postings, inflating its scores, so index each position once.
+     */
     fun index(docs: Collection<PositionDocument>) {
         docs.forEach { doc ->
             documents[doc.positionId] = doc
@@ -17,6 +27,9 @@ class PositionInvertedIndex : PositionSimilarityCandidateGenerator {
         }
     }
 
+    /**
+     * Shortlists candidates for [activeTurn]; same as [generateCandidates] with [alpha].
+     */
     fun queryCandidates(
         queryTerms: Set<String>,
         activeTurn: String,
@@ -24,6 +37,10 @@ class PositionInvertedIndex : PositionSimilarityCandidateGenerator {
         alpha: Double? = null,
     ): List<PositionDocument> = generateCandidates(queryTerms, activeTurn, maxCandidates, alpha = alpha)
 
+    /**
+     * Shortlists candidates assuming White to move; kept for legacy callers. Prefer the overload that
+     * takes the side to move.
+     */
     fun queryCandidates(
         queryTerms: Set<String>,
         maxCandidates: Int = PositionSimilarityCandidateGenerator.DEFAULT_MAX_CANDIDATES,
@@ -35,6 +52,17 @@ class PositionInvertedIndex : PositionSimilarityCandidateGenerator {
         maxCandidates: Int,
     ): List<PositionDocument> = generateCandidates(queryTerms, activeTurn, maxCandidates, alpha = null)
 
+    /**
+     * Returns up to [maxCandidates] indexed documents sharing at least one token with [queryTerms] and
+     * whose side to move equals [activeTurn] (case-insensitive `w`/`b`), best first (ties by canonical FEN).
+     *
+     * Each shared token adds its BM25-style IDF over the whole index. With [alpha] `null` all tokens weigh
+     * 1; otherwise pawn-structure tokens share a total weight of [alpha] and piece tokens share
+     * `1 - alpha`, split evenly within each group. Returns an empty list for empty [queryTerms] or an
+     * empty index.
+     *
+     * @throws IllegalArgumentException when [alpha] is not finite or outside [0.0, 1.0].
+     */
     fun generateCandidates(
         queryTerms: Set<String>,
         activeTurn: String,

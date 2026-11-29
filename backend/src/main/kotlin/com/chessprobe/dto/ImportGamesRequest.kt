@@ -57,25 +57,38 @@ data class ImportGamesRequest(
             platform != null && !username.isNullOrBlank()
         }
 
+    /**
+     * Bean-validation check that [fromDate] is not after [toDate]; passes when either is absent and fails when a date
+     * cannot be parsed.
+     */
     @AssertTrue(message = "fromDate must not be after toDate")
     fun hasOrderedDateRange(): Boolean {
         if (fromDate == null || toDate == null) return true
         return runCatching { YearMonth.parse(fromDate) <= YearMonth.parse(toDate) }.getOrDefault(false)
     }
 
+    /** Trimmed [username], or `null` when it is blank. */
     fun normalizedUsername(): String? = username.trim().takeIf { it.isNotEmpty() }
 
+    /** The selected platform's name, or `null` when none was given. */
     fun normalizedPlatform(): String? = platform?.name?.trim()?.uppercase()
 
+    /**
+     * [timeControls] de-duplicated, sorted by name and comma-joined (for example `BLITZ,BULLET,RAPID`), the form
+     * stored on the import job; empty when none are selected.
+     */
     fun canonicalTimeControls(): String =
         timeControls
             .distinct()
             .sortedBy { it.name }
             .joinToString(",") { it.name }
 
+    /** Trimmed [fromDate] (`YYYY-MM`), or `null` when absent. */
     fun normalizedFromDate(): String? = fromDate?.trim()
 
+    /** Trimmed [toDate] (`YYYY-MM`), or `null` when absent. */
     fun normalizedToDate(): String? = toDate?.trim()
 
+    /** `true` when the request selects an associated account by [accountId] rather than by platform and username. */
     fun isAuthenticatedForm(): Boolean = accountId != null
 }

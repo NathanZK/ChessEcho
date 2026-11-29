@@ -29,12 +29,27 @@ import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
 import java.util.UUID
 
+/**
+ * Discovery of recurring weaknesses (clusters of similar positions where the player errs). Discovery runs as
+ * an in-memory background job; guests control their job with the token returned at creation, sent in the
+ * [GUEST_JOB_TOKEN_HEADER] header.
+ */
 @RestController
 @RequestMapping("/api/weaknesses/recurring")
 class RecurringWeaknessController(
     private val discoveryService: RecurringWeaknessDiscoveryService,
     private val accountOwnershipService: AccountOwnershipService,
 ) {
+    /**
+     * Starts a discovery job and returns 202 immediately with its state; a guest's response carries the job's
+     * access token, which is not shown again. Requires the CSRF header.
+     *
+     * Signed-in callers select by an `accountId` they are connected to (403 otherwise, 404 if unknown; a
+     * `username` gives 400 `ACCOUNT_SELECTION_REQUIRED`); guests select by Chess.com `username` (401 with an
+     * `accountId`, 404 if unknown). 400 when neither is given.
+     * 409 `DISCOVERY_JOB_CONFLICT` when the account already has a running job that this caller cannot
+     * pre-empt (a signed-in user pre-empts a guest-started job).
+     */
     @PostMapping("/discover")
     fun triggerDiscovery(
         @RequestBody request: RecurringDiscoveryRequest,
@@ -47,6 +62,13 @@ class RecurringWeaknessController(
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(job)
     }
 
+    /**
+     * Returns the job's state to a caller allowed to see it: the guest holding its token, the user who started
+     * it, or, for guest-started jobs, a user connected to its account.
+     *
+     * 401 without a session or token (also for an unknown job, so ids cannot be probed); 403 for another
+     * user's job; 404 for an unknown job when signed in.
+     */
     @GetMapping("/jobs/{jobId}")
     fun getJobStatus(
         @PathVariable jobId: UUID,
@@ -61,6 +83,10 @@ class RecurringWeaknessController(
         )
     }
 
+    /**
+     * Cancels the job and returns its state; same access rules and errors as [getJobStatus]. Requires the CSRF
+     * header. Cancelling a job that already finished changes nothing and returns its final state.
+     */
     @PostMapping("/jobs/{jobId}/cancel")
     fun cancelJob(
         @PathVariable jobId: UUID,
@@ -75,6 +101,15 @@ class RecurringWeaknessController(
         )
     }
 
+    /**
+     * Returns the results of the account's last completed discovery job, ranked by recommendation priority
+     * within each cluster type, optionally limited to [clusterType]. Results are cached in memory only, so the
+     * list is empty when no job has completed since startup.
+     *
+     * Signed-in callers select by an `accountId` they are connected to (403 otherwise, 404 if unknown; a
+     * `username` gives 400 `ACCOUNT_SELECTION_REQUIRED`); guests select by Chess.com `username` (401 with an
+     * `accountId`, 404 if unknown). 400 when neither is given.
+     */
     @GetMapping
     fun getRecurringWeaknesses(
         @RequestParam(required = false) accountId: UUID?,
@@ -89,6 +124,14 @@ class RecurringWeaknessController(
         return ResponseEntity.ok(weaknesses)
     }
 
+    /**
+     * Pages through the account's occurrences of the cluster's member positions, with target and acceptable
+     * moves; [playableOnly] skips positions with no engine best move.
+     *
+     * Requires a session (401) connected to the cluster's account (403); the account is [accountId] or, when
+     * omitted, the cluster's own. 404 when the cluster is missing, belongs to another account, or the account
+     * does not exist. 400 for a negative [page] or [size] outside 1..100.
+     */
     @GetMapping("/{clusterId}/positions")
     fun getClusterPositions(
         @PathVariable clusterId: UUID,
@@ -168,7 +211,9 @@ class RecurringWeaknessController(
             accountOwnershipService.resolvePrivateRead(Platform.CHESS_COM, username, null)
         }
 
+    /** HTTP contract constants of the recurring-weakness endpoints that clients must reproduce exactly. */
     companion object {
+        /** Request header carrying a guest's discovery-job access token. */
         const val GUEST_JOB_TOKEN_HEADER = "X-Discovery-Job-Token"
     }
 }

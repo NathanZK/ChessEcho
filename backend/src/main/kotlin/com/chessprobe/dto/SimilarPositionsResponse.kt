@@ -3,6 +3,15 @@ package com.chessprobe.dto
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Body of `GET /api/positions/similar`: positions from the user's games that resemble [queryFen].
+ *
+ * [mode] is `STRUCTURAL` or `DYNAMIC` (see [com.chessprobe.domain.SimilarityRetrievalMode]), and
+ * [dynamicSimilarityApplied] is `true` for every `DYNAMIC` response, including empty fallbacks. [fallbackReason]
+ * says why a dynamic search returned no engine-scored results (for example `CAPACITY_EXCEEDED`); `null` otherwise.
+ * [queryStatus] is the engine search status for the query position (`null` for structural searches) and
+ * [queryAchievedDepth] the depth reached on it (0 when no search ran).
+ */
 data class SimilarPositionsResponse(
     val queryFen: String,
     val candidatesEvaluated: Int,
@@ -17,12 +26,19 @@ data class SimilarPositionsResponse(
     val mode: String = "STRUCTURAL",
 )
 
+/** An engine principal variation; [rank] is its MultiPV index. */
 data class PrincipalVariationDto(
     val rank: Int,
     val moves: List<String>,
     val achievedDepth: Int,
 )
 
+/**
+ * One similar position with its scores and where it occurred in the user's games.
+ *
+ * Results are ranked by [score]. [searchStatus] is the engine search status for this position and [achievedDepth]
+ * the depth reached; `null` and 0 respectively when no search ran.
+ */
 data class SimilarPositionResult(
     val rank: Int,
     val score: Double,
@@ -37,6 +53,7 @@ data class SimilarPositionResult(
     val occurrences: List<SimilarPositionOccurrenceDto>,
 )
 
+/** A game in which the user reached a similar position; [chessComUrl] is `null` when no game link can be built. */
 data class SimilarPositionOccurrenceDto(
     val id: UUID,
     val platformGameId: String,

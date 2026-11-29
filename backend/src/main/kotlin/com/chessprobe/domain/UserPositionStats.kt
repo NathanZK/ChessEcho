@@ -13,6 +13,12 @@ import jakarta.persistence.UniqueConstraint
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * How often a [ChessAccount] reached a [Position] as one color (`user_position_stats` table, unique per account,
+ * position and color).
+ *
+ * Recomputed from position occurrences by `UserPositionStatsBatchService` after imports.
+ */
 @Entity
 @Table(
     name = "user_position_stats",

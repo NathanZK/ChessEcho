@@ -34,6 +34,7 @@ class DatasourcePasswordStartupGuard :
 
     override fun getOrder(): Int = Ordered.LOWEST_PRECEDENCE
 
+    /** Profiles exempt from the password check (`test` is not); under other profiles a blank password aborts boot. */
     companion object {
         private val ALLOWLISTED_PROFILES = listOf("dev", "local")
     }

@@ -27,6 +27,29 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Outcome of one similarity query against an account's own positions.
+ *
+ * Empty [results] with a `null` [fallbackReason] means nothing qualified; with a non-null reason the
+ * dynamic search degraded (see [fallbackReason]).
+ *
+ * @property queryFen the validated, trimmed query FEN.
+ * @property candidatesEvaluated candidates scored by the index before qualification; 0 when the search
+ *   stopped early.
+ * @property shortlistedCandidatesCount size of [results] after the per-game diversity cap and limit.
+ * @property engineCompletedCount engine searches completed for this query (1 for the query position plus
+ *   any candidate searches) in dynamic mode; always 0 in structural mode and on early dynamic exits.
+ * @property dynamicSimilarityApplied `true` whenever dynamic mode ran, including degraded results.
+ * @property fallbackReason why dynamic results are degraded or empty: `CAPACITY_EXCEEDED`,
+ *   `ENGINE_FAILED`, `NO_QUERY_PV`, `NO_DYNAMIC_TOKENS`, or a reason reported by the batch engine run
+ *   (e.g. `ENGINE_UNRESPONSIVE`); `null` when not degraded.
+ * @property queryStatus engine status for the query position; `null` in structural mode or when no
+ *   engine search was attempted.
+ * @property queryAchievedDepth engine depth (plies) reached on the query position; 0 when not searched.
+ * @property queryPrincipalVariations engine lines for the query position; empty in structural mode.
+ * @property results matches best first, with [SimilarPositionMatch.rank] starting at 1.
+ * @property mode `STRUCTURAL` or `DYNAMIC`, matching the requested [SimilarityRetrievalMode].
+ */
 data class SimilarPositionsResult(
     val queryFen: String,
     val candidatesEvaluated: Int,
@@ -41,6 +64,27 @@ data class SimilarPositionsResult(
     val mode: String = "STRUCTURAL",
 )
 
+/**
+ * One similar position from the account's games, with the occurrences that qualified it.
+ *
+ * Scores are BM25 relevance values: non-negative, unbounded, and comparable only within one query.
+ *
+ * @property rank 1-based position in [SimilarPositionsResult.results].
+ * @property score the ranking score: equals [staticScore] in structural mode and [dynamicScore] in
+ *   dynamic mode.
+ * @property staticScore structural token score; 0.0 in dynamic mode.
+ * @property dynamicScore tactical-continuation score; 0.0 in structural mode. In a degraded dynamic
+ *   result it is the index retrieval score rather than the engine-based rerank score.
+ * @property positionId id of the matched position.
+ * @property fen the stored FEN in structural mode; the 4-field canonical FEN in dynamic mode.
+ * @property canonicalFen FEN reduced to placement, side to move, castling and en passant.
+ * @property searchStatus engine status for this candidate; `null` in structural mode.
+ * @property achievedDepth engine depth (plies) for this candidate; 0 in structural mode.
+ * @property principalVariations engine lines for this candidate; empty unless dynamic reranking ran.
+ * @property occurrences the account's moves from this position, filtered to the side to move, a
+ *   non-blank move and (when requested) a game other than the excluded one, then trimmed by the per-game
+ *   diversity cap; never empty.
+ */
 data class SimilarPositionMatch(
     val rank: Int,
     val score: Double,
@@ -55,6 +99,23 @@ data class SimilarPositionMatch(
     val occurrences: List<SimilarOccurrenceDto>,
 )
 
+/**
+ * A single time the account reached a similar position and the move it played there.
+ *
+ * @property id the position occurrence id.
+ * @property platformGameId the game's id on its source platform.
+ * @property playedMove the move the account played, as stored on the occurrence.
+ * @property plyNumber ply index of the position within the game.
+ * @property playerColor the account's color in that game (`WHITE` or `BLACK`).
+ * @property playedAt when the game was played; `null` if unknown.
+ * @property opponentUsername the other player's username; `null` if [playerColor] is unrecognized or the
+ *   name is missing.
+ * @property timeControl the game's time control as imported; `null` if unknown.
+ * @property gameResult the result from the account's perspective (for example `Won by checkmate`), or the
+ *   raw stored result when it cannot be normalized; `null` if unknown.
+ * @property chessComUrl Chess.com link opening the game at [plyNumber]; `null` when none can be built
+ *   (see [ChessComUrlBuilder.buildExactPlyUrl]).
+ */
 data class SimilarOccurrenceDto(
     val id: UUID,
     val platformGameId: String,
@@ -93,6 +154,16 @@ private data class DynamicQueryFailure(
     val achievedDepth: Int,
 )
 
+/**
+ * Finds positions in an account's own games that resemble a query position, in structural (static token)
+ * or dynamic (tactical continuation) mode.
+ *
+ * Structural mode is read-only and uses the cached static index. Dynamic mode may run Stockfish on the
+ * query and on uncached candidates, is gated by [SimilarityConcurrencyManager], and degrades to a result
+ * with a [SimilarPositionsResult.fallbackReason] instead of throwing on engine failure or lack of capacity.
+ * At most `chess.similarity.dynamic.candidate-budget` (default 100) candidates are retrieved from the
+ * dynamic index per query.
+ */
 @Service
 @Suppress("LargeClass")
 class PositionSimilarityService(
@@ -113,6 +184,9 @@ class PositionSimilarityService(
     @Value("\${chess.similarity.dynamic.candidate-budget:100}")
     private val candidateBudget: Int = MAX_ENGINE_SHORTLIST,
 ) {
+    /**
+     * Same as the full overload with [DEFAULT_ALPHA] and [DEFAULT_MAX_POSITIONS_PER_GAME].
+     */
     @Transactional(readOnly = true)
     fun findSimilarPositions(
         queryFen: String,
@@ -137,6 +211,21 @@ class PositionSimilarityService(
             excludeGameId = excludeGameId,
         )
 
+    /**
+     * Returns up to [limit] (clamped to 1..[MAX_LIMIT]) positions from [account]'s games with the same side
+     * to move as [queryFen], ranked by similarity in the requested [mode]. Structural mode never returns the
+     * query position itself.
+     *
+     * Only occurrences where the account was the side to move and a move was recorded count; games equal to
+     * [excludeGameId] are skipped, and at most [maxPositionsPerGame] matches may draw from one game (0 or
+     * less disables the cap). Structural-only inputs: [minScore], the minimum BM25 score kept, and [alpha],
+     * the retrieval weight of pawn-structure tokens in [0.0, 1.0]. Dynamic-only input: [depth], in plies,
+     * raised to at least [DYNAMIC_TARGET_DEPTH]. [multiPv] is currently unused; dynamic mode always searches
+     * one line.
+     *
+     * @throws IllegalArgumentException when [queryFen] is not a valid orthodox FEN (see
+     *   [FenPositionValidator.validateOrthodoxFen]) or, in structural mode, [alpha] is outside [0.0, 1.0].
+     */
     @Transactional(readOnly = true)
     fun findSimilarPositions(
         queryFen: String,
@@ -788,16 +877,39 @@ class PositionSimilarityService(
         }
     }
 
+    /** Request defaults, clamping bounds, candidate budgets and engine limits for similarity search. */
     companion object {
+        /** Default number of matches returned. */
         const val DEFAULT_LIMIT = 20
+
+        /** Default per-game diversity cap: how many matches may draw occurrences from the same game. */
         const val DEFAULT_MAX_POSITIONS_PER_GAME = 1
+
+        /**
+         * Default structural retrieval weighting, in [0.0, 1.0]: the share of candidate-retrieval weight given
+         * to pawn-structure tokens, with the rest going to piece tokens.
+         */
         const val DEFAULT_ALPHA = 0.60
+
+        /** Upper bound the requested limit is clamped to (lower bound 1). */
         const val MAX_LIMIT = 100
+
+        /** Most structural candidates pulled from the static index before BM25 scoring. */
         const val MAX_CANDIDATES = 200
+
+        /** Default dynamic candidate budget when `chess.similarity.dynamic.candidate-budget` is not bound. */
         const val MAX_ENGINE_SHORTLIST = 100
+
+        /** Default requested engine depth in plies; dynamic mode raises it to at least [DYNAMIC_TARGET_DEPTH]. */
         const val DEFAULT_DEPTH = 8
+
+        /** Default requested MultiPV; dynamic mode currently always searches a single line. */
         const val DEFAULT_MULTI_PV = 1
+
+        /** Minimum engine depth in plies for dynamic-mode query and candidate searches. */
         const val DYNAMIC_TARGET_DEPTH = 16
+
+        /** Watchdog timeout, in milliseconds, for the batched candidate continuation engine run. */
         const val BATCH_WATCHDOG_TIMEOUT_MS = 5000L
     }
 }

@@ -8,35 +8,89 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
+/** What the engine says about the player's moves at a position, input to [WeaknessPriorityPolicy.combine]. */
 enum class ObjectiveEvidenceState {
+    /** Engine analysis shows the player's moves lose material evaluation (an objective weakness). */
     INACCURATE,
+
+    /** Engine analysis does not flag the player's moves as weak. */
     REASONABLE,
 }
 
+/** Verdict on the player's game results at a position against the configured comparator score rate. */
 enum class PracticalAssessment {
+    /** The Wilson upper bound is at or below `comparator - meaningfulDifference`; raises priority. */
     POOR,
+
+    /** The Wilson lower bound is at or above `comparator + meaningfulDifference`; lowers priority. */
     SUCCESSFUL,
 }
 
+/** Whether game-result evidence is strong enough to change a weakness's priority. */
 enum class PracticalConfidenceState {
+    /** Fewer eligible games than the configured sample floor. */
     INSUFFICIENT,
+
+    /**
+     * Default when the policy is not calibrated/enabled, the score rate is unusable, or the interval straddles
+     * the comparator band.
+     */
     INCONCLUSIVE,
+
+    /** The confidence interval clears the comparator band, so a [PracticalAssessment] is available. */
     RANKING_ELIGIBLE,
 }
 
+/** How engine ([ObjectiveEvidenceState]) and game-result ([PracticalAssessment]) evidence agree. */
 enum class EvidenceCombination {
+    /** Inaccurate moves and poor results: both sources agree it is a weakness. */
     CORROBORATED_OBJECTIVE_WEAKNESS,
+
+    /** Inaccurate moves but successful results in practice. */
     OBJECTIVE_WEAKNESS_PRACTICALLY_SUCCESSFUL,
+
+    /** Reasonable moves but poor results. */
     PRACTICAL_CONCERN,
+
+    /** Reasonable moves and successful results. */
     NO_CORROBORATED_WEAKNESS,
 }
 
+/** Whether [PracticalEvidenceProperties] allow practical evidence to adjust priority. */
 enum class PracticalConfigurationState {
+    /**
+     * A calibration value (sample floor, comparator, Wilson z, difference, adjustment) is unset; evidence is
+     * ignored.
+     */
     UNCALIBRATED,
+
+    /** Calibrated, but `rankingEnabled` is false; evidence is ignored. */
     DISABLED,
+
+    /** Calibrated and enabled; evidence may adjust priority. */
     CALIBRATED,
 }
 
+/**
+ * Result of [WeaknessPriorityPolicy.evaluate], with the configuration used so the decision can be audited.
+ *
+ * @property recommendationPriority objective priority, multiplied by `1 ± maxPriorityAdjustment` only when
+ *   [rankingApplied].
+ * @property confidenceState strength of the practical evidence.
+ * @property confidenceMethod configured interval method.
+ * @property confidenceLowerBound Wilson lower bound of the score rate in [0, 1]; `null` when not computed.
+ * @property confidenceUpperBound Wilson upper bound of the score rate in [0, 1]; `null` when not computed.
+ * @property practicalAssessment `null` unless [confidenceState] is [PracticalConfidenceState.RANKING_ELIGIBLE].
+ * @property evidenceCombination `null` unless [rankingApplied].
+ * @property configurationState configuration state at decision time.
+ * @property rankingApplied true when practical evidence changed [recommendationPriority].
+ * @property comparatorMethod configured comparator method.
+ * @property comparatorScoreRate configured comparator score rate in [0, 1]; `null` when unset.
+ * @property sampleFloor configured minimum eligible games; `null` when unset.
+ * @property meaningfulDifference configured half-width of the comparator band; `null` when unset.
+ * @property observationWindowDays configured evidence window in days; `null` means all games.
+ * @property policyVersion configured label of the policy that produced this decision.
+ */
 data class WeaknessPriorityDecision(
     val recommendationPriority: Double,
     val confidenceState: PracticalConfidenceState,
@@ -55,13 +109,20 @@ data class WeaknessPriorityDecision(
     val policyVersion: String,
 )
 
+/**
+ * Adjusts a weakness's objective (engine-based) priority using game-result evidence, when
+ * [PracticalEvidenceProperties] are calibrated and ranking is enabled. Stateless; invalid properties fail bean
+ * creation with [IllegalArgumentException].
+ */
 @Component
 class WeaknessPriorityPolicy(
     private val properties: PracticalEvidenceProperties,
 ) {
+    /** Configured `rankingEnabled`; evidence adjusts priority only when this is true and the policy is calibrated. */
     val rankingEnabled: Boolean
         get() = properties.rankingEnabled
 
+    /** Configured policy label stored on each decision. */
     val policyVersion: String
         get() = properties.policyVersion
 
@@ -69,6 +130,11 @@ class WeaknessPriorityPolicy(
         properties.validate()
     }
 
+    /**
+     * Decides the recommendation priority for one weakness. Without [practicalEvidence], or when [assess] is not
+     * [PracticalConfidenceState.RANKING_ELIGIBLE], the priority is [objectivePriority] unchanged; otherwise it is
+     * [combine]d and carries the confidence bounds from [assess].
+     */
     fun evaluate(
         objectiveEvidenceState: ObjectiveEvidenceState,
         objectivePriority: Double,
@@ -95,6 +161,10 @@ class WeaknessPriorityPolicy(
         )
     }
 
+    /**
+     * Classifies [practicalEvidence] with a Wilson score interval (draws count half) against the comparator band.
+     * The returned decision's `recommendationPriority` is 0.0 and must not be used as a priority.
+     */
     fun assess(practicalEvidence: PracticalEvidenceSummary): WeaknessPriorityDecision {
         val configurationState = configurationState()
         if (configurationState != PracticalConfigurationState.CALIBRATED) {
@@ -151,6 +221,11 @@ class WeaknessPriorityPolicy(
         )
     }
 
+    /**
+     * Multiplies [objectivePriority] by `1 + maxPriorityAdjustment` for [PracticalAssessment.POOR] or
+     * `1 - maxPriorityAdjustment` for [PracticalAssessment.SUCCESSFUL] and labels the [EvidenceCombination]. Returns
+     * [objectivePriority] unchanged when the policy is not calibrated and enabled.
+     */
     fun combine(
         objectiveEvidenceState: ObjectiveEvidenceState,
         objectivePriority: Double,

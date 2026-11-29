@@ -37,6 +37,13 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ln
 import kotlin.math.sqrt
 
+/**
+ * Generates and reads versioned per-account position cluster snapshots (structural or dynamic).
+ *
+ * Generation loads the account's positions, builds TF-IDF vectors, a relaxed MNN graph, Leiden communities and
+ * centroid-pruned clusters, and persists the snapshot, clusters and assignments. A promoted snapshot becomes the
+ * only ACTIVE one for its account and type and clears the recurring-weakness cache.
+ */
 @Service
 class PositionClusteringService(
     private val snapshotRepository: PositionClusterSnapshotRepository,
@@ -63,6 +70,7 @@ class PositionClusteringService(
     private val communityDetector = PositionLeidenCommunityDetector()
     private val centroidEvaluator = PositionClusterCentroidEvaluator()
 
+    /** Snapshot statuses whose clusters and assignments are served; any other snapshot reads as empty. */
     companion object {
         private val COMPLETED_STATUSES =
             setOf(
@@ -72,6 +80,13 @@ class PositionClusteringService(
             )
     }
 
+    /**
+     * Runs [block] while holding an in-memory, non-reentrant lock for ([accountId], [clusterType]).
+     *
+     * The lock is per JVM only. Fails fast instead of waiting.
+     *
+     * @throws IllegalStateException if a generation for the same account and type is already running.
+     */
     fun <T> withAccountLock(
         accountId: UUID,
         clusterType: ClusterType = ClusterType.STRUCTURAL,
@@ -90,11 +105,20 @@ class PositionClusteringService(
         }
     }
 
+    /** [withAccountLock] for [ClusterType.STRUCTURAL]. */
     fun <T> withAccountLock(
         accountId: UUID,
         block: () -> T,
     ): T = withAccountLock(accountId, ClusterType.STRUCTURAL, block)
 
+    /**
+     * Asynchronously (common fork-join pool) generates a new snapshot version under [withAccountLock].
+     *
+     * The snapshot is written as GENERATING first, then published as ACTIVE (superseding older ACTIVE versions)
+     * when [promoteToActive], or as EXPERIMENTAL otherwise. An account with no positions yields an empty
+     * snapshot. On failure the snapshot is marked FAILED with the error message and the future completes
+     * exceptionally; it also fails if the account does not exist or a generation is already running.
+     */
     fun generateClusterSnapshot(
         accountId: UUID,
         clusterType: ClusterType = ClusterType.STRUCTURAL,
@@ -106,6 +130,7 @@ class PositionClusteringService(
             }
         }
 
+    /** [generateClusterSnapshot] for [ClusterType.STRUCTURAL]. */
     fun generateClusterSnapshot(
         accountId: UUID,
         promoteToActive: Boolean,
@@ -200,6 +225,12 @@ class PositionClusteringService(
         return snapshotRepository.save(snapshot)
     }
 
+    /**
+     * Runs the clustering pipeline in memory with the configured properties; no persistence.
+     *
+     * Structural clustering uses BM25-style IDF and pawn/piece block weighting; dynamic clustering uses
+     * [buildDynamicVectors].
+     */
     fun computeClustering(
         positions: List<PositionDocument>,
         clusterType: ClusterType = ClusterType.STRUCTURAL,
@@ -294,6 +325,12 @@ class PositionClusteringService(
         )
     }
 
+    /**
+     * Builds one unit-norm TF-IDF vector per position from dynamic (tactical) terms, without pawn/piece blocks.
+     *
+     * IDF is computed over positions that have terms only. Positions without terms, or whose terms all get zero
+     * weight, get an empty zero-norm vector, so they end up as isolates.
+     */
     fun buildDynamicVectors(positions: List<PositionDocument>): List<PositionClusterVector> {
         val evaluatedPositions = positions.filter { it.terms.isNotEmpty() }
         val totalDocs = evaluatedPositions.size
@@ -524,6 +561,7 @@ class PositionClusteringService(
         return snapshotRepository.save(snapshot)
     }
 
+    /** The account's ACTIVE snapshot of [clusterType], or null if none has been promoted. */
     fun getActiveSnapshot(
         accountId: UUID,
         clusterType: ClusterType = ClusterType.STRUCTURAL,
@@ -534,8 +572,15 @@ class PositionClusteringService(
             PositionClusterSnapshotStatus.ACTIVE,
         )
 
+    /** [getActiveSnapshot] for [ClusterType.STRUCTURAL]. */
     fun getActiveSnapshot(accountId: UUID): PositionClusterSnapshot? = getActiveSnapshot(accountId, ClusterType.STRUCTURAL)
 
+    /**
+     * Returns the ACTIVE snapshot, generating and promoting one synchronously if none exists.
+     *
+     * Blocks for the full pipeline on a miss; generation failures are rethrown wrapped in a
+     * `CompletionException`.
+     */
     fun getOrGenerateActiveSnapshot(
         accountId: UUID,
         clusterType: ClusterType = ClusterType.STRUCTURAL,
@@ -543,14 +588,17 @@ class PositionClusteringService(
         getActiveSnapshot(accountId, clusterType)
             ?: generateClusterSnapshot(accountId, clusterType, promoteToActive = true).join()
 
+    /** Clusters ordered by index; empty if the snapshot is missing, still GENERATING or FAILED. */
     fun getClustersForSnapshot(snapshotId: UUID): List<PositionCluster> {
         val snapshot = snapshotRepository.findById(snapshotId).orElse(null) ?: return emptyList()
         if (snapshot.status !in COMPLETED_STATUSES) return emptyList()
         return clusterRepository.findBySnapshotIdOrderByClusterIndexAsc(snapshotId)
     }
 
+    /** ASSIGNED members of the cluster; does not check the snapshot's status. */
     fun getPositionsForCluster(clusterId: UUID): List<PositionClusterAssignment> = assignmentRepository.findByClusterId(clusterId)
 
+    /** OUTLIER_EVICTED and ISOLATE assignments; empty if the snapshot is missing, still GENERATING or FAILED. */
     fun getUnassignedPositions(snapshotId: UUID): List<PositionClusterAssignment> {
         val snapshot = snapshotRepository.findById(snapshotId).orElse(null) ?: return emptyList()
         if (snapshot.status !in COMPLETED_STATUSES) return emptyList()

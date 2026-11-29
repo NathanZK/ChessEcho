@@ -15,6 +15,12 @@ import org.hibernate.annotations.OnDeleteAction
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Links an [AppUser] to the [ChessAccount] they have claimed (`account_connection` table).
+ *
+ * A user may hold at most one connection (`uk_account_connection_user`); several users may connect the same
+ * chess account. Rows are deleted in the database when either side is deleted.
+ */
 @Entity
 @Table(
     name = "account_connection",

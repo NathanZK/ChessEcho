@@ -3,29 +3,61 @@ package com.chessprobe.service
 import com.chessprobe.domain.Game
 import org.springframework.stereotype.Component
 
+/** Game result from the account's side, as produced by [GameOutcomeNormalizer.normalize]. */
 enum class PracticalOutcome {
+    /** The account's side won. */
     WIN,
+
+    /** The game was drawn. */
     DRAW,
+
+    /** The account's side lost (including resignation, timeout, abandonment). */
     LOSS,
 }
 
+/** Why a game's outcome could not be trusted as practical evidence; the game yields no outcome. */
 enum class PracticalEvidenceExclusionReason {
+    /** The supplied side was not exactly `WHITE` or `BLACK`. */
     INVALID_AUTHORITATIVE_COLOR,
+
+    /** The PGN header section could not be parsed. */
     MALFORMED_PGN_HEADER,
+
+    /** The PGN header section exceeded the reader's size or tag limits. */
     PGN_HEADER_LIMIT_EXCEEDED,
+
+    /** Neither the stored Chess.com result code nor the PGN `Result` tag maps to win, draw or loss. */
     UNNORMALIZABLE_RESULT,
 }
 
+/** Why a well-formed game is out of scope for practical evidence; the game yields no outcome. */
 enum class PracticalEvidenceIneligibilityReason {
+    /** The PGN `Variant` tag names something other than Standard chess. */
     UNSUPPORTED_VARIANT,
 }
 
+/** Whether the player usernames recorded on the game agree with the side the caller asserted for the account. */
 enum class SideCorroboration {
+    /** The account username matches exactly one side, and it is the asserted side. */
     CORROBORATED,
+
+    /** The account username matches neither side, so the asserted side cannot be checked. */
     UNAVAILABLE,
+
+    /** The username matches the other side, or both sides. */
     CONFLICT,
 }
 
+/**
+ * Result of [GameOutcomeNormalizer.normalize]: exactly one of [outcome], [exclusionReason] or
+ * [ineligibilityReason] is set.
+ *
+ * @property outcome the account's result; null when the game was excluded or ineligible.
+ * @property exclusionReason set when the game's data is unusable.
+ * @property ineligibilityReason set when the game is valid but out of scope.
+ * @property sideCorroboration username check of the asserted side; `UNAVAILABLE` when normalization
+ * stopped before it was evaluated (invalid color or unreadable header).
+ */
 data class NormalizedGameOutcome(
     val outcome: PracticalOutcome? = null,
     val exclusionReason: PracticalEvidenceExclusionReason? = null,
@@ -33,10 +65,19 @@ data class NormalizedGameOutcome(
     val sideCorroboration: SideCorroboration = SideCorroboration.UNAVAILABLE,
 )
 
+/** Normalizes a stored game's result to the account's perspective from the Chess.com result code and PGN headers. */
 @Component
 class GameOutcomeNormalizer(
     private val pgnHeaderTagReader: PgnHeaderTagReader,
 ) {
+    /**
+     * Returns [game]'s outcome for the account playing [authoritativeColor] (exactly `WHITE` or
+     * `BLACK`, case-sensitive).
+     *
+     * The stored result code (interpreted from White's side) takes precedence over the PGN `Result`
+     * tag. [accountUsername] is only used, case-insensitively, for [NormalizedGameOutcome.sideCorroboration];
+     * a mismatch does not change the outcome. Never throws for bad data; see [NormalizedGameOutcome].
+     */
     fun normalize(
         game: Game,
         authoritativeColor: String,
@@ -96,6 +137,14 @@ class GameOutcomeNormalizer(
         )
     }
 
+    /**
+     * Returns a display result for the account playing [authoritativeColor] (case-insensitive):
+     * `"Won by checkmate"` / `"Lost by checkmate"` for mates, otherwise `"win"`, `"loss"`, or the draw
+     * code (`"draw"` when the code is not a known draw reason).
+     *
+     * Falls back to the raw stored `game.result` when the color is invalid or the outcome cannot be
+     * normalized; null only when that stored result is null.
+     */
     fun resolvePerspectiveResult(
         game: Game,
         authoritativeColor: String,
@@ -189,6 +238,10 @@ class GameOutcomeNormalizer(
             PracticalOutcome.DRAW -> PracticalOutcome.DRAW
         }
 
+    /**
+     * PGN vocabulary for outcome classification: color names, the only supported variant (others are ineligible),
+     * draw-reason tokens kept verbatim, and the checkmate-suffix pattern.
+     */
     companion object {
         private const val WHITE = "WHITE"
         private const val BLACK = "BLACK"

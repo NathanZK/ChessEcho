@@ -13,11 +13,21 @@ import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
 import java.util.UUID
 
+/** Finds moves where the player thought for a long time. Requires a session (401 for guests). */
 @RestController
 @RequestMapping("/api/positions")
 class LongDecisionController(
     private val longDecisionService: LongDecisionService,
 ) {
+    /**
+     * Returns one page of [accountId]'s long thinks in [timeControl], longest first. Any signed-in user may
+     * read any existing account.
+     *
+     * At least one filter is required: [minDurationSeconds] (seconds, >= 0; wins over [thresholdSeconds]),
+     * [thresholdSeconds] (seconds, > 0) or a [severity] band, combined by intersection. [size] is clamped to
+     * 1..100. 400 `VALIDATION_ERROR` for a missing filter, out-of-range value or negative [page]; 404 for
+     * an unknown account.
+     */
     @GetMapping("/long-decisions")
     fun getLongDecisions(
         @RequestParam accountId: UUID,

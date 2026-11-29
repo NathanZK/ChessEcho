@@ -72,6 +72,27 @@ comments:
     allowParamOnConstructorProperties: false
   DeprecatedBlockTag:
     active: true
+  # KDoc policy (#602): see docs/engineering/repository-conventions.md.
+  # Overrides and private/internal declarations are skipped by the rules themselves.
+  UndocumentedPublicClass:
+    active: true
+    excludes: ['**/test/**', '**/ChessProbeApplication.kt']
+    searchInNestedClass: true
+    searchInInnerClass: true
+    # In 1.23.7 this gates every object declaration (top-level, nested and companion), not only companions.
+    searchInInnerObject: true
+    searchInInnerInterface: true
+    searchInProtectedClass: false
+  UndocumentedPublicFunction:
+    active: true
+    excludes: ['**/test/**', '**/ChessProbeApplication.kt']
+    ignoreAnnotated: ['Bean']
+    searchProtectedFunction: false
+  UndocumentedPublicProperty:
+    active: true
+    # DTO, entity/domain and repository projection fields are data holders; their class KDoc carries the contract.
+    excludes: ['**/test/**', '**/dto/**', '**/domain/**', '**/repository/**']
+    searchProtectedProperty: false
 
 naming:
   active: false

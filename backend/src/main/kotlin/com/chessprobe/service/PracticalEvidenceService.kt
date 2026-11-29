@@ -8,6 +8,15 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
+/**
+ * Identifies the set of games whose results count as practical evidence for one position/side.
+ *
+ * @property chessAccountId account whose occurrences are counted.
+ * @property positionId position reached in those games.
+ * @property playerColor side the account played, `WHITE` or `BLACK`.
+ * @property decisionSan when set, only games where the account played this SAN move from the position count;
+ *   `null` counts every move.
+ */
 data class PracticalEvidenceScope(
     val chessAccountId: UUID,
     val positionId: UUID,
@@ -15,6 +24,22 @@ data class PracticalEvidenceScope(
     val decisionSan: String? = null,
 )
 
+/**
+ * Game-result evidence for one [PracticalEvidenceScope], each game counted once however often the position recurred.
+ *
+ * @property scope the scope this summary answers.
+ * @property candidateGames distinct games matching the scope, before eligibility checks.
+ * @property eligibleGames games with a usable result: `wins + draws + losses`.
+ * @property ineligibleGames games outside the observation window or in an unsupported variant.
+ * @property excludedGames games dropped for data problems (bad colour, malformed/oversize PGN header,
+ *   unnormalizable result).
+ * @property wins eligible games the account won.
+ * @property draws eligible games drawn.
+ * @property losses eligible games the account lost.
+ * @property sideCorroborationConflictGames candidate games whose stored/PGN player names contradict
+ *   [PracticalEvidenceScope.playerColor]; informational, these games are still counted by their outcome.
+ * @property scoreRate `(wins + 0.5 * draws) / eligibleGames` in [0, 1]; `null` when there are no eligible games.
+ */
 data class PracticalEvidenceSummary(
     val scope: PracticalEvidenceScope,
     val candidateGames: Int,
@@ -28,6 +53,15 @@ data class PracticalEvidenceSummary(
     val scoreRate: Double?,
 )
 
+/**
+ * Result counts for one time control; ineligible and excluded games are dropped rather than counted.
+ *
+ * @property eligibleGames `wins + draws + losses`.
+ * @property wins games the account won.
+ * @property draws games drawn.
+ * @property losses games the account lost.
+ * @property scoreRate `(wins + 0.5 * draws) / eligibleGames` in [0, 1]; `null` when [eligibleGames] is 0.
+ */
 data class TimeControlPracticalTally(
     val eligibleGames: Int,
     val wins: Int,
@@ -69,11 +103,22 @@ internal data class ScopeOutcomeTally(
     }
 }
 
+/**
+ * Turns the game results behind position occurrences into win/draw/loss evidence, applying the optional
+ * `observationWindowDays` from [PracticalEvidenceProperties] (games before `asOf - window`, by `playedAt` or
+ * else `createdAt`, are ineligible). Pure in-memory computation over the occurrences passed in; no DB access.
+ */
 @Service
 class PracticalEvidenceService(
     private val gameOutcomeNormalizer: GameOutcomeNormalizer,
     private val properties: PracticalEvidenceProperties,
 ) {
+    /**
+     * Summarizes each of [scopes] from [occurrences] (which should be preloaded with their game, position and account).
+     *
+     * A scope for an account other than [chessAccountId] gets an all-zero summary. [accountUsername] is used to
+     * corroborate which side the account played.
+     */
     fun summarize(
         chessAccountId: UUID,
         accountUsername: String,
@@ -109,6 +154,11 @@ class PracticalEvidenceService(
         }
     }
 
+    /**
+     * Tallies results of [chessAccountId]'s games as [playerColor], optionally limited to [positionId], keyed by
+     * [TimeControl] name. Games whose time control is not recognized are omitted, as are time controls with no
+     * matching games.
+     */
     fun summarizeByTimeControl(
         chessAccountId: UUID,
         accountUsername: String,

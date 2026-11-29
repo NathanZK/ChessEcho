@@ -9,6 +9,12 @@ import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * A unique board position shared across games and accounts (`position` table).
+ *
+ * [hash] is the deduplication key derived from the first four FEN fields (placement, side to move, castling,
+ * en passant), so positions differing only in move counters share one row.
+ */
 @Entity
 @Table(name = "position")
 class Position(

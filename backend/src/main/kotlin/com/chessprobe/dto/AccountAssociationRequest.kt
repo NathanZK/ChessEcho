@@ -12,7 +12,9 @@ data class AccountAssociationRequest(
     @field:NotBlank(message = "username must not be blank")
     val username: String = "",
 ) {
+    /** [platform] trimmed and upper-cased, ready for [com.chessprobe.domain.Platform] lookup; not validated here. */
     fun normalizedPlatform(): String = platform.trim().uppercase()
 
+    /** [username] with surrounding whitespace removed; case is preserved. */
     fun normalizedUsername(): String = username.trim()
 }

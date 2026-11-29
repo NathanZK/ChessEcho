@@ -6,6 +6,15 @@ import com.fasterxml.jackson.annotation.JsonInclude
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * A position where the user repeatedly loses evaluation, ranked by [recommendationPriority].
+ *
+ * [mistakeRate] is the percentage of [timesReached] in which the user made a mistake, and [averageLoss] the mean
+ * loss in pawns over those mistakes. [gameUrls] links up to 10 games where the mistake was made. [openingContext] is
+ * the ECO opening of the mistake games, `null` unless all of them agree on one. [evalCp] is the position's
+ * evaluation in centipawns, `null` when unknown or a mate score. [timeControlStats] and [phaseStats] break the
+ * statistics down per time control and per game phase; each is omitted when empty.
+ */
 @JsonInclude(JsonInclude.Include.ALWAYS)
 data class WeaknessResponse(
     val positionId: UUID,
@@ -33,6 +42,13 @@ data class WeaknessResponse(
     val phaseStats: Map<String, PhaseStats>? = null,
 )
 
+/**
+ * Weakness statistics within one time control.
+ *
+ * [mistakeRate] is the fraction of [timesReached] with a mistake, in [0, 1]; [averageLoss] is the mean loss in pawns
+ * over the mistakes, 0 when there are none. [scoreRate] is `(wins + 0.5 * draws) / eligibleGames` in [0, 1]; the
+ * game-result fields are `null` when not computed.
+ */
 data class TimeControlStats(
     val timesReached: Int,
     val mistakeCount: Int,
@@ -45,6 +61,10 @@ data class TimeControlStats(
     val scoreRate: Double? = null,
 )
 
+/**
+ * Weakness statistics within one game phase: [mistakeRate] is the fraction of [timesReached] with a mistake, in
+ * [0, 1]; [averageLoss] is the mean loss in pawns over the mistakes, 0 when there are none.
+ */
 data class PhaseStats(
     val timesReached: Int,
     val mistakeCount: Int,
@@ -52,6 +72,7 @@ data class PhaseStats(
     val averageLoss: Double,
 )
 
+/** ECO opening code and its Chess.com opening page, read from the games' PGN headers. */
 data class OpeningContext(
     val eco: String,
     val ecoUrl: String,

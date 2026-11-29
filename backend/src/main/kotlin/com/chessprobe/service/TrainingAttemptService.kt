@@ -11,17 +11,31 @@ import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 
+/** Records timed training-puzzle attempts for signed-in users and anonymous guests. */
 @Service
 @Transactional(isolation = Isolation.READ_COMMITTED)
 class TrainingAttemptService(
     private val trainingAttemptRepository: TrainingAttemptRepository,
     private val accountOwnershipService: AccountOwnershipService,
 ) {
+    /** Same as [submitAttempt] with the arguments in controller order. */
     fun submit(
         request: TrainingAttemptRequest,
         principal: AuthenticatedPrincipal?,
     ): TrainingAttemptResponse = submitAttempt(principal, request)
 
+    /**
+     * Validates and saves one attempt under the client-supplied attempt id, returning what was stored.
+     *
+     * A signed-in [principal] must select an account (any account is accepted, shared access); a guest
+     * (`principal == null`) records an attempt without account or user. Durations are milliseconds.
+     *
+     * @throws AccountSelectionRequiredException when a signed-in principal sends no account id.
+     * @throws UnauthenticatedException when a guest sends an account id.
+     * @throws AccountNotFoundException when the selected account does not exist.
+     * @throws IllegalArgumentException when `elapsedMs` or `allowedMs` is negative, or `mode`/`outcome` is not a
+     *   [TrainingAttemptMode]/[TrainingAttemptOutcome] name.
+     */
     fun submitAttempt(
         principal: AuthenticatedPrincipal?,
         request: TrainingAttemptRequest,
