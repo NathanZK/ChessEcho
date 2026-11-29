@@ -3,8 +3,9 @@ package com.chessprobe.service
 import com.chessprobe.domain.AppUser
 import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.TrainingAttempt
+import com.chessprobe.domain.TrainingAttemptMode
+import com.chessprobe.domain.TrainingAttemptOutcome
 import com.chessprobe.dto.TrainingAttemptRequest
-import com.chessprobe.repository.AppUserRepository
 import com.chessprobe.repository.TrainingAttemptRepository
 import com.chessprobe.service.auth.AuthenticatedPrincipal
 import com.chessprobe.service.auth.UnauthenticatedException
@@ -13,17 +14,42 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
-import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import java.util.Optional
 import java.util.UUID
 
 class TrainingAttemptServiceTest {
     private val repository: TrainingAttemptRepository = mock()
     private val accountOwnershipService: AccountOwnershipService = mock()
-    private val appUserRepository: AppUserRepository = mock()
-    private val service = TrainingAttemptService(repository, accountOwnershipService, appUserRepository)
+    private val service = TrainingAttemptService(repository, accountOwnershipService)
+    private val stored = mutableMapOf<UUID, TrainingAttempt>()
+
+    init {
+        // In-memory stand-in for the insert-only repository contract: first insert wins, findById re-reads it.
+        whenever(repository.insertIfAbsent(any(), any(), any(), any(), anyOrNull(), any(), anyOrNull(), anyOrNull(), any()))
+            .thenAnswer { call ->
+                val id = call.getArgument<UUID>(0)
+                stored.putIfAbsent(
+                    id,
+                    TrainingAttempt(
+                        id = id,
+                        puzzleId = call.getArgument(1),
+                        mode = TrainingAttemptMode.valueOf(call.getArgument(2)),
+                        elapsedMs = call.getArgument(3),
+                        allowedMs = call.getArgument(4),
+                        outcome = TrainingAttemptOutcome.valueOf(call.getArgument(5)),
+                        chessAccount =
+                            call.getArgument<UUID?>(6)?.let { ChessAccount(id = it, platform = "CHESS_COM", username = "player") },
+                        appUser = call.getArgument<UUID?>(7)?.let { AppUser(id = it) },
+                        createdAt = call.getArgument(8),
+                    ),
+                )
+                1
+            }
+        whenever(repository.findById(any())).thenAnswer { Optional.ofNullable(stored[it.getArgument(0)]) }
+    }
 
     @Test
     fun `rejects negative elapsed duration`() {
@@ -54,19 +80,14 @@ class TrainingAttemptServiceTest {
                 allowedMs = null,
                 outcome = "SUBMITTED",
             )
-        whenever(repository.existsById(attemptId)).thenReturn(false)
-        whenever(repository.save(org.mockito.kotlin.any<TrainingAttempt>()))
-            .thenAnswer { it.getArgument<TrainingAttempt>(0) }
-
         val response = service.submit(request, null)
-        val attempt = argumentCaptor<TrainingAttempt>()
-        verify(repository).save(attempt.capture())
+        val attempt = checkNotNull(stored[attemptId])
 
         assertEquals(attemptId, response.attemptId)
         assertEquals(2_500, response.elapsedMs)
         assertEquals("SUBMITTED", response.outcome)
-        assertEquals(null, attempt.firstValue.appUser)
-        assertEquals(null, attempt.firstValue.chessAccount)
+        assertEquals(null, attempt.appUser)
+        assertEquals(null, attempt.chessAccount)
     }
 
     @Test
@@ -86,15 +107,11 @@ class TrainingAttemptServiceTest {
                 accountId = accountId,
             )
         whenever(accountOwnershipService.resolveSharedAccount(accountId, principal)).thenReturn(account)
-        whenever(appUserRepository.getReferenceById(appUser.id)).thenReturn(appUser)
-        whenever(repository.save(any<TrainingAttempt>())).thenAnswer { it.getArgument<TrainingAttempt>(0) }
-
         service.submit(request, principal)
 
-        val attempt = argumentCaptor<TrainingAttempt>()
-        verify(repository).save(attempt.capture())
-        assertEquals(appUser.id, attempt.firstValue.appUser?.id)
-        assertEquals(accountId, attempt.firstValue.chessAccount?.id)
+        val attempt = checkNotNull(stored[attemptId])
+        assertEquals(appUser.id, attempt.appUser?.id)
+        assertEquals(accountId, attempt.chessAccount?.id)
     }
 
     @Test
@@ -147,8 +164,6 @@ class TrainingAttemptServiceTest {
                 allowedMs = null,
                 outcome = "SUBMITTED",
             )
-        whenever(repository.save(any<TrainingAttempt>())).thenAnswer { it.getArgument<TrainingAttempt>(0) }
-
         val response = service.submit(requestZero, null)
         assertEquals(0, response.elapsedMs)
 
@@ -162,8 +177,6 @@ class TrainingAttemptServiceTest {
 
     @Test
     fun `allowedMs allows null and non-negative, rejects negative`() {
-        whenever(repository.save(any<TrainingAttempt>())).thenAnswer { it.getArgument<TrainingAttempt>(0) }
-
         val baseRequest =
             TrainingAttemptRequest(
                 attemptId = UUID.randomUUID(),
@@ -177,10 +190,10 @@ class TrainingAttemptServiceTest {
         val responseZero = service.submit(baseRequest, null)
         assertEquals(0, responseZero.allowedMs)
 
-        val responsePositive = service.submit(baseRequest.copy(allowedMs = 15_000), null)
+        val responsePositive = service.submit(baseRequest.copy(attemptId = UUID.randomUUID(), allowedMs = 15_000), null)
         assertEquals(15_000, responsePositive.allowedMs)
 
-        val responseNull = service.submit(baseRequest.copy(allowedMs = null), null)
+        val responseNull = service.submit(baseRequest.copy(attemptId = UUID.randomUUID(), allowedMs = null), null)
         assertEquals(null, responseNull.allowedMs)
 
         val requestNegativeAllowed = baseRequest.copy(allowedMs = -1)

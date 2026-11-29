@@ -336,7 +336,7 @@ class StockfishServiceBatchTest {
         val result =
             service.batchResolveContinuations(
                 queryFen = queryFen,
-                candidates = listOf(candId to "some-fen"),
+                candidates = listOf(candId to "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"),
                 options = DynamicAnalysisOptions(watchdogTimeoutMs = 50L, drainTimeoutMs = 50L),
             )
 
@@ -348,8 +348,8 @@ class StockfishServiceBatchTest {
     @Test
     fun `8 candidate timeout remaining isolated when the process is healthy`() {
         val queryFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
-        val cand1 = UUID.randomUUID() to "fen1"
-        val cand2 = UUID.randomUUID() to "fen2"
+        val cand1 = UUID.randomUUID() to "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
+        val cand2 = UUID.randomUUID() to "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
 
         var currentFen = ""
         val p =
@@ -359,7 +359,7 @@ class StockfishServiceBatchTest {
                     cmd == "isready" -> out.println("readyok")
                     cmd.startsWith("position fen") -> currentFen = cmd.removePrefix("position fen ")
                     cmd.startsWith("go depth") -> {
-                        if (currentFen == "fen1") {
+                        if (currentFen == cand1.second) {
                             // cand1 times out, but drains cleanly on stop
                         } else {
                             out.println("info depth 8 multipv 1 score cp 10 pv e2e4")
@@ -493,6 +493,39 @@ class StockfishServiceBatchTest {
         assertEquals(1, searches.size)
         assertEquals(candidateFen, searches[0])
         assertFalse(searches.contains(queryFen), "Query FEN must not be searched by the engine when knownQueryResult is provided")
+    }
+
+    @Test
+    fun `an invalid candidate FEN is skipped without failing the batch or reaching the engine`() {
+        val queryFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        val valid = UUID.randomUUID() to "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
+        val invalid = UUID.randomUUID() to "$queryFen \nsetoption name Hash value 33554432"
+        val commands = ConcurrentLinkedQueue<String>()
+        val process =
+            createFakeProcess { cmd, out ->
+                commands += cmd
+                when {
+                    cmd == "uci" -> out.println("uciok")
+                    cmd == "isready" -> out.println("readyok")
+                    cmd.startsWith("go depth") -> {
+                        out.println("info depth 8 multipv 1 score cp 30 pv e2e4")
+                        out.println("bestmove e2e4")
+                    }
+                }
+            }
+
+        val result =
+            StockfishService(processStarter = { process }).batchResolveContinuations(
+                queryFen = queryFen,
+                candidates = listOf(invalid, valid),
+                options = DynamicAnalysisOptions(depth = 8, multiPv = 1),
+            )
+
+        assertNull(result.fallbackReason)
+        assertEquals(SearchStatus.COMPLETED, result.candidateResults[valid.first]?.status)
+        assertNull(result.candidateResults[invalid.first])
+        assertEquals(2, result.shortlistedCount)
+        assertFalse(commands.any { it.startsWith("setoption name Hash") }, "Injected command reached the engine: $commands")
     }
 
     private fun createFakeProcess(handler: FakeProcess.(String, PrintWriter) -> Unit): FakeProcess {

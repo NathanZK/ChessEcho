@@ -5,6 +5,7 @@ import com.chessprobe.domain.continuation.ContinuationResult
 import com.chessprobe.domain.continuation.PrincipalVariation
 import com.chessprobe.domain.continuation.SearchStatus
 import com.chessprobe.domain.continuation.TerminationReason
+import com.chessprobe.service.similarity.FenPositionValidator
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Piece
 import com.github.bhlangonijr.chesslib.PieceType
@@ -79,6 +80,14 @@ class StockfishService(
     private val engineResponseTimeoutMs: Long = DEFAULT_ENGINE_RESPONSE_TIMEOUT_MS,
 ) {
     private val logger = LoggerFactory.getLogger(StockfishService::class.java)
+    private val fenValidator = FenPositionValidator()
+
+    /**
+     * Validates [fen] and returns chesslib's re-serialization of it. Every engine command that embeds a
+     * position uses this value, never the caller's raw string, so a FEN cannot carry extra UCI commands (#862).
+     * Entry points call it before starting an engine process; an invalid FEN throws [IllegalArgumentException].
+     */
+    private fun toEngineFen(fen: String): String = Board().apply { loadFromFen(fenValidator.validateOrthodoxFen(fen)) }.fen
 
     val stockfishPath: String get() = properties.path
     val resolvedExecutablePath: String
@@ -123,6 +132,7 @@ class StockfishService(
         depth: Int,
         multiPv: Int,
     ): List<EngineCandidate> {
+        val safeFen = toEngineFen(fen)
         val process = startProcess()
         val reader = BufferedReader(InputStreamReader(process.inputStream))
         val writer = OutputStreamWriter(process.outputStream)
@@ -139,7 +149,7 @@ class StockfishService(
                 sendCommand("setoption name MultiPV value $multiPv")
                 sendCommand("isready")
                 waitForToken(process, reader, "readyok")
-                sendCommand("position fen $fen")
+                sendCommand("position fen $safeFen")
                 sendCommand("go depth $depth")
                 collectMultiPvRanks(process, reader)
             } finally {
@@ -161,12 +171,24 @@ class StockfishService(
         options: DynamicAnalysisOptions,
         knownQueryResult: ContinuationResult?,
     ): BatchContinuationResult {
+        val safeQueryFen = toEngineFen(queryFen)
+        // One bad stored candidate must not sink the whole query; it is skipped and never reaches the engine.
+        val safeCandidates =
+            candidates.mapNotNull { (id, fen) ->
+                try {
+                    id to toEngineFen(fen)
+                } catch (_: IllegalArgumentException) {
+                    logger.warn("Skipping candidate {} with an invalid FEN", id)
+                    null
+                }
+            }
         val session =
             initBatchSession(options.multiPv)
                 ?: return emptyBatchFallback("ENGINE_UNRESPONSIVE", candidates.size)
 
         return try {
-            executeBatch(session, queryFen, candidates, options, knownQueryResult)
+            executeBatch(session, safeQueryFen, safeCandidates, options, knownQueryResult)
+                .copy(shortlistedCount = candidates.size)
         } finally {
             session.close()
         }
@@ -509,6 +531,7 @@ class StockfishService(
         depth: Int,
         historicalSanMoves: List<String>,
     ): Map<String, PositionAnalysis> {
+        val safeFen = toEngineFen(fen)
         val process = startProcess()
         val reader = BufferedReader(InputStreamReader(process.inputStream))
         val writer = OutputStreamWriter(process.outputStream)
@@ -528,7 +551,7 @@ class StockfishService(
         val results = mutableMapOf<String, PositionAnalysis>()
 
         // 1. Analyze baseline position independently (untouched FEN with no move applied)
-        val baselineAnalysis = runGoDepth(fen, null, depth, reader, ::sendCommand)
+        val baselineAnalysis = runGoDepth(safeFen, null, depth, reader, ::sendCommand)
         results["baseline"] = baselineAnalysis.copy(bestMove = convertUciToSan(fen, baselineAnalysis.bestMove))
 
         // 2. Separately analyze each user-played historical SAN move from the same base FEN
@@ -539,7 +562,7 @@ class StockfishService(
                 if (board.doMove(sanMove)) {
                     val move = board.undoMove()
                     val uciMove = move.toString()
-                    val moveAnalysis = runGoDepth(fen, uciMove, depth, reader, ::sendCommand)
+                    val moveAnalysis = runGoDepth(safeFen, uciMove, depth, reader, ::sendCommand)
 
                     board.doMove(move)
                     results[sanMove] = moveAnalysis.copy(bestMove = convertUciToSan(board.fen, moveAnalysis.bestMove))
@@ -565,6 +588,7 @@ class StockfishService(
         sanMove: String,
         depth: Int = 16,
     ): PositionAnalysis? {
+        val safeFen = toEngineFen(fen)
         val board = Board()
         try {
             board.loadFromFen(fen)
@@ -586,7 +610,7 @@ class StockfishService(
             try {
                 sendCommand("uci")
                 waitForToken(process, reader, "uciok")
-                return awaitEngine(process) { runGoDepth(fen, uciMove, depth, reader, ::sendCommand) }
+                return awaitEngine(process) { runGoDepth(safeFen, uciMove, depth, reader, ::sendCommand) }
             } finally {
                 terminateProcess(process, ::sendCommand)
             }
@@ -663,9 +687,10 @@ class StockfishService(
         timeoutMs: Long = 5000L,
         reader: BufferedReader? = null,
         sendCommand: (String) -> Unit = {},
-    ): FullPvAnalysisResult =
-        if (reader != null) {
-            sendCommand("uci\nisready\nposition fen $fen\ngo depth $targetDepth")
+    ): FullPvAnalysisResult {
+        val safeFen = toEngineFen(fen)
+        return if (reader != null) {
+            sendCommand("uci\nisready\nposition fen $safeFen\ngo depth $targetDepth")
             FullPvParser.parseFullPvOutput(reader)
         } else {
             val context = SubprocessContext(processStarter, resolvedExecutablePath)
@@ -675,7 +700,7 @@ class StockfishService(
                 context.send("setoption name Ponder value $UCI_PONDER\nisready")
                 val proc = context.process ?: throw IOException("Stockfish process not available")
                 context.reader?.let { waitForToken(proc, it, "readyok") }
-                context.send("position fen $fen\ngo depth $targetDepth")
+                context.send("position fen $safeFen\ngo depth $targetDepth")
                 val future =
                     engineExecutor.submit(
                         java.util.concurrent.Callable { FullPvParser.parseFullPvOutput(context.reader!!) },
@@ -689,6 +714,7 @@ class StockfishService(
                 context.close()
             }
         }
+    }
 
     /**
      * Resolves a tactical continuation from a position using bounded Stockfish search and forcing PV replay.
@@ -697,6 +723,7 @@ class StockfishService(
         fen: String,
         options: QuiescenceOptions = QuiescenceOptions(),
     ): PvContinuationResult {
+        val safeFen = toEngineFen(fen)
         val board = validateAndLoadBoard(fen)
         val terminalRoot = checkTerminalRoot(board, fen)
         if (terminalRoot != null) {
@@ -715,7 +742,7 @@ class StockfishService(
         val task =
             engineExecutor.submit<PvContinuationResult> {
                 try {
-                    val output = executeSearchWithOutput(context, fen, options)
+                    val output = executeSearchWithOutput(context, safeFen, options)
                     replayForcingPv(board, fen, output.pvMoves, output.score, options, output.nodeLimitReached)
                 } finally {
                     context.close()
@@ -748,12 +775,13 @@ class StockfishService(
         reader: BufferedReader,
         sendCommand: (String) -> Unit = {},
     ): PvContinuationResult {
+        val safeFen = toEngineFen(fen)
         val board = validateAndLoadBoard(fen)
         val terminalRoot = checkTerminalRoot(board, fen)
         if (terminalRoot != null) {
             return terminalRoot
         }
-        sendCommand("uci\nisready\nposition fen $fen\ngo depth ${options.maxDepth} nodes ${options.maxNodes}")
+        sendCommand("uci\nisready\nposition fen $safeFen\ngo depth ${options.maxDepth} nodes ${options.maxNodes}")
         val output = readSearchOutput(reader, sendCommand, options)
         return replayForcingPv(board, fen, output.pvMoves, output.score, options, output.nodeLimitReached)
     }

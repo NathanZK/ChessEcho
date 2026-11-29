@@ -11,6 +11,7 @@ import com.chessprobe.service.ForbiddenAccountException
 import com.chessprobe.service.PuzzleSubmissionConflictException
 import com.chessprobe.service.auth.DuplicateRegistrationException
 import com.chessprobe.service.auth.InvalidCredentialsException
+import com.chessprobe.service.auth.TooManyAuthAttemptsException
 import com.chessprobe.service.auth.UnauthenticatedException
 import com.chessprobe.service.weakness.DiscoveryJobConflictException
 import com.chessprobe.web.CsrfException
@@ -37,6 +38,12 @@ class GlobalExceptionHandler {
         ResponseEntity
             .status(HttpStatus.UNAUTHORIZED)
             .body(ErrorResponse(error = "INVALID_CREDENTIALS", details = listOf("Invalid email or password")))
+
+    @ExceptionHandler(TooManyAuthAttemptsException::class)
+    fun handleTooManyAuthAttempts(): ResponseEntity<ErrorResponse> =
+        ResponseEntity
+            .status(HttpStatus.TOO_MANY_REQUESTS)
+            .body(ErrorResponse(error = "TOO_MANY_AUTH_ATTEMPTS", details = listOf("Too many attempts; try again later")))
 
     @ExceptionHandler(DuplicateRegistrationException::class)
     fun handleDuplicateRegistration(): ResponseEntity<ErrorResponse> =

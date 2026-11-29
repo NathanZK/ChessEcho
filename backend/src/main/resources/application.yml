@@ -32,6 +32,10 @@ chessprobe:
       absolute-timeout: ${CHESSPROBE_AUTH_SESSION_ABSOLUTE_TIMEOUT:P30D}
     dev-mode:
       enabled: ${CHESSPROBE_AUTH_DEV_MODE_ENABLED:false}
+    rate-limit:
+      max-attempts-per-email: ${CHESSPROBE_AUTH_RATE_LIMIT_MAX_ATTEMPTS_PER_EMAIL:5}
+      max-attempts-per-client: ${CHESSPROBE_AUTH_RATE_LIMIT_MAX_ATTEMPTS_PER_CLIENT:20}
+      window: ${CHESSPROBE_AUTH_RATE_LIMIT_WINDOW:PT15M}
   clustering:
     alpha: ${CHESSPROBE_CLUSTERING_ALPHA:0.60}
     top-k: ${CHESSPROBE_CLUSTERING_TOP_K:30}
