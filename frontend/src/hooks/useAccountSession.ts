@@ -16,15 +16,7 @@ import {
   reconcileSessionStorageOwner,
 } from '@/utils/browserStores';
 import type { AccountConnectionStatus } from '@/components/ImportGamesView';
-
-function errorMessageOf(e: unknown): string | undefined {
-  if (e instanceof Error) return e.message;
-  if (typeof e === 'object' && e !== null && 'message' in e) {
-    const message = (e as { message?: unknown }).message;
-    return typeof message === 'string' ? message : undefined;
-  }
-  return undefined;
-}
+import { errorMessageOf } from '@/utils/errorMessage';
 
 export type AuthBroadcastMessage = { type: 'LOGOUT' };
 

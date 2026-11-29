@@ -11,22 +11,22 @@
 
 The initial frontend codebase analysis using Knip was executed against all TypeScript and React source files in `frontend/src/` alongside Next.js App Router entry points, Vitest suites, Stryker mutator configurations, and PostCSS/Tailwind configurations.
 
-The scan confirmed **zero unused files** and **zero unreferenced dependencies**. A total of 24 unused exported symbols were identified: 9 unused function/class/constant exports and 15 unused exported types/interfaces.
+The scan confirmed **zero unused files** and **zero unreferenced dependencies**. A total of 25 unused exported symbols were identified: 8 unused function/class/constant exports and 17 unused exported types/interfaces.
 
 | Finding Category | Finding Count | Status & Review Action |
 |---|---|---|
 | Unused Files | 0 | Clean. Every file under `src/` is imported or serves as a valid route/config. |
 | Unused Dependencies | 0 | Clean. All production dependencies in `package.json` are referenced. |
 | Unused devDependencies | 0 | Clean. `@tailwindcss/postcss` and `tailwindcss` mapped to styling pipeline. |
-| Unused Exports (Functions / Constants / Classes) | 9 | Triaged. Consists of dev helpers, singleton class exports, and component-local formatters. |
-| Unused Exported Types (Interfaces / Type Aliases) | 15 | Triaged. Consists of API contract types, puzzle domain types, and domain state enums. |
-| **Total Baseline Findings** | **24** | **All cataloged. Zero deletions in this change.** |
+| Unused Exports (Functions / Constants / Classes) | 8 | Triaged. Consists of dev helpers, singleton class exports, and component-local formatters. |
+| Unused Exported Types (Interfaces / Type Aliases) | 17 | Triaged. Consists of API contract types, puzzle domain types, and domain state enums. |
+| **Total Baseline Findings** | **25** | **All cataloged.** |
 
 ---
 
 ## Finding Inventory
 
-### 1. Unused Exports (Functions, Constants, Classes) — 9 findings
+### 1. Unused Exports (Functions, Constants, Classes) — 8 findings
 
 | Export Name | Export Kind | File Location | Triage Assessment & Classification |
 |---|---|---|---|
@@ -34,13 +34,12 @@ The scan confirmed **zero unused files** and **zero unreferenced dependencies**.
 | `formatSeverityLabel` | function | `frontend/src/components/LongDecisionsView.tsx:44` | Component-local formatter exported unnecessarily; safe to remove `export` modifier in follow-up. |
 | `severityPillStyles` | function | `frontend/src/components/LongDecisionsView.tsx:59` | Component-local formatter exported unnecessarily; safe to remove `export` modifier in follow-up. |
 | `formatMonthLabel` | function | `frontend/src/components/MonthPicker.tsx:36` | Component-local date formatter; safe to remove `export` modifier in follow-up. |
-| `devLogin` | function | `frontend/src/services/api.ts:175` | Development-mode authentication helper for local testing; retain as valid dev contract. |
 | `ContinuationCacheService` | class | `frontend/src/services/continuationService.ts:83` | Service class exported alongside singleton instance; evaluate if class export is required. |
 | `MoveEvaluationCacheService` | class | `frontend/src/services/continuationService.ts:154` | Service class exported alongside singleton instance; evaluate if class export is required. |
 | `SoundService` | class | `frontend/src/services/soundService.ts:148` | Service class exported alongside singleton instance; evaluate if class export is required. |
 | `createStore` | function | `frontend/src/utils/browserStores.ts:21` | Generic factory for localStorage stores; retain if other stores are planned or scope internal. |
 
-### 2. Unused Exported Types & Interfaces — 15 findings
+### 2. Unused Exported Types & Interfaces — 17 findings
 
 | Type Name | Type Kind | File Location | Triage Assessment & Classification |
 |---|---|---|---|
@@ -74,4 +73,4 @@ The scan confirmed **zero unused files** and **zero unreferenced dependencies**.
    `ContinuationCacheService`, `MoveEvaluationCacheService`, and `SoundService` export their class declarations in addition to default or named singleton instances. Follow-up cleanup can un-export the class declaration where only the instance is consumed.
 
 4. **Integration into CI Workflow:**
-   Knip should remain an on-demand audit command (`npm run knip -- --no-exit-code` or `npx knip`) until the 24 baseline findings are either un-exported or explicitly whitelisted in `knip.json`. This ensures CI remains strictly reliable and blocking without false alarms on intentional API contracts.
+   Knip should remain an on-demand audit command (`npm run knip -- --no-exit-code` or `npx knip`) until the 25 baseline findings are either un-exported or explicitly whitelisted in `knip.json`. This ensures CI remains strictly reliable and blocking without false alarms on intentional API contracts.

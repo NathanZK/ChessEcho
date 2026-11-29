@@ -2,14 +2,6 @@ import type { GameSummary } from '../services/api';
 
 export type GameTimeControlCategory = 'ALL' | 'BULLET' | 'BLITZ' | 'RAPID' | 'CLASSICAL';
 
-export const GAME_TIME_CONTROL_CATEGORIES: GameTimeControlCategory[] = [
-  'ALL',
-  'BULLET',
-  'BLITZ',
-  'RAPID',
-  'CLASSICAL',
-];
-
 export const TIME_CONTROL_CHIPS: { category: GameTimeControlCategory; label: string }[] = [
   { category: 'ALL', label: 'All' },
   { category: 'BULLET', label: 'Bullet' },

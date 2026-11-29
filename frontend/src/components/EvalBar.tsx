@@ -11,7 +11,7 @@ interface EvalBarProps {
 
 export const EvalBar: React.FC<EvalBarProps> = ({ evalCp = 0, isExploring = false, isUnknown = false }) => {
   const pawns = evalCp / 100.0;
-  const whitePercent = calculateWhitePercent(evalCp);
+  const whitePercent = calculateWhitePercent(isUnknown ? 0 : evalCp);
 
   const displayEval =
     pawns >= 0 ? `+${pawns.toFixed(2)}` : `${pawns.toFixed(2)}`;

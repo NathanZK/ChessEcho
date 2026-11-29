@@ -159,10 +159,6 @@ export function login(email: string, password: string): Promise<AuthResult> {
   return authenticate('/login', email, password);
 }
 
-function looksLikeUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-}
-
 /**
  * Bootstraps the current session from `GET /api/me`. A `200` resolves to an
  * authenticated principal summary (no reusable credential), a `401` to
@@ -198,26 +194,6 @@ export async function logout(): Promise<void> {
     });
   } catch {
     // Ignore: local state is cleared regardless of the network result.
-  }
-}
-
-/**
- * Establishes a development session via `POST /api/dev/session`. Only meaningful
- * when the backend runs under the development allowlist; otherwise the endpoint
- * is absent (404) and this resolves to `null`.
- */
-export async function devLogin(): Promise<SessionState | null> {
-  try {
-    const response = await fetch(`${API_BASE_URL}/dev/session`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'X-XSRF-TOKEN': csrfToken() },
-    });
-    if (!response.ok) return null;
-    const body = await response.json().catch(() => ({}));
-    return { status: 'authenticated', userId: body?.userId, devPrincipal: body?.devPrincipal };
-  } catch {
-    return null;
   }
 }
 
@@ -708,7 +684,7 @@ export async function fetchPuzzles(
 
   const formattedPlatform = platform.toUpperCase();
   const formattedColor = playerColor.toUpperCase();
-  const selector = looksLikeUuid(username)
+  const selector = isUuid(username)
     ? `accountId=${encodeURIComponent(username)}`
     : `platform=${encodeURIComponent(formattedPlatform)}&username=${encodeURIComponent(username)}`;
   const url = `${API_BASE_URL}/puzzles?${selector}&playerColor=${encodeURIComponent(formattedColor)}&minEvalLoss=${minEvalLoss}&minMistakeCount=${minMistakeCount}&limit=${limit}&page=${page}`;
@@ -725,7 +701,7 @@ export async function fetchPuzzles(
       source: item.source || 'puzzle',
       playerColor,
       openingTitle: item.openingTitle || `Weakness Position #${idx + 1}`,
-      evalCp: item.evalCp ?? 35,
+      evalCp: typeof item.evalCp === 'number' ? item.evalCp : undefined,
       gameUrls: item.gameUrls || [],
     };
   });
@@ -744,7 +720,7 @@ export async function fetchWeaknesses(
 
   const formattedPlatform = platform.toUpperCase();
   const formattedColor = playerColor.toUpperCase();
-  const selector = looksLikeUuid(username)
+  const selector = isUuid(username)
     ? `accountId=${encodeURIComponent(username)}`
     : `platform=${encodeURIComponent(formattedPlatform)}&username=${encodeURIComponent(username)}`;
   const url = `${API_BASE_URL}/positions/weaknesses?${selector}&playerColor=${encodeURIComponent(formattedColor)}&minEvalLoss=${minEvalLoss}&minMistakeCount=${minMistakeCount}&page=${page}&size=${size}`;
@@ -765,7 +741,7 @@ function isProgressRate(value: unknown): value is number {
 }
 
 function isUuid(value: unknown): value is string {
-  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
 function isProgressBaseline(value: unknown): value is PositionProgressBaseline {
@@ -851,7 +827,7 @@ export async function startImportJob(
   toDate?: string,
   accountId?: string
 ): Promise<ImportJobResponse> {
-  const accountSelector = accountId || (looksLikeUuid(username) ? username : undefined);
+  const accountSelector = accountId || (isUuid(username) ? username : undefined);
   const snapshotUsername = accountId ? username : accountSelector ? '' : username;
   const body: Record<string, unknown> = {
     platform,

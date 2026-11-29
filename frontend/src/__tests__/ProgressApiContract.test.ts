@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchPositionProgress, type PositionProgressResponse } from '../services/api';
 
 const progress: PositionProgressResponse = {
-  positionId: '00000000-0000-0000-0000-000000000010',
+  positionId: '00000000-0000-4000-8000-000000000010',
   playerColor: 'WHITE',
   baseline: {
     occurredAt: '2025-12-01T00:00:00Z',
@@ -12,7 +12,7 @@ const progress: PositionProgressResponse = {
   },
   points: [
     {
-      checkpointId: '00000000-0000-0000-0000-000000000001',
+      checkpointId: '00000000-0000-4000-8000-000000000001',
       occurredAt: '2026-01-01T00:00:00Z',
       mistakeRate: 50,
       winRate: 25,
@@ -20,7 +20,7 @@ const progress: PositionProgressResponse = {
       open: false,
     },
     {
-      checkpointId: '00000000-0000-0000-0000-000000000002',
+      checkpointId: '00000000-0000-4000-8000-000000000002',
       occurredAt: '2026-02-01T00:00:00Z',
       mistakeRate: 25,
       winRate: 50,
@@ -63,7 +63,7 @@ describe('Position progress API contract', () => {
   it('accepts a valid empty history and nullable changes', async () => {
     const empty: PositionProgressResponse = {
       ...progress,
-      positionId: '00000000-0000-0000-0000-000000000011',
+      positionId: '00000000-0000-4000-8000-000000000011',
       playerColor: 'BLACK',
       baseline: null,
       points: [],
@@ -88,17 +88,17 @@ describe('Position progress API contract', () => {
   it('accepts unknown response properties for forward compatibility', async () => {
     vi.mocked(global.fetch).mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ ...progress, positionId: '00000000-0000-0000-0000-000000000011', futureField: true }),
+      json: async () => ({ ...progress, positionId: '00000000-0000-4000-8000-000000000011', futureField: true }),
     } as Response);
 
-    await expect(fetchPositionProgress('00000000-0000-0000-0000-000000000011', 'WHITE', 'account-1', 0.3)).resolves.toMatchObject({
+    await expect(fetchPositionProgress('00000000-0000-4000-8000-000000000011', 'WHITE', 'account-1', 0.3)).resolves.toMatchObject({
       ...progress,
-      positionId: '00000000-0000-0000-0000-000000000011',
+      positionId: '00000000-0000-4000-8000-000000000011',
     });
   });
 
   it.each([
-    ['a different position', { ...progress, positionId: '00000000-0000-0000-0000-000000000011' }],
+    ['a different position', { ...progress, positionId: '00000000-0000-4000-8000-000000000011' }],
     ['a different player color', { ...progress, playerColor: 'BLACK' }],
   ])('rejects a response for %s', async (_description, body) => {
     vi.mocked(global.fetch).mockResolvedValueOnce({

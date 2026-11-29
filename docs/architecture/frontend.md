@@ -414,9 +414,8 @@ calculation-input branch, a null result currently falls through to the
 "Not strong enough (loses 0.00)" message rather than a distinct request-failure
 message.
 
-A development-only service helper is not part of a routed user flow: `devLogin`
-exposes `POST /api/dev/session`, but no route invokes it. All training attempts
-use `services/api.ts` for the active `POST /api/puzzles/attempt` flow. The home
+All training attempts use `services/api.ts` for the active
+`POST /api/puzzles/attempt` flow. The home
 route does not fetch historical games from ChessProbe; weakness cards use
 returned game URLs for external links.
 

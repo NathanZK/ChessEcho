@@ -15,11 +15,9 @@ import java.time.Instant
 /**
  * The provider-neutral identity/session core (#113 D1/D2).
  *
- * All mutating operations are transactional. In particular [rotateSession] runs
- * the revoke of the old row and the insert of the new row in one transaction, so
- * no committed state ever exposes two live sessions or zero live sessions for a
- * user (atomic swap on commit). Only the SHA-256 hash of an opaque secret is ever
- * persisted; the raw secret leaves this service exclusively for the cookie writer.
+ * All mutating operations are transactional. Only the SHA-256 hash of an opaque
+ * secret is ever persisted; the raw secret leaves this service exclusively for the
+ * cookie writer.
  */
 @Service
 class IdentitySessionService(
@@ -51,19 +49,6 @@ class IdentitySessionService(
         session.lastSeenAt = now
         authSessionRepository.save(session)
         return AuthenticatedPrincipal(appUserId = session.user.id, devPrincipal = session.devPrincipal)
-    }
-
-    @Transactional
-    fun rotateSession(rawSecret: String): EstablishedSession {
-        val hash = SessionSecrets.sha256Hex(rawSecret)
-        val existing =
-            authSessionRepository.findByTokenHash(hash)
-                ?: throw IllegalArgumentException("No session to rotate")
-        if (existing.revokedAt == null) {
-            existing.revokedAt = Instant.now()
-            authSessionRepository.save(existing)
-        }
-        return issueSession(existing.user, existing.devPrincipal)
     }
 
     @Transactional

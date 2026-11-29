@@ -79,6 +79,9 @@ dependencies {
 tasks.withType<Test> {
     useJUnitPlatform()
     jvmArgs("-Xmx2048m", "-XX:+UseG1GC")
+    // The datasource password guard refuses boot without a password; test contexts
+    // with no profile (WebMvc slices) need one. Not a real credential.
+    environment("SPRING_DATASOURCE_PASSWORD", "test-only")
 }
 
 ktlint {

@@ -57,6 +57,31 @@ describe('Puzzles API Contract Serialization', () => {
     expect(puzzles[0].evalCp).toBe(35);
   });
 
+  it('keeps evalCp undefined when the backend sends no evaluation for a puzzle', async () => {
+    vi.mocked(global.fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => [
+        {
+          puzzleId: 'puzzle-uuid-2',
+          fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
+          playerColor: 'WHITE',
+          targetMove: 'Bb5',
+          acceptableMoves: [],
+          movesPlayed: [],
+          priority: 1,
+          timesReached: 1,
+          mistakeCount: 1,
+          mistakeRate: 0.1,
+          evalCp: null,
+        },
+      ],
+    } as Response);
+
+    const [puzzle] = await fetchPuzzles('hikaru', 'chess_com', 'white', 0.8, 3, 5, 0);
+
+    expect(puzzle.evalCp).toBeUndefined();
+  });
+
   // T1: A non-2xx response is a load failure, not empty success. It must throw
   // (previously this swallowed the failure and resolved with []).
   it('throws when backend returns a non-ok response instead of resolving []', async () => {
