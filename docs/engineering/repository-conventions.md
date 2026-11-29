@@ -99,7 +99,7 @@ Verification rigor should scale proportionately with the change's risk and failu
 
 Backend static analysis pairs ktlint (formatting and lexical style) with Detekt (type-resolved semantic defect detection, complexity metrics, and documentation alignment):
 
-- **Toolchain & execution:** Detekt 1.23.7 runs with type resolution via `./gradlew detektMain detektTest` from `backend/`. Detekt tasks are wired into `./gradlew check` and CI's `build` job.
+- **Toolchain & execution:** Detekt 1.23.7 runs with type resolution via `./gradlew detektMain detektTest` from `backend/`. Detekt tasks are wired into `./gradlew check` and CI's `backend-lint` job.
 - **Formatting authority:** Formatting is solely ktlint's domain. `detekt-formatting` is strictly prohibited to prevent rule duplication and competing auto-formatters.
 - **Enforced rule groups:**
   - *Group A (Correctness & Exceptions):* `AvoidReferentialEquality` (String referential equality), `CastNullableToNonNullableType`, `ElseCaseInsteadOfExhaustiveWhen`, `EqualsAlwaysReturnsTrueOrFalse`, `UnconditionalJumpStatementInLoop`, `MapGetWithNotNullAssertionOperator`, `SwallowedException` (narrow exception name regex `^(_|expected|ignored)$`), `ThrowingExceptionFromFinally`, `ExceptionRaisedInUnexpectedLocation`, `TooGenericExceptionThrown`.
