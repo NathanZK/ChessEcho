@@ -446,7 +446,8 @@ describe('PracticePuzzlesView', () => {
     });
 
     // 1. Verify expected position is loaded on the board
-    const board = screen.getByTestId('mock-chessboard');
+    // exploreLongDecision returns before React commits the board; wait for it instead of racing the commit.
+    const board = await screen.findByTestId('mock-chessboard');
     expect(board).toHaveAttribute('data-position', testOccurrence.fen);
 
     // 2. Verify running practice stopwatch is visibly rendered before the first move
@@ -793,7 +794,8 @@ describe('PracticePuzzlesView', () => {
       expect(actionsRef.current!.exploreLongDecision(testOccurrence)).toBe(true);
     });
 
-    const board = screen.getByTestId('mock-chessboard');
+    // exploreLongDecision returns before React commits the board; wait for it instead of racing the commit.
+    const board = await screen.findByTestId('mock-chessboard');
     expect(board).toHaveAttribute('data-position', testOccurrence.fen);
 
     // Initial running stopwatch
