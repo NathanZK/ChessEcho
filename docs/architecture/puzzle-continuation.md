@@ -2,7 +2,7 @@
 
 ## Purpose
 ChessProbe allows continuing a puzzle position after the user executes a move or requests the continuation of a line.
-Because continuation moves can come from multiple sources (engine calculation or actual historical human games), the continuation source architecture is decoupled and replaceable via a provider pattern.
+Continuation moves come from engine calculation behind a `MoveProvider` interface, so the continuation source is decoupled and replaceable via a provider pattern.
 
 ## Architecture Diagram
 
@@ -13,7 +13,7 @@ Because continuation moves can come from multiple sources (engine calculation or
                           │ (ContinuationMode)
                           ▼
               ┌──────────────────────┐
-              │ ContinuationService  │ (Orchestrator & Fallback Owner)
+              │ ContinuationService  │ (Orchestrator)
               └──────────┬───────────┘
                          │
                          ▼
@@ -21,12 +21,11 @@ Because continuation moves can come from multiple sources (engine calculation or
               │     MoveProvider     │ (Interface Contract)
               └──────────┬───────────┘
                          │
-      ┌──────────────────┴──────────────────┐
-      ▼                                     ▼
-┌──────────────────────────┐   ┌──────────────────────────┐
-│   EngineMoveProvider     │   │    HumanMoveProvider     │
-│  (Stockfish MultiPV > 1) │   │ (Historical DB Lookups)  │
-└──────────────────────────┘   └──────────────────────────┘
+                         ▼
+              ┌──────────────────────┐
+              │  EngineMoveProvider  │
+              │ (Stockfish MultiPV>1)│
+              └──────────────────────┘
 ```
 
 ---
@@ -35,36 +34,20 @@ Because continuation moves can come from multiple sources (engine calculation or
 
 A `MoveProvider` does **NOT** return a single move or force rank 1 selection. Instead, it returns a **collection of continuation candidates** (`List<ContinuationCandidate>`):
 - **`EngineMoveProvider`**: Uses Stockfish MultiPV search (`MultiPV > 1`, default 5) and filters candidates using a continuation quality threshold (`max-eval-loss: 0.50`). Only moves within `0.50` pawns of rank 1 are returned.
-- **`HumanMoveProvider`**: Returns multiple historically played moves for the position from `PositionOccurrence` data along with play frequencies (`timesPlayed`).
-- **`ContinuationService`**: Orchestrates provider invocation and fallback without collapsing or arbitrarily reducing the candidate list to a single move. Downstream consumers/puzzles choose how to use candidate collections.
+- **`ContinuationService`**: Orchestrates provider invocation without collapsing or arbitrarily reducing the candidate list to a single move. Downstream consumers/puzzles choose how to use candidate collections.
 
 ---
 
 ## Explicit Provider Tracking (`requestedMode` vs `effectiveProvider`)
 
 The continuation response explicitly distinguishes between the mode requested by the caller and the provider that actually produced the candidate moves:
-- **`requestedMode`**: The continuation mode requested (`ENGINE` or `HUMAN`).
-- **`effectiveProvider`**: The provider that generated the returned candidate list (`"ENGINE"` or `"HUMAN"`).
+- **`requestedMode`**: The continuation mode requested (`ENGINE`).
+- **`effectiveProvider`**: The provider that generated the returned candidate list (`"ENGINE"`).
 
-### Mode Selection & Fallback Behavior
-1. **ENGINE Mode**:
-   - Caller requests `mode = ENGINE`.
-   - `ContinuationService` delegates directly to `EngineMoveProvider`.
-   - Response: `requestedMode: "ENGINE"`, `effectiveProvider: "ENGINE"`.
-
-2. **HUMAN Mode (Historical Data Available)**:
-   - Caller requests `mode = HUMAN`.
-   - `ContinuationService` invokes `HumanMoveProvider`.
-   - `HumanMoveProvider` finds historical occurrences in `PositionOccurrence`.
-   - Response: `requestedMode: "HUMAN"`, `effectiveProvider: "HUMAN"`.
-
-3. **HUMAN Mode Fallback (No Historical Data)**:
-   - Caller requests `mode = HUMAN`.
-   - `ContinuationService` invokes `HumanMoveProvider`, which returns an empty collection (`emptyList()`).
-   - `ContinuationService` logs fallback and invokes `EngineMoveProvider`.
-   - Response: `requestedMode: "HUMAN"`, `effectiveProvider: "ENGINE"`.
-
-> **Important Invariant**: `HumanMoveProvider` NEVER directly invokes `EngineMoveProvider` or `StockfishService`. The fallback behavior and `effectiveProvider` determination are owned entirely by `ContinuationService`.
+### Mode Selection
+- Caller requests `mode = ENGINE` (the default and only `ContinuationMode` value).
+- `ContinuationService` delegates directly to `EngineMoveProvider`.
+- Response: `requestedMode: "ENGINE"`, `effectiveProvider: "ENGINE"`.
 
 ---
 
@@ -106,12 +89,11 @@ engine:
 
 ## Component Responsibilities & Separation of Concerns
 
-- **`ContinuationService`**: Orchestrates continuation request handling, tracks `requestedMode` vs `effectiveProvider`, executes `HUMAN` $\to$ `ENGINE` fallback policy, and preserves candidate collections.
+- **`ContinuationService`**: Orchestrates continuation request handling, tracks `requestedMode` vs `effectiveProvider`, and preserves candidate collections.
 - **`MoveEvaluationService`**: Evaluates arbitrary user moves against position FENs, computes evaluation loss relative to the engine baseline, and determines user move acceptability against `exploration.max-eval-loss`.
 - **`EngineMoveProvider`**: Encapsulates engine-based MultiPV candidate discovery and applies continuation-specific quality filtering (`continuation.max-eval-loss`).
-- **`HumanMoveProvider`**: Encapsulates historical human-move discovery from database occurrences.
 - **`StockfishService`**: The single, unified Stockfish engine integration for both MultiPV candidate discovery and single-move analysis.
-- **Frontend & API (`ContinuationMode`)**: Exposes domain enum `ContinuationMode` (`ENGINE`, `HUMAN`), `requestedMode`, `effectiveProvider`, and candidate collections via REST endpoints (`GET /api/puzzles/continuation`).
+- **Frontend & API (`ContinuationMode`)**: Exposes domain enum `ContinuationMode` (`ENGINE`), `requestedMode`, `effectiveProvider`, and candidate collections via REST endpoints (`GET /api/puzzles/continuation`).
 
 ---
 

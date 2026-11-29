@@ -16,11 +16,6 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
-  servlet:
-    multipart:
-      file-size-threshold: 0B
-      max-file-size: ${CHESSPROBE_CORPUS_MULTIPART_MAX_FILE_SIZE:2GB}
-      max-request-size: ${CHESSPROBE_CORPUS_MULTIPART_MAX_REQUEST_SIZE:3GB}
 
 chessprobe:
   auth:
@@ -37,13 +32,6 @@ chessprobe:
       absolute-timeout: ${CHESSPROBE_AUTH_SESSION_ABSOLUTE_TIMEOUT:P30D}
     dev-mode:
       enabled: ${CHESSPROBE_AUTH_DEV_MODE_ENABLED:false}
-  corpus:
-    archive-root: ${CHESSPROBE_CORPUS_ARCHIVE_ROOT:/var/lib/chessprobe/corpus-archive}
-    max-archive-bytes: ${CHESSPROBE_CORPUS_MAX_ARCHIVE_BYTES:2147483648}
-    max-expanded-bytes: ${CHESSPROBE_CORPUS_MAX_EXPANDED_BYTES:4294967296}
-    max-games: ${CHESSPROBE_CORPUS_MAX_GAMES:100000}
-    max-observations: ${CHESSPROBE_CORPUS_MAX_OBSERVATIONS:10000000}
-    max-record-bytes: ${CHESSPROBE_CORPUS_MAX_RECORD_BYTES:4194304}
   clustering:
     alpha: ${CHESSPROBE_CLUSTERING_ALPHA:0.60}
     top-k: ${CHESSPROBE_CLUSTERING_TOP_K:30}

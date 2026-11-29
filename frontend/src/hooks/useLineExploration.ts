@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import {
-  ContinuationMode,
   ContinuationCandidate,
   ExplorationPlayMode,
   toWhitePerspective,
@@ -76,8 +75,6 @@ export function useLineExploration({
   const [challengeInputByFen, setChallengeInputByFen] = useState<Record<string, string>>({});
   const [challengeFeedbackByFen, setChallengeFeedbackByFen] = useState<Record<string, { message: string; type: 'success' | 'error' | 'info' } | null>>({});
   const [isChallengeLoading, setIsChallengeLoading] = useState<boolean>(false);
-  const [continuationMode, setContinuationMode] = useState<ContinuationMode>('ENGINE');
-  const [opponentRatingBand, setOpponentRatingBand] = useState<string>('1200-1400');
   const [pendingContinuationCandidate, setPendingContinuationCandidate] = useState<ContinuationCandidate | null>(null);
   const [requestedContinuationFen, setRequestedContinuationFen] = useState<string | undefined>(undefined);
 
@@ -121,9 +118,8 @@ export function useLineExploration({
     : deterministicSelectionPolicy;
   const continuation = usePuzzleContinuation(
     requestedContinuationFen,
-    continuationMode,
-    continuationSelectionPolicy,
-    opponentRatingBand
+    'ENGINE',
+    continuationSelectionPolicy
   );
 
   // Synchronize candidate staging when ChessEcho turn is active
@@ -720,10 +716,6 @@ export function useLineExploration({
     explorationPlayMode,
     explorationDecisionMove,
     unacceptableMoveMessage,
-    continuationMode,
-    setContinuationMode,
-    opponentRatingBand,
-    setOpponentRatingBand,
     pendingContinuationCandidate,
     requestedContinuationFen,
     lastContinuationCandidates,

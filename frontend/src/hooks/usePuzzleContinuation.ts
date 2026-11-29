@@ -9,15 +9,13 @@ export interface UseContinuationResult {
   candidates: ContinuationCandidate[];
   selectedCandidate: ContinuationCandidate | null;
   effectiveProvider: string | null;
-  isFallback: boolean;
-  fetchContinuation: (fen: string, mode?: ContinuationMode, ratingBand?: string) => Promise<void>;
+  fetchContinuation: (fen: string, mode?: ContinuationMode) => Promise<void>;
   selectCandidate: (policy?: CandidateSelectionPolicy) => ContinuationCandidate | null;
 }
 
 interface ContinuationRequest {
   fen: string;
   mode: ContinuationMode;
-  ratingBand?: string;
   policy: CandidateSelectionPolicy;
 }
 
@@ -104,8 +102,7 @@ function reducer(state: ContinuationState, action: Action): ContinuationState {
 export function usePuzzleContinuation(
   initialFen?: string,
   initialMode: ContinuationMode = 'ENGINE',
-  policy: CandidateSelectionPolicy = defaultSelectionPolicy,
-  initialRatingBand?: string
+  policy: CandidateSelectionPolicy = defaultSelectionPolicy
 ): UseContinuationResult {
   const [state, dispatch] = useReducer(reducer, INITIAL_STATE);
 
@@ -116,8 +113,7 @@ export function usePuzzleContinuation(
       const result = await continuationService.getContinuation(
         request.fen,
         request.mode,
-        request.policy,
-        request.ratingBand
+        request.policy
       );
       dispatch({ type: 'REQUEST_SUCCEEDED', request, response: result.response, candidate: result.candidate });
     } catch {
@@ -126,13 +122,13 @@ export function usePuzzleContinuation(
   }, []);
 
   const fetchContinuation = useCallback(
-    async (fen: string, mode: ContinuationMode = initialMode, ratingBand: string | undefined = initialRatingBand) => {
+    async (fen: string, mode: ContinuationMode = initialMode) => {
       if (!fen) return;
-      const request = { fen, mode, ratingBand, policy };
+      const request = { fen, mode, policy };
       dispatch({ type: 'REQUEST_STARTED', request });
       await runRequest(request);
     },
-    [initialMode, policy, initialRatingBand, runRequest]
+    [initialMode, policy, runRequest]
   );
 
   const selectCandidate = useCallback(
@@ -152,7 +148,6 @@ export function usePuzzleContinuation(
   const [trackedTrigger, setTrackedTrigger] = useState<{
     fen?: string;
     mode: ContinuationMode;
-    ratingBand?: string;
     policy: CandidateSelectionPolicy;
   } | null>(null);
 
@@ -160,14 +155,13 @@ export function usePuzzleContinuation(
     !trackedTrigger ||
     trackedTrigger.fen !== initialFen ||
     trackedTrigger.mode !== initialMode ||
-    trackedTrigger.ratingBand !== initialRatingBand ||
     trackedTrigger.policy !== policy
   ) {
-    setTrackedTrigger({ fen: initialFen, mode: initialMode, ratingBand: initialRatingBand, policy });
+    setTrackedTrigger({ fen: initialFen, mode: initialMode, policy });
     if (initialFen) {
       dispatch({
         type: 'REQUEST_ENQUEUED',
-        request: { fen: initialFen, mode: initialMode, ratingBand: initialRatingBand, policy },
+        request: { fen: initialFen, mode: initialMode, policy },
       });
     } else {
       dispatch({ type: 'CLEARED' });
@@ -180,10 +174,6 @@ export function usePuzzleContinuation(
     void runRequest(request);
   }, [state.pendingRequest, runRequest]);
 
-  const isFallback = state.response
-    ? state.response.requestedMode === 'HUMAN' && state.response.effectiveProvider === 'ENGINE'
-    : false;
-
   return {
     loading: state.loading,
     error: state.error,
@@ -191,7 +181,6 @@ export function usePuzzleContinuation(
     candidates: state.response?.candidates || [],
     selectedCandidate: state.selectedCandidate,
     effectiveProvider: state.response?.effectiveProvider || null,
-    isFallback,
     fetchContinuation,
     selectCandidate,
   };

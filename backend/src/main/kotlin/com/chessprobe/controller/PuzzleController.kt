@@ -108,9 +108,8 @@ class PuzzleController(
     fun getContinuation(
         @RequestParam fen: String,
         @RequestParam(defaultValue = "ENGINE") mode: ContinuationMode,
-        @RequestParam(required = false) ratingBand: String? = null,
     ): ResponseEntity<ContinuationResponse> {
-        val result = requireNotNull(continuationService).getContinuation(fen = fen, mode = mode, ratingBand = ratingBand)
+        val result = requireNotNull(continuationService).getContinuation(fen = fen, mode = mode)
         if (result.candidates.isEmpty()) {
             return ResponseEntity.notFound().build()
         }

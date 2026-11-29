@@ -506,7 +506,7 @@ export interface PositionProgressResponse {
   assessment: string;
 }
 
-export type ContinuationMode = 'ENGINE' | 'HUMAN';
+export type ContinuationMode = 'ENGINE';
 export type ExplorationPlayMode = 'CHESSPROBE' | 'BOTH_SIDES' | 'CHALLENGE';
 
 export type TerminationReason =
@@ -524,7 +524,6 @@ export interface ContinuationCandidate {
   providerType: string;
   evalCp?: number | null;
   evalLoss?: number | null;
-  timesPlayed?: number | null;
   continuationMoves?: string[];
   continuationSanMoves?: string[];
   terminalFen?: string;
@@ -614,15 +613,11 @@ export { toWhitePerspective } from '@/utils/chessMove';
 
 export async function fetchPuzzleContinuation(
   fen: string,
-  mode: ContinuationMode = 'ENGINE',
-  ratingBand?: string
+  mode: ContinuationMode = 'ENGINE'
 ): Promise<ContinuationResponse | null> {
   if (!fen) return null;
   try {
-    let url = `${API_BASE_URL}/puzzles/continuation?fen=${encodeURIComponent(fen)}&mode=${encodeURIComponent(mode)}`;
-    if (ratingBand) {
-      url += `&ratingBand=${encodeURIComponent(ratingBand)}`;
-    }
+    const url = `${API_BASE_URL}/puzzles/continuation?fen=${encodeURIComponent(fen)}&mode=${encodeURIComponent(mode)}`;
     const response = await fetch(url);
     if (!response.ok) return null;
     return await response.json();

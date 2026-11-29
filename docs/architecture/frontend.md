@@ -392,10 +392,8 @@ flowchart TB
 - **Challenge** requests engine candidates from the same continuation endpoint
   and evaluates submitted legal moves through `GET /api/puzzles/evaluate-move`.
 
-In HUMAN continuation mode, the response identifies the requested mode
-separately from its effective provider. The hook computes whether ENGINE was a
-fallback, but the routed page does not expose that indicator; it selects from
-the returned candidates. The continuation service caches responses, and
+The page selects from the returned candidates. The continuation service
+caches responses, and
 `usePuzzleContinuation` ignores a completion for an older FEN. Successful move
 evaluations are cached by FEN and move; `ChessBoardArea` ignores a completion
 after the board has moved or reset.

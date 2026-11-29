@@ -607,31 +607,6 @@ class PuzzleControllerIntegrationTest {
     }
 
     @Test
-    fun `getContinuation endpoint with mode HUMAN falls back to ENGINE and sets requestedMode HUMAN and effectiveProvider ENGINE`() {
-        val fen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
-        val engineCandidates = listOf(EngineCandidate("Bc4", EvalScore(cp = 35, mate = null)))
-        whenever(stockfishService.analyzeMultiPv(fen, 16, 5)).thenReturn(engineCandidates)
-
-        val response =
-            restTemplate.exchange(
-                "/api/puzzles/continuation?fen={fen}&mode=HUMAN",
-                HttpMethod.GET,
-                null,
-                ContinuationResponse::class.java,
-                fen,
-            )
-
-        assertEquals(HttpStatus.OK, response.statusCode)
-        val body = response.body
-        assertNotNull(body)
-        assertEquals(ContinuationMode.HUMAN, body.requestedMode)
-        assertEquals("ENGINE", body.effectiveProvider)
-        assertEquals(1, body.candidates.size)
-        assertEquals("Bc4", body.candidates[0].move)
-        assertEquals("ENGINE", body.candidates[0].providerType)
-    }
-
-    @Test
     fun `getContinuation endpoint serializes candidate continuation fields to JSON camelCase`() {
         val fen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
         val engineCandidates = listOf(EngineCandidate("Bb5", EvalScore(cp = 40, mate = null)))

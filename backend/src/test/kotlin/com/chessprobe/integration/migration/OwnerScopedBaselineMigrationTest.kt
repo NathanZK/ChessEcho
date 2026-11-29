@@ -33,8 +33,6 @@ class OwnerScopedBaselineMigrationTest : PostgresMigrationTestFixture() {
                 "user_position_stats",
                 "imported_archive",
                 "archive_derived_processing",
-                "human_move_distribution",
-                "human_move_bfs_seen_game",
                 "async_job",
             )
         val tables =
@@ -48,7 +46,6 @@ class OwnerScopedBaselineMigrationTest : PostgresMigrationTestFixture() {
                     'game', 'position', 'position_occurrence', 'engine_analysis',
                     'engine_move_evaluation', 'user_position_weakness', 'user_position_stats',
                     'imported_archive', 'archive_derived_processing',
-                    'human_move_distribution', 'human_move_bfs_seen_game',
                     'async_job'
                   )
                 """.trimIndent(),
@@ -150,7 +147,6 @@ class OwnerScopedBaselineMigrationTest : PostgresMigrationTestFixture() {
             "user_position_weakness" to "updated_at",
             "user_position_stats" to "updated_at",
             "imported_archive" to "imported_at",
-            "human_move_bfs_seen_game" to "seen_at",
             "async_job" to "created_at",
             "async_job" to "updated_at",
         ).forEach { (table, column) -> assertColumnDefault(table, column) }

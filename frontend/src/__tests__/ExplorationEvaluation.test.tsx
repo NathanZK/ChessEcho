@@ -336,18 +336,17 @@ describe('Line Exploration Evaluation & EvalBar Updates', () => {
     });
   });
 
-  it('7. HUMAN candidate with null evalCp displays unknown badge without crashing or locking', async () => {
+  it('7. Candidate with null evalCp displays unknown badge without crashing or locking', async () => {
     console.log("MOCKING SECOND FETCH"); vi.mocked(api.fetchPuzzleContinuation).mockResolvedValue({
       fen: 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3',
-      requestedMode: 'HUMAN',
-      effectiveProvider: 'HUMAN',
+      requestedMode: 'ENGINE',
+      effectiveProvider: 'ENGINE',
       candidates: [
         {
           move: 'a6',
           resultingFen: 'r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4',
-          providerType: 'HUMAN',
+          providerType: 'ENGINE',
           evalCp: null,
-          timesPlayed: 5,
         },
       ],
     });

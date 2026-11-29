@@ -9,21 +9,18 @@ use-case:     Import games → analyze recurring positions with Stockfish → ra
               Search personal games by arbitrary FEN similarity using an inverted index and static relational BM25 → explore matching positions.
 
 architecture:
-  - **Backend**: Kotlin/Spring Boot REST API; persistence, authentication, game import and analysis, puzzle/progress APIs, and internal corpus administration.
+  - **Backend**: Kotlin/Spring Boot REST API; persistence, authentication, game import and analysis, and puzzle/progress APIs.
   - **Frontend**: Next.js single-page application (`frontend/src/app/page.tsx`) composing `PracticePuzzlesView`, `WeaknessesList`, `LongDecisionsView`, `SimilarPositionsView`, and `ImportGamesView`; separate `login` and `register` routes.
   - **Frontend layers**: `app` routes, `components` UI (`PracticePuzzlesView`), `hooks` state (`useAccountSession`, `useLineExploration`), `services/api.ts` backend client, `utils` helpers; tests in `frontend/src/__tests__`. Current route, state, and API-to-UI traces: [frontend architecture](architecture/frontend.md).
-  - **Persistence**: PostgreSQL stores users, accounts, games, positions, occurrences, analysis, jobs, training events, and human-move corpus data.
+  - **Persistence**: PostgreSQL stores users, accounts, games, positions, occurrences, analysis, jobs, and training events.
   - **Similarity subsystem**: Pure domain indexing and relational BM25 scoring (`com.chessprobe.similarity`); static inverted indexing (`PositionInvertedIndex`) and dynamic unigram inverted indexing baseline (`DynamicInvertedIndex`); generation-guarded and capacity-aware in-memory cache lifecycles invalidated on successful game imports (`PositionSimilarityCache`, `DynamicSimilarityCache`). Dynamic continuation reranking architecture: `docs/architecture/dynamic-similarity.md`.
   - **Position clustering subsystem**: Account-scoped historical chess-position clustering with decoupled structural and dynamic clustering pipelines (`ClusterType`), configurable relational subvector weighting ($\alpha \in [0.0, 1.0]$) for structural snapshots, precomputed quiescence-extended tactical continuation artifacts (`position_continuation_artifact`), candidate shortlisting via `DynamicInvertedIndex`, relaxed MNN graph construction, CWTS Leiden community detection with exact Reichardt-Bornholdt modularity parity, centroid cohesion pruning ($\tau_c = 0.38$), and independent versioned snapshot persistence. Authoritative architecture: [`docs/architecture/position-clustering.md`](architecture/position-clustering.md).
   - **Analysis flow**: imported games are replayed; positions use four-field FEN identity; qualifying positions are evaluated by Stockfish; weakness ranking is calculated per account.
   - **Backend modules**: `controller` and `dto` expose HTTP boundaries; `service` implements application behavior; `domain` models persisted concepts; `repository` uses Spring Data JPA; `config` and `web` provide framework and request/security integration.
   - **Backend architecture and endpoint traces**: See `docs/architecture/backend-architecture.md`.
   - **Codebase knowledge graph**: Interactive structural map and persistent offline visualization; see [Graphify architecture guide](architecture/graphify/README.md).
-  - **Human-move subsystem**: `humanmove` and related services build empirical human-move distributions by rating band; see `docs/architecture/human-move-provider.md` and `docs/engineering/human-move-corpus-portability.md`.
-  - **Puzzle continuation**: Candidate collection, multi-provider engine/human selection, and fallback orchestration; see [puzzle continuation architecture](architecture/puzzle-continuation.md).
-  - **Reference-coverage analysis**: Retained-evidence admission and coverage calculations are documented in `docs/engineering/human-move-corpus-portability.md`.
+  - **Puzzle continuation**: Engine candidate collection behind a replaceable provider interface; see [puzzle continuation architecture](architecture/puzzle-continuation.md).
   - **Chess account data boundary**: Shared imported data, per-user training history, disconnect behavior, and import-job authorization are documented in `docs/architecture/identity-and-session.md` and `docs/architecture/backend-architecture.md`.
-  - **Reference-evidence subsystem**: The explicit-input producer creates #430 snapshots; retained admission and coverage are documented in `docs/engineering/human-move-corpus-portability.md`.
 
 stack:
   - **Backend**: Kotlin 2.1.0, Spring Boot 3.5.14, Spring Data JPA, Flyway, PostgreSQL 16, chesslib 1.3.7, Stockfish, CWTS NetworkAnalysis 1.3.0.
@@ -69,8 +66,6 @@ contract:
     - The Weaknesses Library displays supplied W/D/L, score rate, and eligible-game count without confidence classifications or training comparisons.
     - Null scores or zero eligible games show neutral unavailable-score wording; absent practical evidence omits the block.
   - **Practical weakness priority**: Confidence-gated, account/position/color-scoped distinct-game score rates adjust recommendation priority using the enabled normal policy; objective priority is unchanged. See `README.md` and `docs/architecture/precomputed-weakness-analysis.md`.
-  - **Evaluation evidence**: Internal `EvaluationEvidenceProducerService.produce` creates #430 snapshots from explicit input and verifies #450 before persistence; see `docs/engineering/human-move-corpus-portability.md`.
-  - **Human-move corpus administration**: `/api/admin/human-move-distribution/*` covers BFS acquisition, corpus runs/checkpoints, artifact export/verify/import/purge, projections, and cross-cohort comparison.
   - **Multi-tab session synchronization**: `BroadcastChannel('chessprobe_auth')` synchronizes `LOGOUT` across open tabs without page reloads.
   - **Viewport geometry invariants**: Document root maintains zero vertical scrollbars at 1440x900 (`scrollHeight <= clientHeight`), navigation collapses into mobile drawer at 375x667, board-to-sidebar gap $\le 24\text{px}$, and sidebar width $\ge 340\text{px}$.
   - **Errors and security**: API errors use structured responses; state-changing requests require the session's double-submit CSRF token. See `API_CONTRACT.md`.

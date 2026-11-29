@@ -10,15 +10,14 @@ the linked subsystem documents below retain deeper domain detail.
 
 | Boundary | Responsibility and data |
 |---|---|
-| HTTP | Spring MVC controllers bind query/path/body/multipart inputs to domain values or request DTOs. Responses are DTOs, pages, empty status responses, or (for artifact download) a streamed resource. |
+| HTTP | Spring MVC controllers bind query/path/body inputs to domain values or request DTOs. Responses are DTOs, pages, or empty status responses. |
 | Request identity | `SessionAuthenticationFilter` resolves an opaque session cookie into an optional request principal and seeds the readable CSRF cookie. The principal argument resolver rejects only handlers that require a principal. The CSRF interceptor is registered for a finite set of paths. |
-| Application behavior | Services coordinate identity/session lifecycle, account association and ownership, imports, analysis, recommendation, training, progress, and human-move corpus operations. Some controllers intentionally call repositories directly; those cases are shown below. |
-| Persistence | Spring Data repositories persist users, identities, sessions, accounts, jobs, games, positions, occurrences, engine evaluations, training attempts/events, and human-move/corpus records in PostgreSQL. Flyway applies the pre-deployment baseline at `backend/src/main/resources/db/migration/V1__baseline.sql`; database constraints and triggers enforce invariants in addition to service checks. |
-| External/process | `ChessComClient` calls the Chess.com PubAPI. `StockfishService` manages the Stockfish subprocess for analysis and move evaluation. Corpus artifacts cross a filesystem boundary under the configured archive root. |
+| Application behavior | Services coordinate identity/session lifecycle, account association and ownership, imports, analysis, recommendation, training, and progress. Some controllers intentionally call repositories directly; those cases are shown below. |
+| Persistence | Spring Data repositories persist users, identities, sessions, accounts, jobs, games, positions, occurrences, engine evaluations, and training attempts/events in PostgreSQL. Flyway applies the pre-deployment baseline at `backend/src/main/resources/db/migration/V1__baseline.sql`; database constraints and triggers enforce invariants in addition to service checks. |
+| External/process | `ChessComClient` calls the Chess.com PubAPI. `StockfishService` manages the Stockfish subprocess for analysis and move evaluation. |
 
-The endpoint diagrams and tables below cover 42 method mappings across all 20
-current controllers (28 public user-facing mappings and 14 internal admin mappings),
-including routes behind profile/property conditions.
+The endpoint diagrams and tables below cover 28 method mappings across all 14
+current controllers, including routes behind profile/property conditions.
 
 ### Decoupled Processing Lifecycles
 
@@ -108,20 +107,12 @@ not a current connection. Personal history is separately scoped by user and
 account. A username, account UUID, or job UUID is not an authentication
 credential.
 
-The `/api/admin` prefix is not an authorization policy. The human-move corpus
-controllers below have no principal parameter or invoked account guard, and
-their paths are not in the CSRF registration lists. Do not infer administrative
-authorization from the URL prefix.
-
 `GlobalExceptionHandler` maps authentication and CSRF failures to 401
 `UNAUTHENTICATED` and 403 `CSRF_FAILED`; account absence/denial to 404/403;
 request validation to 400 `VALIDATION_ERROR`; and resource absence to 404
 `NOT_FOUND`, using structured `ErrorResponse` bodies. It also maps duplicate
-registration and active-import conflicts to 409. Corpus-run integrity errors
-have a controller-local 409 mapping. Artifact, import, projection, and
-cross-cohort routes use an advice for invalid input (400), artifact conflicts
-(409), and persistence failures (500). Endpoint tables call out additional
-route-specific responses.
+registration and active-import conflicts to 409. Endpoint tables call out
+additional route-specific responses.
 
 See [identity and session](identity-and-session.md) and
 [API contract](../../API_CONTRACT.md) for lifecycle
@@ -251,27 +242,23 @@ and [practical weakness prioritization](practical-weakness-prioritization.md).
 flowchart TB
     ContinuationRoute["GET /api/puzzles/<br/>continuation"] --> Continuation[ContinuationService]
     Continuation --> Engine["EngineMoveProvider<br/>and Stockfish"]
-    Continuation --> Human["HumanMoveProvider<br/>and distribution<br/>repository"]
     Engine --> Candidates["ContinuationResponse<br/>or 404"]
-    Human --> Candidates
     EvalRoute["GET /api/puzzles/<br/>evaluate-move"] --> EvalService[MoveEvaluationService]
     EvalService --> Stockfish[Stockfish subprocess]
     Stockfish --> EvalResponse[MoveEvaluationResponse]
 ```
 
-`ContinuationService` selects the requested provider. A HUMAN request with no
-eligible empirical moves falls back to ENGINE; an ENGINE request uses Stockfish
-directly. Move evaluation validates FEN and move legality before calling
+`ContinuationService` returns `EngineMoveProvider` candidates from Stockfish
+for the only `ContinuationMode`, `ENGINE`. Move evaluation validates FEN and move legality before calling
 Stockfish.
 
 | Method and path | Controller inputs and execution/data path | Response | Access boundary |
 |---|---|---|---|
-| `GET /api/puzzles/continuation` | `PuzzleController`; required `fen`; optional `mode` (default `ENGINE`) and `ratingBand` → `ContinuationService` → engine/Stockfish or human distribution provider. | 200 `ContinuationResponse`, or 404 when no candidates exist. | No principal; GET is CSRF-exempt. |
+| `GET /api/puzzles/continuation` | `PuzzleController`; required `fen`; optional `mode` (default and only value `ENGINE`) → `ContinuationService` → `EngineMoveProvider`/Stockfish. | 200 `ContinuationResponse`, or 404 when no candidates exist. | No principal; GET is CSRF-exempt. |
 | `GET /api/puzzles/evaluate-move` | `PuzzleController`; required `fen` and `move` → `MoveEvaluationService` validates position/move and calls Stockfish. | 200 `MoveEvaluationResponse`; invalid FEN/move maps to 400. | No principal; GET is CSRF-exempt. |
 
-See [human-move provider architecture](human-move-provider.md) and
-[puzzle continuation architecture](puzzle-continuation.md) for the
-empirical provider, rating bands, candidate collection, and fallback behavior.
+See [puzzle continuation architecture](puzzle-continuation.md) for the
+provider pattern and candidate collection.
 
 ## Training and progress
 
@@ -340,7 +327,7 @@ Stockfish execution in ChessProbe is decoupled across five distinct lifecycles:
 1. **Batch Background Analysis** (`EngineAnalysisService`): Invoked during game imports to analyze qualifying positions reached $\ge 5$ times. Executes depth-16 MultiPV-5 analysis sequentially with global deduplication across users.
 2. **Dynamic Similarity Evaluation** (`PositionSimilarityService`): Evaluates candidate positions for query-time similarity matching using `DynamicInvertedIndex` tokens. Guarded by `SimilarityConcurrencyManager`.
 3. **Interactive Move Evaluation** (`MoveEvaluationService`): Validates and scores user moves on-the-fly during freeform position exploration (`ExplorePositionModal`) and puzzle retry.
-4. **Continuation Opponent Moves** (`EngineMoveProvider`): Generates candidate continuation lines for puzzle practice when human move empirical distributions are absent or exhausted.
+4. **Continuation Opponent Moves** (`EngineMoveProvider`): Generates candidate continuation lines for puzzle practice.
 5. **On-Demand Full Game Review** (`GameAnalysisService`): Evaluates all plies of an individual game upon user request (`POST /api/games/{id}/analyze`).
 
 ### Process Execution & Recycling
@@ -353,95 +340,6 @@ Stockfish execution in ChessProbe is decoupled across five distinct lifecycles:
 - **Dynamic Retrieval Fallback**: When all permits are in use during a `GET /api/positions/similar?mode=DYNAMIC` request, `PositionSimilarityService` returns a clean response with `fallbackReason: "CAPACITY_EXCEEDED"` without blocking the HTTP worker thread.
 - **Game Analysis Throttling**: When all permits are in use during `POST /api/games/{id}/analyze`, `GameAnalysisController` returns HTTP **`429 Too Many Requests`** with a **`Retry-After: 5`** response header.
 
-## Human-move distribution and corpus operations
-
-> [!NOTE]
-> **Admin API Boundary**: All endpoints under `/api/admin/human-move-distribution/*` (14 endpoint mappings across 6 controllers) are internal administration and benchmark infrastructure routes. They operate outside the user-facing session boundary and do not require user authentication or CSRF tokens. They are excluded from the public `API_CONTRACT.md`.
-
-```mermaid
-%%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false}}}%%
-flowchart TB
-    BFS["POST /api/admin/<br/>human-move-distribution/<br/>bfs"] --> Traverse["HumanMoveBfsService<br/>and traversal"]
-    Traverse --> ChessCom[Chess.com PubAPI]
-    Traverse --> Global[("Global<br/>HumanMoveDistribution")]
-    Discover["POST /api/admin/<br/>human-move-distribution/<br/>population/discover"] --> DiscoverService["Population<br/>discovery"]
-    DiscoverService --> ChessCom
-    Finalize["POST /api/admin/<br/>human-move-distribution/<br/>finalize"] --> Finalizer["HumanMoveDistribution<br/>FinalizationService"]
-    Finalizer --> Global
-    Global --> Provider[HumanMoveProvider]
-    Provider --> Continuation[ContinuationService]
-```
-
-```mermaid
-%%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false}}}%%
-flowchart TB
-    Create["POST /api/admin/<br/>human-move-distribution/<br/>corpus-runs"] --> RunService[HumanMoveCorpusService]
-    RunService --> RunTraversal["Shared traversal<br/>and qualification"]
-    RunTraversal --> RunRows[("Run, games,<br/>observations")]
-    List["GET /api/admin/<br/>human-move-distribution/<br/>corpus-runs"] --> RunReads["HumanMoveCorpusService<br/>reads"]
-    Detail["GET /api/admin/<br/>human-move-distribution/<br/>corpus-runs/{runId}"] --> RunReads
-    RunReads --> RunRows
-    Checkpoint["POST /api/admin/<br/>human-move-distribution/<br/>corpus-runs/{runId}/<br/>checkpoints"] --> CheckpointService["Read-only checkpoint<br/>calculation"]
-    CheckpointService --> RunRows
-```
-
-```mermaid
-%%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false}}}%%
-flowchart TB
-    Materialize["POST /api/admin/<br/>human-move-distribution/<br/>corpus-projections/<br/>materialize"] --> Materializer["HumanMoveCorpus<br/>MaterializationService"]
-    Finalize["POST /api/admin/<br/>human-move-distribution/<br/>corpus-projections/<br/>{projectionId}/finalize"] --> ProjectionFinalizer["Projection finalization<br/>service"]
-    Compare["POST /api/admin/<br/>human-move-distribution/<br/>corpus-projections/<br/>compare"] --> Comparator["HumanMoveCorpus<br/>CrossCohortService"]
-    Materializer --> ProjectionData[("Corpus and projection<br/>repositories")]
-    ProjectionFinalizer --> ProjectionData
-    Comparator --> ProjectionData
-```
-
-```mermaid
-%%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false}}}%%
-flowchart TB
-    Export["POST /api/admin/<br/>human-move-distribution/<br/>corpus-artifacts/<br/>export"] --> ArtifactService["HumanMoveCorpus<br/>ArtifactService"]
-    Download["GET /api/admin/<br/>human-move-distribution/<br/>corpus-artifacts/<br/>{contentDigest}"] --> ArtifactService
-    Verify["POST /api/admin/<br/>human-move-distribution/<br/>corpus-artifacts/<br/>verify"] --> ArtifactService
-    Import["POST /api/admin/<br/>human-move-distribution/<br/>corpus-artifacts/<br/>import"] --> ImportService["HumanMoveCorpus<br/>ImportService"]
-    Purge["POST /api/admin/<br/>human-move-distribution/<br/>corpus-artifacts/<br/>{runId}/purge"] --> PurgeService["HumanMoveCorpus<br/>PurgeService"]
-    ArtifactService --> Files[("Configured archive<br/>filesystem")]
-    ImportService --> Corpus[(Corpus repositories)]
-    PurgeService --> Corpus
-    PurgeService --> Files
-    Files --> Download
-```
-
-The `/bfs` collector accumulates global distribution observations and
-`/finalize` applies its retention decision. Corpus runs have isolated run-scoped
-game/observation state and read-only nested checkpoints. Artifact
-export/import/verification and projections form separate file/database
-lifecycles. Their integrity, atomicity, recovery, and portability details are
-maintained in [human-move provider architecture](human-move-provider.md) and
-[human-move corpus portability](../engineering/human-move-corpus-portability.md).
-
-All routes in these diagrams are deliberately unauthenticated at the
-application-controller level: they do not request a principal or invoke an
-account guard, and no route matches the registered CSRF paths. `/api/admin` is
-only a URL prefix, not an access control.
-
-| Method and path | Controller inputs and execution/data path | Response | Access boundary |
-|---|---|---|---|
-| `POST /api/admin/human-move-distribution/bfs` | `HumanMoveBfsController`; `HumanMoveBfsRequest` JSON → `HumanMoveBfsService.runBfs` → Chess.com traversal and global distribution persistence. | 200 `HumanMoveBfsResponse`. | No principal; no CSRF registration. |
-| `POST /api/admin/human-move-distribution/population/discover` | `HumanMoveBfsController`; `HumanMovePopulationDiscoveryRequest` JSON → `HumanMoveBfsService.discoverPopulation` → population discovery/provider logic. | 200 `HumanMovePopulationDiscoveryResponse`. | No principal; no CSRF registration. |
-| `POST /api/admin/human-move-distribution/finalize` | `HumanMoveBfsController`; `HumanMoveFinalizeRequest` JSON → `HumanMoveDistributionFinalizationService` → transactional band-scoped distribution deletion. | 200 `HumanMoveFinalizeResponse`. | No principal; no CSRF registration. |
-| `POST /api/admin/human-move-distribution/corpus-runs` | `HumanMoveCorpusController`; `HumanMoveCorpusRunRequest` JSON → `HumanMoveCorpusService.runCorpus` → traversal, external game fetch, and run/game/observation persistence. | 200 `HumanMoveCorpusRunResponse`. | No principal; no CSRF registration. |
-| `GET /api/admin/human-move-distribution/corpus-runs` | `HumanMoveCorpusController`; no inputs → `HumanMoveCorpusService.listRuns` → corpus-run repository. | 200 list of `HumanMoveCorpusRunResponse`. | No principal; no CSRF registration. |
-| `GET /api/admin/human-move-distribution/corpus-runs/{runId}` | `HumanMoveCorpusController`; UUID path value → `HumanMoveCorpusService.getRun` → corpus-run repository. | 200 `HumanMoveCorpusRunResponse`; missing run maps to 404. | No principal; no CSRF registration. |
-| `POST /api/admin/human-move-distribution/corpus-runs/{runId}/checkpoints` | `HumanMoveCorpusController`; UUID and `HumanMoveCorpusCheckpointRequest` JSON → `HumanMoveCorpusCheckpointService.calculate` → integrity checks and read-only prefix aggregation. | 200 `HumanMoveCorpusCheckpointResponse`; integrity failure maps to 409. | No principal; no CSRF registration. |
-| `POST /api/admin/human-move-distribution/corpus-projections/materialize` | `HumanMoveCorpusProjectionController`; `HumanMoveCorpusMaterializeRequest` JSON → `HumanMoveCorpusMaterializationService` → corpus/projection persistence. | 200 `HumanMoveCorpusMaterializeResponse`. | No principal; no CSRF registration. |
-| `POST /api/admin/human-move-distribution/corpus-projections/{projectionId}/finalize` | `HumanMoveCorpusProjectionController`; UUID path value → `HumanMoveCorpusProjectionFinalizationService` → projection repository and transactional finalization. | 200 `HumanMoveCorpusProjectionFinalizeResponse`. | No principal; no CSRF registration. |
-| `POST /api/admin/human-move-distribution/corpus-projections/compare` | `HumanMoveCorpusCrossCohortController`; `HumanMoveCorpusCrossCohortCompareRequest` JSON → `HumanMoveCorpusCrossCohortService` → read-only cross-cohort projection comparison. | 200 `HumanMoveCorpusCrossCohortCompareResponse`. | No principal; no CSRF registration. |
-| `POST /api/admin/human-move-distribution/corpus-artifacts/export` | `HumanMoveCorpusArtifactController`; `HumanMoveCorpusExportRequest` JSON → `HumanMoveCorpusArtifactService.export` → archive filesystem and export receipt. | 200 `HumanMoveCorpusExportReceipt`. | No principal; no CSRF registration. |
-| `GET /api/admin/human-move-distribution/corpus-artifacts/{contentDigest}` | `HumanMoveCorpusArtifactController`; digest path value → `HumanMoveCorpusArtifactService.verifiedArchivePath` → filesystem read as `application/octet-stream` resource. | 200 streamed `Resource`; missing artifact maps to 404. | No principal; no CSRF registration. |
-| `POST /api/admin/human-move-distribution/corpus-artifacts/verify` | `HumanMoveCorpusArtifactController`; multipart `artifact` plus `expectedDigest` query parameter → controller size check → `HumanMoveCorpusArtifactService.verify`; no publication/write path. | 200 empty body. Invalid/oversized artifact maps to 400. | No principal; no CSRF registration. |
-| `POST /api/admin/human-move-distribution/corpus-artifacts/import` | `HumanMoveCorpusImportController`; multipart `artifact` plus `expectedDigest` query parameter → `HumanMoveCorpusImportService.import` → verified artifact processing and transactional corpus publication. | 200 `HumanMoveCorpusImportReceipt`. | No principal; no CSRF registration. |
-| `POST /api/admin/human-move-distribution/corpus-artifacts/{runId}/purge` | `HumanMoveCorpusImportController`; UUID and `HumanMoveCorpusPurgeRequest` JSON (`contentDigest`) → `HumanMoveCorpusPurgeService.purge` → corpus persistence and archive lifecycle. | 200 `HumanMoveCorpusPurgeResult`. | No principal; no CSRF registration. |
-
 ## Configuration and operational dependencies
 
 | Concern | Current source/configuration |
@@ -449,10 +347,8 @@ only a URL prefix, not an access control.
 | Database/schema | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD` (required outside the `dev` and `local` profiles; the `DatasourcePasswordStartupGuard` environment post-processor refuses to start without it); Hibernate validates the schema and Flyway loads `V1__baseline.sql`. |
 | Chess.com PubAPI | `CHESS_PUBAPI_USERNAME` and `CHESS_PUBAPI_CONTACT` are required to build the User-Agent. `CHESS_PUBAPI_DELAY_MS`, `CHESS_PUBAPI_MAX_RETRIES`, `CHESS_PUBAPI_INITIAL_BACKOFF_MS`, and `CHESS_PUBAPI_MAX_BACKOFF_MS` control pacing/retries. Requests are globally serialized; 429 and selected transient 5xx responses are retried. |
 | Stockfish | `STOCKFISH_PATH` selects the executable. Import analysis uses depth 16 and an occurrence threshold of 5 by default; `ENGINE_ANALYSIS_MULTI_PV` sets candidate breadth. Continuation uses `ENGINE_CONTINUATION_MULTI_PV` and `ENGINE_CONTINUATION_MAX_EVAL_LOSS`; move exploration uses `ENGINE_EXPLORATION_MAX_EVAL_LOSS`. |
-| Human continuation | `human.continuation.min-observations` defaults to 10 observations before a stored human distribution is served; HUMAN mode falls back to ENGINE when the provider has no eligible moves. |
 | Sessions/CSRF | `CHESSPROBE_AUTH_COOKIE_SECURE`, `CHESSPROBE_AUTH_COOKIE_SAME_SITE`, `CHESSPROBE_AUTH_SESSION_IDLE_TIMEOUT`, `CHESSPROBE_AUTH_SESSION_ABSOLUTE_TIMEOUT`, and `CHESSPROBE_AUTH_DEV_MODE_ENABLED`; defaults are documented in `application.yml`. |
 | Practical ranking | `CHESS_WEAKNESS_PRACTICAL_*` settings control enablement, sample floor, comparator/confidence policy, observation window, and policy version. See [practical weakness prioritization](practical-weakness-prioritization.md). |
-| Corpus artifacts | `CHESSPROBE_CORPUS_ARCHIVE_ROOT`, `CHESSPROBE_CORPUS_MAX_ARCHIVE_BYTES`, `CHESSPROBE_CORPUS_MAX_EXPANDED_BYTES`, `CHESSPROBE_CORPUS_MAX_GAMES`, `CHESSPROBE_CORPUS_MAX_OBSERVATIONS`, `CHESSPROBE_CORPUS_MAX_RECORD_BYTES`, `CHESSPROBE_CORPUS_MULTIPART_MAX_FILE_SIZE`, and `CHESSPROBE_CORPUS_MULTIPART_MAX_REQUEST_SIZE` bound the filesystem and upload boundary. |
 | CORS | `AppConfig` allows credentialed requests from `http://localhost:3000` and `http://127.0.0.1:3000` with the configured API methods and headers. |
 
 Springdoc's generated Swagger UI/OpenAPI endpoints, including `/swagger-ui.html`

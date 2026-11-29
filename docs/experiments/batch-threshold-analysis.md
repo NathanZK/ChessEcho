@@ -1,5 +1,7 @@
 # Human Move Distribution Batch-Threshold Analysis
 
+> Historical: the Human Move Corpus subsystem this experiment used was retired in #833.
+
 ## Status
 
 This document records the completed result of the **batch-threshold analysis experiment**.
