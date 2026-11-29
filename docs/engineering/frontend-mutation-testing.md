@@ -2,7 +2,7 @@
 
 This guide documents the opt-in StrykerJS mutation testing integration for ChessProbe's Next.js/TypeScript frontend codebase (`frontend/`). Mutation testing evaluates unit test effectiveness by introducing synthetic faults (mutants) into source TypeScript code and checking whether existing Vitest suites fail (kill the mutant).
 
-StrykerJS is integrated strictly as an on-demand, local developer tool. It is completely isolated from default build and test lifecycles (`npm test`, `npm run lint`, `npx tsc --noEmit`, `npm run build`) and is never run in CI.
+StrykerJS runs on demand locally and weekly in a separate workflow (see [Scheduled Weekly Runs and Drift Tracking](mutation-testing.md#scheduled-weekly-runs-and-drift-tracking)). It is completely isolated from default build and test lifecycles (`npm test`, `npm run lint`, `npx tsc --noEmit`, `npm run build`) and is never run in PR CI.
 
 ---
 
