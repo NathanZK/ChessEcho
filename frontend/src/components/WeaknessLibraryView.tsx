@@ -53,7 +53,7 @@ export interface WeaknessLibraryViewProps {
 }
 
 // Transient failures (network, 5xx) are retried for ~15s; access or not-found errors stop at once.
-const MAX_DISCOVERY_POLL_FAILURES = 10;
+export const MAX_DISCOVERY_POLL_FAILURES = 10;
 const isTerminalPollError = (err: unknown) =>
   err instanceof DiscoveryApiError && [401, 403, 404].includes(err.status);
 

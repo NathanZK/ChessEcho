@@ -206,6 +206,68 @@ describe('Issue 98 — continuation loading state and request ownership', () => 
     expect(commits.length).toBe(commitsBeforeStaleSettle);
   });
 
+  it('Issue 864 — a late ENGINE response is ignored after switching to HUMAN on the same FEN', async () => {
+    const resolvers: Partial<Record<api.ContinuationMode, (value: api.ContinuationResponse) => void>> = {};
+    vi.mocked(api.fetchPuzzleContinuation).mockImplementation(
+      (_fen, mode) =>
+        new Promise((resolve) => {
+          resolvers[mode as api.ContinuationMode] = resolve;
+        })
+    );
+
+    const { result, rerender } = renderHook(
+      ({ mode }: { mode: api.ContinuationMode }) => usePuzzleContinuation(fen1, mode),
+      { initialProps: { mode: 'ENGINE' as api.ContinuationMode } }
+    );
+    await act(async () => {});
+
+    await act(async () => {
+      rerender({ mode: 'HUMAN' });
+    });
+
+    await act(async () => {
+      resolvers.ENGINE?.(responseFor(fen1, 'ENGINE', 'ENGINE'));
+    });
+    expect(result.current.response).toBeNull();
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => {
+      resolvers.HUMAN?.(responseFor(fen1, 'HUMAN', 'HUMAN'));
+    });
+    expect(result.current.response?.requestedMode).toBe('HUMAN');
+    expect(result.current.effectiveProvider).toBe('HUMAN');
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('Issue 864 — clearing the request ignores a response still in flight', async () => {
+    let resolveFetch: (value: api.ContinuationResponse | null) => void = () => {};
+    vi.mocked(api.fetchPuzzleContinuation).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+
+    const { result, rerender } = renderHook(
+      ({ fen }: { fen?: string }) => usePuzzleContinuation(fen, 'ENGINE'),
+      { initialProps: { fen: fen1 as string | undefined } }
+    );
+    await act(async () => {});
+
+    await act(async () => {
+      rerender({ fen: undefined });
+    });
+
+    await act(async () => {
+      resolveFetch(responseFor(fen1));
+    });
+
+    expect(result.current.response).toBeNull();
+    expect(result.current.selectedCandidate).toBeNull();
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBe(false);
+  });
+
   it('T14 — fetchContinuation("") is a complete no-op', async () => {
     const { result } = renderHook(() => usePuzzleContinuation());
 

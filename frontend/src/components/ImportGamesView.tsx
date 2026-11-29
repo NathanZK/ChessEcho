@@ -14,6 +14,7 @@ import {
 import { activeJobStore } from '../utils/browserStores';
 import { MonthPicker } from './MonthPicker';
 import { SectionHeader } from './SectionHeader';
+import { MAX_DISCOVERY_POLL_FAILURES } from './WeaknessLibraryView';
 
 export type AccountConnectionStatus = 'loading' | 'connected' | 'unconnected' | 'error';
 
@@ -130,9 +131,18 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
     }
   };
 
+  const notifyImportCompleted = () => {
+    const effectiveUser = username.trim() || connectedUsername;
+    if (onImportStarted && effectiveUser) {
+      onImportStarted(effectiveUser);
+    }
+  };
+
   const updateActiveJobRef = useRef(updateActiveJob);
+  const notifyImportCompletedRef = useRef(notifyImportCompleted);
   useEffect(() => {
     updateActiveJobRef.current = updateActiveJob;
+    notifyImportCompletedRef.current = notifyImportCompleted;
   });
 
   const prevPolledJobRef = useRef<{ jobId: string; status: string } | null>(
@@ -149,16 +159,27 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
   }, [connectedUsername]);
 
   // Resume polling on mount or tab change if activeJob is still processing
+  const polledJobId = activeJob?.jobId;
+  const shouldPoll =
+    activeJob?.status === 'QUEUED' ||
+    activeJob?.status === 'PROCESSING' ||
+    (activeJob?.status === 'COMPLETED' && activeJob?.analysisStatus === 'ANALYZING');
   useEffect(() => {
-    const isImportActive = activeJob?.status === 'QUEUED' || activeJob?.status === 'PROCESSING';
-    const isAnalysisInFlight =
-      activeJob?.status === 'COMPLETED' && activeJob?.analysisStatus === 'ANALYZING';
-    if (!activeJob || !(isImportActive || isAnalysisInFlight)) {
+    if (!polledJobId || !shouldPoll) {
       return;
     }
-    const interval = setInterval(async () => {
+    // One request at a time: the next poll is scheduled only after the previous one settles.
+    let cancelled = false;
+    let consecutiveFailures = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const scheduleNext = () => {
+      timer = setTimeout(poll, 2000);
+    };
+    const poll = async () => {
       try {
-        const statusUpdate = await pollJobStatus(activeJob.jobId);
+        const statusUpdate = await pollJobStatus(polledJobId);
+        if (cancelled) return;
+        consecutiveFailures = 0;
         updateActiveJobRef.current(statusUpdate);
         const previousJob = prevPolledJobRef.current;
         const justCompletedImport =
@@ -171,23 +192,21 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
           status: statusUpdate.status,
         };
         if (justCompletedImport) {
-          const effectiveUser = username.trim() || connectedUsername;
-          if (onImportStarted && effectiveUser) {
-            onImportStarted(effectiveUser);
-          }
+          notifyImportCompletedRef.current();
         }
         setPollingError(null);
         if (
-          statusUpdate.status === 'FAILED' ||
-          (statusUpdate.status === 'COMPLETED' && statusUpdate.analysisStatus !== 'ANALYZING')
+          statusUpdate.status !== 'FAILED' &&
+          (statusUpdate.status !== 'COMPLETED' || statusUpdate.analysisStatus === 'ANALYZING')
         ) {
-          clearInterval(interval);
+          scheduleNext();
         }
       } catch (err: unknown) {
+        if (cancelled) return;
         const msg = err instanceof Error ? err.message : 'Failed to poll job status';
         console.error('Error polling import job status:', err);
+        consecutiveFailures += 1;
         if (msg.includes('404') || msg.includes('401') || msg.includes('403')) {
-          clearInterval(interval);
           updateActiveJobRef.current(null);
           setErrorMessage(
             msg.includes('401') || msg.includes('403')
@@ -195,14 +214,23 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
               : 'Previous import job is no longer available. You can start a new import.'
           );
           setPollingError(null);
+        } else if (consecutiveFailures >= MAX_DISCOVERY_POLL_FAILURES) {
+          // Stop instead of polling an unreachable job forever.
+          setPollingError(`Stopped checking import status after repeated errors (${msg}). Refresh the page to check again.`);
         } else {
           setPollingError(msg);
+          scheduleNext();
         }
       }
-    }, 2000);
+    };
+    scheduleNext();
 
-    return () => clearInterval(interval);
-  }, [activeJob, connectedUsername, onImportStarted, username, connectedAccountId]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // connectedAccountId: a response requested for the previous account is ignored.
+  }, [polledJobId, shouldPoll, connectedAccountId]);
 
   const handleTimeControlToggle = (tc: string) => {
     if (timeControls.includes(tc)) {

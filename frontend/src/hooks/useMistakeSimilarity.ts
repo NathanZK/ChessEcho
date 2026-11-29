@@ -52,6 +52,9 @@ function useSimilaritySectionState(initialSections?: { structural?: boolean; dyn
     setDynamicResults(null);
     setStructuralError(null);
     setDynamicError(null);
+    // A search still in flight belongs to the previous key and will not clear these itself.
+    setIsSearchingStructural(false);
+    setIsSearchingDynamic(false);
   }, []);
 
   return {
@@ -76,6 +79,7 @@ function useInitialExpandedFetch(
   currentKeyRef: React.RefObject<string>,
   state: ReturnType<typeof useSimilaritySectionState>
 ) {
+  const { setStructuralResults, setDynamicResults, setStructuralError, setDynamicError } = state;
   useEffect(() => {
     let isMounted = true;
     if (!preMoveFen) return () => { isMounted = false; };
@@ -84,21 +88,22 @@ function useInitialExpandedFetch(
       querySimilarPositions(preMoveFen, mode, analysisId, accountId, guestUsername)
         .then((res) => {
           if (!isMounted || currentKeyRef.current !== requestKey) return;
-          if (mode === 'STRUCTURAL') state.setStructuralResults(res);
-          else state.setDynamicResults(res);
+          if (mode === 'STRUCTURAL') setStructuralResults(res);
+          else setDynamicResults(res);
         })
         .catch((err) => {
           if (!isMounted || currentKeyRef.current !== requestKey) return;
           const msg = err instanceof Error ? err.message : 'Failed to load positions';
-          if (mode === 'STRUCTURAL') state.setStructuralError(msg);
-          else state.setDynamicError(msg);
+          if (mode === 'STRUCTURAL') setStructuralError(msg);
+          else setDynamicError(msg);
         });
     };
 
     if (initialSections?.structural) run('STRUCTURAL');
     if (initialSections?.dynamic) run('DYNAMIC');
     return () => { isMounted = false; };
-  }, [initialSections?.structural, initialSections?.dynamic, preMoveFen, analysisId, accountId, guestUsername, currentKeyRef, state]);
+  }, [initialSections?.structural, initialSections?.dynamic, preMoveFen, analysisId, accountId, guestUsername, currentKeyRef,
+    setStructuralResults, setDynamicResults, setStructuralError, setDynamicError]);
 }
 
 function useSimilarityLoader(
@@ -147,14 +152,18 @@ export function useMistakeSimilarity(
 
   const [activeKey, setActiveKey] = useState(identityKey);
   const state = useSimilaritySectionState(initialSections);
+  // Restore applies only to the sections expanded at mount; toggles feed back into
+  // initialSections and must not refetch, and a key change collapses everything.
+  const [restoreSections, setRestoreSections] = useState(initialSections);
 
   if (identityKey !== activeKey) {
     setActiveKey(identityKey);
+    setRestoreSections(undefined);
     state.resetAll();
   }
 
   const loadMode = useSimilarityLoader(analysis.gameId, accountId, guestUsername, currentKeyRef, state);
-  useInitialExpandedFetch(preMoveFen, analysis.gameId, accountId, guestUsername, initialSections, currentKeyRef, state);
+  useInitialExpandedFetch(preMoveFen, analysis.gameId, accountId, guestUsername, restoreSections, currentKeyRef, state);
 
   const toggleSection = (mode: 'STRUCTURAL' | 'DYNAMIC') => {
     const isStruct = mode === 'STRUCTURAL';

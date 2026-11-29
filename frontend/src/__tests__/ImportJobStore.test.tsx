@@ -558,3 +558,130 @@ describe('Issue 803 — on-demand engine analysis trigger', () => {
     expect(screen.getByRole('button', { name: /Retry analysis/i })).toBeEnabled();
   });
 });
+
+describe('Issue 864 — import polling stays bounded and current', () => {
+  const processingJob: api.JobStatusResponse = {
+    jobId: 'job-864',
+    status: 'PROCESSING',
+    gamesImported: 0,
+    gamesSkipped: 0,
+  };
+
+  const deferred = () => {
+    let resolve: (value: api.JobStatusResponse) => void = () => {};
+    const promise = new Promise<api.JobStatusResponse>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  };
+
+  const advance = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  };
+
+  beforeEach(async () => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    vi.mocked(api.pollJobStatus).mockReset();
+    localStorage.setItem('chessecho_username', 'player1');
+    (await loadBrowserStores()).activeJobStore.set(processingJob);
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('never has two status requests in flight while a slow response is pending', async () => {
+    vi.mocked(api.pollJobStatus).mockImplementation(() => new Promise(() => {}));
+
+    render(<ImportGamesView connectedUsername="player1" />);
+    await advance(10000);
+
+    expect(api.pollJobStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a response that lands after unmount', async () => {
+    const slow = deferred();
+    vi.mocked(api.pollJobStatus).mockReturnValueOnce(slow.promise);
+    const onJobStatusUpdate = vi.fn();
+
+    const view = render(
+      <ImportGamesView connectedUsername="player1" onJobStatusUpdate={onJobStatusUpdate} />
+    );
+    await advance(2000);
+    view.unmount();
+
+    await act(async () => {
+      slow.resolve({ ...processingJob, status: 'COMPLETED', gamesImported: 9 });
+    });
+
+    expect(onJobStatusUpdate).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem('chessecho_active_job') ?? '{}').status).toBe('PROCESSING');
+  });
+
+  it('ignores a response that lands after the account is disconnected', async () => {
+    const slow = deferred();
+    vi.mocked(api.pollJobStatus).mockReturnValueOnce(slow.promise);
+
+    const view = render(<ImportGamesView connectedUsername="player1" />);
+    await advance(2000);
+    view.rerender(<ImportGamesView />);
+    expect(screen.getByText(/No Active Import Job/i)).toBeInTheDocument();
+
+    await act(async () => {
+      slow.resolve({ ...processingJob, gamesImported: 7 });
+    });
+    await advance(6000);
+
+    expect(screen.getByText(/No Active Import Job/i)).toBeInTheDocument();
+    expect(api.pollJobStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not keep polling the previous account job after switching account A to B', async () => {
+    const slow = deferred();
+    vi.mocked(api.pollJobStatus).mockReturnValueOnce(slow.promise);
+    const { activeJobStore } = await loadBrowserStores();
+
+    const view = render(<ImportGamesView connectedUsername="player1" connectedAccountId="acc-A" />);
+    await advance(2000);
+    // page.tsx clears the active job when the active account id changes.
+    act(() => {
+      activeJobStore.set(null);
+    });
+    view.rerender(<ImportGamesView connectedUsername="player2" connectedAccountId="acc-B" />);
+
+    await act(async () => {
+      slow.resolve({ ...processingJob, gamesImported: 3 });
+    });
+    await advance(6000);
+
+    expect(screen.getByText(/No Active Import Job/i)).toBeInTheDocument();
+    expect(api.pollJobStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops after a bounded number of consecutive failures and shows a message', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(api.pollJobStatus).mockRejectedValue(new Error('Failed to poll job status: 503'));
+
+    render(<ImportGamesView connectedUsername="player1" />);
+    await advance(60000);
+
+    expect(api.pollJobStatus).toHaveBeenCalledTimes(10);
+    expect(screen.getByRole('alert')).toHaveTextContent(/stopped checking/i);
+  });
+
+  it('does not restart polling when the username input changes', async () => {
+    vi.mocked(api.pollJobStatus).mockResolvedValue(processingJob);
+
+    render(<ImportGamesView connectedUsername="player1" />);
+    await advance(1500);
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. Hikaru/i), { target: { value: 'player1x' } });
+    await advance(500);
+
+    expect(api.pollJobStatus).toHaveBeenCalledTimes(1);
+  });
+});
