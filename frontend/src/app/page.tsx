@@ -46,6 +46,18 @@ export default function Home() {
   );
 
   const practiceActionsRef = React.useRef<PracticePuzzlesViewHandle | null>(null);
+  const mainRef = React.useRef<HTMLElement | null>(null);
+  const longDecisionScrollTopRef = React.useRef<number | null>(null);
+
+  // Restore the Decision Timing scroll offset when returning from the practice it launched.
+  React.useLayoutEffect(() => {
+    if (activeTab === 'puzzles') return;
+    const savedScrollTop = longDecisionScrollTopRef.current;
+    longDecisionScrollTopRef.current = null;
+    if (activeTab === 'long-decisions' && savedScrollTop !== null && mainRef.current) {
+      mainRef.current.scrollTop = savedScrollTop;
+    }
+  }, [activeTab]);
 
   const [activeJobStatus, setActiveJobStatus] = useState<JobStatusResponse | null>(null);
   const [weaknessRefreshKey, setWeaknessRefreshKey] = useState<number>(0);
@@ -195,8 +207,10 @@ export default function Home() {
   const handleLongDecisionExplorePosition = (
     occurrenceOrFen: LongDecisionOccurrence | string
   ): boolean => {
+    const scrollTop = mainRef.current?.scrollTop ?? 0;
     const success = practiceActionsRef.current?.exploreLongDecision(occurrenceOrFen) ?? false;
     if (success) {
+      longDecisionScrollTopRef.current = scrollTop;
       setHasLongDecisionReturnContext(true);
       changeTab('puzzles');
     }
@@ -348,6 +362,7 @@ export default function Home() {
 
       {/* Main Content Area */}
       <main
+        ref={mainRef}
         className={`flex-1 min-w-0 flex flex-col ${
           showingPositionProgress ? 'min-h-0' : ''
         } ${

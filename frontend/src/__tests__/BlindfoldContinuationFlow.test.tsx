@@ -147,9 +147,10 @@ const hideBoard = () => {
   fireEvent.click(hideButtons[0]);
 };
 
-const exploreBothSides = async () => {
+const exploreBothSides = () => {
   fireEvent.click(screen.getByRole('button', { name: /continue exploration/i }));
-  fireEvent.click(await screen.findByText('Play Both Sides'));
+  // Exploration opens vs ChessProbe; switch before its continuation request resolves.
+  fireEvent.click(screen.getByRole('button', { name: 'Play Both Sides' }));
 };
 
 describe('Blindfold continuation flow', () => {
@@ -207,17 +208,10 @@ describe('Blindfold continuation flow', () => {
     expect(revealBoard().dataset.position).toBe(SOLVED_FEN);
   });
 
-  it.each([
-    ['the wrong-move card', false],
-    ['Explore this decision', true],
-  ])('continues from the wrong-move position via %s', async (_label, viaExploration) => {
+  it('continues from the wrong-move position via the wrong-move card', async () => {
     await loadPuzzles();
     fireEvent.click(screen.getByTestId('drop-h7-h6'));
     await screen.findByText('Not the Recommended Move');
-    if (viaExploration) {
-      fireEvent.click(screen.getByRole('button', { name: 'Explore this decision' }));
-      await screen.findByText(/from h6/i);
-    }
 
     await enterBlindfold();
     expect(api.fetchPuzzleContinuation).toHaveBeenLastCalledWith(WRONG_FEN, 'ENGINE');
@@ -225,6 +219,22 @@ describe('Blindfold continuation flow', () => {
     vi.mocked(api.fetchPuzzleContinuation).mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
     expect(api.fetchPuzzleContinuation).toHaveBeenLastCalledWith(WRONG_FEN, 'ENGINE');
+  });
+
+  it('continues from the explored position after Explore this decision auto-plays the ChessProbe reply', async () => {
+    await loadPuzzles();
+    fireEvent.click(screen.getByTestId('drop-h7-h6'));
+    await screen.findByText('Not the Recommended Move');
+    fireEvent.click(screen.getByRole('button', { name: 'Explore this decision' }));
+    await screen.findByText(/from h6/i);
+
+    // Exploration starts vs ChessProbe: the reply is requested and played without a mode toggle.
+    await waitFor(() => expect(board().dataset.position).toBe(after(WRONG_FEN, 'Nf3')));
+    await waitFor(() => expect(blindfoldEntry()).toBeEnabled());
+
+    await enterBlindfold();
+    await screen.findByText('Your turn — enter SAN notation');
+    expect(revealBoard().dataset.position).toBe(after(WRONG_FEN, 'Nf3'));
   });
 
   it('continues from a historical-mistake position', async () => {

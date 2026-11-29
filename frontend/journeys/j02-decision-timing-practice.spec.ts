@@ -16,11 +16,11 @@ test.describe('Journey J02: Decision Timing Practice & Return Flow (UOBS-14)', (
 
     // 3. Verify Decision Timing header and populated cards
     await expect(page.getByRole('heading', { name: 'Decision Timing', level: 2 })).toBeVisible();
-    const exploreButton = page.getByRole('button', { name: /Explore this position/i });
-    await expect(exploreButton).toBeVisible();
+    const practiceButton = page.getByRole('button', { name: /Practice this decision/i });
+    await expect(practiceButton).toBeVisible();
 
-    // 4. Click explore to enter practice exploration shell
-    await exploreButton.click();
+    // 4. Click the timed practice action to enter the practice shell
+    await practiceButton.click();
 
     // 5. Verify transition to practice puzzles tab in practice mode
     await expect(page).toHaveURL(/#puzzles/);

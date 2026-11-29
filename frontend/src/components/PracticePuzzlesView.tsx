@@ -531,6 +531,8 @@ export function PracticePuzzlesView({
     timerSubmissionError,
   ]);
 
+  const lineExplorationRef = React.useRef<ReturnType<typeof useLineExploration> | null>(null);
+
   const restoreExplorationReturnSnapshot = React.useCallback((returnSnapshot: LongDecisionReturnSnapshot) => {
     setActivePuzzle(returnSnapshot.activePuzzle);
     setCurrentPuzzleIndex(returnSnapshot.currentPuzzleIndex);
@@ -554,6 +556,7 @@ export function PracticePuzzlesView({
     setTimerAllowedMs(returnSnapshot.timerAllowedMs);
     setTimerExpired(returnSnapshot.timerExpired);
     setTimerSubmissionError(returnSnapshot.timerSubmissionError);
+    lineExplorationRef.current?.resetExploration();
     timerAttemptRef.current = returnSnapshot.timerAttempt;
     timerRef.current = returnSnapshot.timerAttempt?.timer ?? null;
     if (returnSnapshot.timerWasRunning) {
@@ -569,8 +572,6 @@ export function PracticePuzzlesView({
   const handleFeedbackChange = React.useCallback((nextFeedback: PuzzleFeedbackState) => {
     setFeedback(nextFeedback);
   }, []);
-
-  const lineExplorationRef = React.useRef<ReturnType<typeof useLineExploration> | null>(null);
 
   const resetPuzzleInteractionState = React.useCallback((puzzle: Puzzle) => {
     const initialEval = puzzle.evalCp ?? 35;
@@ -752,6 +753,7 @@ export function PracticePuzzlesView({
       }
       suppliedPositionCounterRef.current += 1;
       blindfold.exit();
+      lineExplorationRef.current?.resetExploration();
       if (source === 'long-decision') {
         setTimerMode('STOPWATCH');
         setTimerElapsedMs(0);

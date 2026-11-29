@@ -246,6 +246,12 @@ export function useLineExploration({
     }
   }, [evalEntry, onUpdateEval]);
 
+  const isOpponentTurnAt = (fen: string): boolean => {
+    const isWhiteTurn = fen.split(' ')[1] === 'w';
+    const isUserWhite = activePuzzle?.playerColor === 'WHITE';
+    return isWhiteTurn !== isUserWhite;
+  };
+
   const handleExplorationPlayModeChange = (mode: ExplorationPlayMode) => {
     setExplorationPlayMode(mode);
     setPendingContinuationCandidate(null);
@@ -256,18 +262,8 @@ export function useLineExploration({
 
     if (mode === 'BOTH_SIDES') {
       setRequestedContinuationFen(undefined);
-    } else {
-      if (activePuzzle && currentBoardFen) {
-        const fenColor = currentBoardFen.split(' ')[1];
-        const isWhiteTurn = fenColor === 'w';
-        const isUserWhite = activePuzzle.playerColor === 'WHITE';
-        const isOpponentTurn = isWhiteTurn !== isUserWhite;
-        if (isOpponentTurn) {
-          setRequestedContinuationFen(currentBoardFen);
-        } else {
-          setRequestedContinuationFen(undefined);
-        }
-      }
+    } else if (activePuzzle && currentBoardFen) {
+      setRequestedContinuationFen(isOpponentTurnAt(currentBoardFen) ? currentBoardFen : undefined);
     }
   };
 
@@ -310,7 +306,8 @@ export function useLineExploration({
     feedback?: { isBest: boolean; loss: number; evalCp?: number | null; fromFen?: string; bestMove?: string }
   ) => {
     if (explorationPlayMode === 'CHESSPROBE') {
-      setRequestedContinuationFen(nextFen);
+      // Only ask ChessProbe to reply when the move handed the turn to the opponent.
+      setRequestedContinuationFen(isOpponentTurnAt(nextFen) ? nextFen : undefined);
       setLastContinuationCandidates(null);
     } else {
       setRequestedContinuationFen(undefined);
@@ -361,7 +358,7 @@ export function useLineExploration({
   };
 
   const handleEnterExploration = (
-    initialMode?: ExplorationPlayMode,
+    initialMode: ExplorationPlayMode = 'CHESSPROBE',
     decisionMove?: string,
     baselineFenOverride?: string,
     baselineEvalOverride?: number,
@@ -383,7 +380,7 @@ export function useLineExploration({
     }
     setExplorationEvalMap(initialMap);
 
-    if (initialMode === 'CHESSPROBE') {
+    if (initialMode === 'CHESSPROBE' && baselineFen && isOpponentTurnAt(baselineFen)) {
       setRequestedContinuationFen(baselineFen);
     } else {
       setRequestedContinuationFen(undefined);

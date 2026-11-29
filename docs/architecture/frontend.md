@@ -174,10 +174,14 @@ the selected account UUID. A result is an individual position occurrence whose
 derived decision duration falls within the selected severity band. The UI displays the
 duration, board/position, move, color, opponent, date, ply, and game link.
 Occurrences remain individually pageable and are not grouped. Long decision
-time is not presented as move quality; no engine evaluation or training action
-is part of this view. Each occurrence can launch Line Exploration from its
-returned pre-move FEN; the historical move and game link remain context and are
-not used as an answer or position reconstruction.
+time is not presented as move quality; the list itself runs no engine
+evaluation. Each occurrence's "Practice this decision" action opens a timed
+(Stopwatch) practice from its returned pre-move FEN, whose elapsed time is
+compared with the historical decision time; the historical move and game link
+remain context and are not used as an answer or position reconstruction.
+Leaving that practice (or Line Exploration entered from it) returns to this view
+with its filters, results, and `<main>` scroll offset intact; starting another
+practice always begins with Line Exploration reset.
 
 The view distinguishes session/account loading, account-loading errors,
 unconnected accounts, search loading, empty results, request errors, and
@@ -375,10 +379,13 @@ flowchart TB
   bothSides["Both Sides"] -->|"no automatic<br/>continuation"| explore
 ```
 
-- **ChessProbe** requests candidates from
-  `GET /api/puzzles/continuation`; the frontend selects a candidate and applies
-  the move to its board state. User exploration moves are evaluated through
-  `GET /api/puzzles/evaluate-move`.
+- **ChessProbe** is the mode exploration starts in when the entry point names
+  none (e.g. "Continue Exploration" / "Explore this decision"). It requests
+  candidates from `GET /api/puzzles/continuation` only when the opponent is to
+  move, on entry and after each user move; the frontend selects a candidate and
+  applies the move to its board state. User exploration moves are evaluated
+  through `GET /api/puzzles/evaluate-move`. A reply that lands after a switch to
+  another mode is discarded.
 - **Both Sides** keeps both players' moves local and does not request an
   automatic continuation, but evaluates moves through the same evaluation
   endpoint.

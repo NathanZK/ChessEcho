@@ -192,7 +192,7 @@ describe('user-supplied position exploration', () => {
       'SIGNIFICANT',
     ));
     expect(await screen.findByText('e5')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Explore this position' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Practice this decision' }));
 
     expect(getVisibleBoard()).toHaveAttribute('data-position', BLACK_TO_MOVE_FEN);
     // Opened in the main puzzle experience, not raw Line Exploration
@@ -219,6 +219,109 @@ describe('user-supplied position exploration', () => {
     expect(screen.getByLabelText('Severity')).toHaveValue('SIGNIFICANT');
     expect(screen.getByText('e5')).toBeInTheDocument();
     expect(api.submitTrainingAttempt).not.toHaveBeenCalled();
+  });
+
+  it('starts a fresh timed practice after leaving Decision Timing practice mid-exploration', async () => {
+    vi.mocked(api.fetchCurrentSession).mockResolvedValue({ status: 'authenticated', userId: 'alice' });
+    vi.mocked(api.fetchAccounts).mockResolvedValue([
+      { id: 'account-a', username: 'fixture', platform: 'CHESS_COM' },
+    ]);
+    vi.mocked(api.fetchLongDecisions).mockResolvedValue({
+      content: [{
+        id: 'occurrence-a',
+        positionId: 'position-a',
+        fen: BLACK_TO_MOVE_FEN,
+        playerColor: 'BLACK',
+        plyNumber: 2,
+        movePlayed: 'e5',
+        decisionTimeMs: 45_000,
+        timeControl: 'RAPID',
+        severity: 'SIGNIFICANT',
+        platformGameId: 'game-a',
+        playedAt: '2026-02-03T12:00:00Z',
+        opponentUsername: 'opponent',
+      }],
+      page: 0,
+      size: 20,
+      totalElements: 1,
+      totalPages: 1,
+      hasNext: false,
+    });
+    activeTabStore.set('long-decisions');
+    render(<Home />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Practice this decision' }));
+    fireEvent.click(within(getVisibleBoard()).getByTestId('play-black-c5'));
+    fireEvent.click(await screen.findByRole('button', { name: /Continue Exploration/i }));
+    expect(screen.getByRole('button', { name: 'Line Exploration' })).toBeInTheDocument();
+
+    // Leave through the practice header instead of the workbench Exit button
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Decision Timing' }));
+    expect(screen.getByRole('region', { name: /Decision Timing|Long Decisions/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Practice this decision' }));
+    expect(getVisibleBoard()).toHaveAttribute('data-position', BLACK_TO_MOVE_FEN);
+    expect(screen.getByText(/Find Black's best move/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Line Exploration' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['practice', false],
+    ['Line Exploration', true],
+  ])('preserves Decision Timing filters, results and scroll position when returning from %s', async (_label, viaExploration) => {
+    vi.mocked(api.fetchCurrentSession).mockResolvedValue({ status: 'authenticated', userId: 'alice' });
+    vi.mocked(api.fetchAccounts).mockResolvedValue([
+      { id: 'account-a', username: 'fixture', platform: 'CHESS_COM' },
+    ]);
+    vi.mocked(api.fetchLongDecisions).mockResolvedValue({
+      content: [{
+        id: 'occurrence-a',
+        positionId: 'position-a',
+        fen: BLACK_TO_MOVE_FEN,
+        playerColor: 'BLACK',
+        plyNumber: 2,
+        movePlayed: 'e5',
+        decisionTimeMs: 45_000,
+        timeControl: 'BLITZ',
+        severity: 'SIGNIFICANT',
+        platformGameId: 'game-a',
+        playedAt: '2026-02-03T12:00:00Z',
+        opponentUsername: 'opponent',
+      }],
+      page: 0,
+      size: 20,
+      totalElements: 1,
+      totalPages: 1,
+      hasNext: false,
+    });
+    activeTabStore.set('long-decisions');
+    render(<Home />);
+
+    await waitFor(() => expect(api.fetchAccounts).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText('Time control'), { target: { value: 'BLITZ' } });
+    fireEvent.change(screen.getByLabelText('Severity'), { target: { value: 'SIGNIFICANT' } });
+    expect(await screen.findByText('e5')).toBeInTheDocument();
+    const searchCount = vi.mocked(api.fetchLongDecisions).mock.calls.length;
+
+    const main = screen.getByRole('main');
+    main.scrollTop = 480;
+    fireEvent.click(screen.getByRole('button', { name: 'Practice this decision' }));
+    expect(screen.getByRole('button', { name: 'Practice Puzzles' })).toBeInTheDocument();
+    main.scrollTop = 0;
+    if (viaExploration) {
+      fireEvent.click(within(getVisibleBoard()).getByTestId('play-black-c5'));
+      fireEvent.click(await screen.findByRole('button', { name: /Continue Exploration/i }));
+      expect(screen.getByRole('button', { name: 'Line Exploration' })).toBeInTheDocument();
+    }
+
+    fireEvent.click(screen.getByTitle('Exit Exploration'));
+
+    expect(screen.getByRole('region', { name: /Decision Timing|Long Decisions/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('Time control')).toHaveValue('BLITZ');
+    expect(screen.getByLabelText('Severity')).toHaveValue('SIGNIFICANT');
+    expect(screen.getByText('e5')).toBeInTheDocument();
+    expect(api.fetchLongDecisions).toHaveBeenCalledTimes(searchCount);
+    await waitFor(() => expect(main.scrollTop).toBe(480));
   });
 
   it('restores the selected puzzle board history and feedback after Long Decisions exploration', async () => {
@@ -283,7 +386,7 @@ describe('user-supplied position exploration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Explore \/ Tools/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: /Decision Timing|Long Decisions/i }));
     await screen.findByText('e5');
-    fireEvent.click(screen.getByRole('button', { name: 'Explore this position' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Practice this decision' }));
     expect(pauseStopwatch).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Practice Puzzles' })).toBeInTheDocument();
     fireEvent.click(screen.getByTitle('Exit Exploration'));
@@ -360,9 +463,9 @@ describe('user-supplied position exploration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Explore \/ Tools/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: /Decision Timing|Long Decisions/i }));
     await screen.findByText('e5');
-    fireEvent.click(screen.getByRole('button', { name: 'Explore this position' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Practice this decision' }));
 
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not start exploration');
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not start practice');
     expect(screen.getByRole('region', { name: /Decision Timing|Long Decisions/ })).toBeInTheDocument();
     expect(screen.getByText('e5')).toBeInTheDocument();
     expect(api.submitTrainingAttempt).not.toHaveBeenCalled();
