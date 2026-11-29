@@ -108,6 +108,13 @@ test.describe('End-to-End Remediation Verification Suite (Issue #801)', () => {
     await page.screenshot({ path: screenshot3Path, fullPage: true });
     console.log(`[E2E] Saved ${screenshot3Path}`);
 
+    // Import no longer runs Stockfish (#803); start engine analysis explicitly and wait for it.
+    console.log('[E2E] Triggering engine analysis for the imported games');
+    const analyzeButton = page.getByRole('button', { name: /Analyze imported positions/i });
+    await expect(analyzeButton).toBeEnabled({ timeout: 15_000 });
+    await analyzeButton.click();
+    await expect(page.getByText('Analysis complete.')).toBeVisible({ timeout: 60_000 });
+
     // -------------------------------------------------------------------------
     // 4. WEAKNESSES VIEW & POPULATION
     // -------------------------------------------------------------------------

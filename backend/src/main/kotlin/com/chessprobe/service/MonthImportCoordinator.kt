@@ -13,13 +13,11 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
-import java.util.UUID
 
 data class ImportMonthResult(
     val imported: Int,
     val skipped: Int,
     val processed: Int,
-    val affectedPositionIds: Set<UUID>,
     val wasCapTruncated: Boolean,
 )
 
@@ -45,7 +43,7 @@ class MonthImportCoordinator(
         log.debug("Fetching games from $archiveUrl")
         val rawGames =
             chessComClient.fetchMonthlyGames(archiveUrl)
-                ?: return ImportMonthResult(0, 0, 0, emptySet(), false)
+                ?: return ImportMonthResult(0, 0, 0, false)
 
         val existingUrls = fetchExistingUrls(account, rawGames)
         val staging = stageGames(account, rawGames, existingUrls, request, remainingCap)
@@ -61,19 +59,17 @@ class MonthImportCoordinator(
                 gamesToSave = staging.gamesToSave,
             )
 
-        val affectedPositionIds =
-            derivedProcessingCoordinator.processDerivedGames(
-                account,
-                initiatingUser,
-                savedGamesAndArchive.first,
-                savedGamesAndArchive.second,
-            )
+        derivedProcessingCoordinator.processDerivedGames(
+            account,
+            initiatingUser,
+            savedGamesAndArchive.first,
+            savedGamesAndArchive.second,
+        )
 
         return ImportMonthResult(
             staging.gamesToSave.size,
             staging.skipped,
             rawGames.size,
-            affectedPositionIds,
             staging.wasCapTruncated,
         )
     }

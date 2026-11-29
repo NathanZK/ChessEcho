@@ -7,7 +7,6 @@ import com.chessprobe.domain.PlayerColor
 import com.chessprobe.domain.Position
 import com.chessprobe.dto.ImportGamesRequest
 import com.chessprobe.integration.service.GameImportServiceBaseIntegrationTest
-import com.chessprobe.service.AnalysisOutcome
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -39,7 +38,6 @@ class ParallelGameImportConcurrencyTest : GameImportServiceBaseIntegrationTest()
     @Test
     fun `parallel import jobs verify primary key uniqueness, complete records, referential integrity, and tenant ownership`() {
         setupMockChessComClient()
-        whenever(engineAnalysisOrchestrator.analyzeAffectedPositions(any())).thenReturn(AnalysisOutcome())
 
         val jobA = gameImportService.createImportJob(createImportRequest("hikaru"))
         val jobB = gameImportService.createImportJob(createImportRequest("magnus"))

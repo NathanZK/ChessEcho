@@ -40,7 +40,7 @@ test.describe('Journeys J06-J07: Game Import and Analysis Pipeline', () => {
     await usernameInput.fill('carlsen');
 
     // 4. Submit import job
-    const startButton = page.getByRole('button', { name: /Start Import & Engine Analysis/i });
+    const startButton = page.getByRole('button', { name: /Start Import/i });
     await expect(startButton).toBeEnabled();
     await startButton.click();
 
@@ -91,7 +91,7 @@ test.describe('Journeys J06-J07: Game Import and Analysis Pipeline', () => {
     await expect(usernameInput).toHaveValue(DEFAULT_MOCK_ACCOUNT.username);
 
     // 4. Submit import
-    const startButton = page.getByRole('button', { name: /Start Import & Engine Analysis/i });
+    const startButton = page.getByRole('button', { name: /Start Import/i });
     await expect(startButton).toBeEnabled();
     await startButton.click();
 
@@ -111,7 +111,7 @@ test.describe('Journeys J06-J07: Game Import and Analysis Pipeline', () => {
 
     // 3. Fill username and submit
     await page.getByLabel('Chess.com Username').fill('carlsen');
-    await page.getByRole('button', { name: /Start Import & Engine Analysis/i }).click();
+    await page.getByRole('button', { name: /Start Import/i }).click();
 
     // 4. Verify conflict error banner renders without crashing
     const alertBanner = page.locator('div[role="alert"]:not(#__next-route-announcer__)');
@@ -119,6 +119,6 @@ test.describe('Journeys J06-J07: Game Import and Analysis Pipeline', () => {
     await expect(alertBanner).toContainText('Active import job already in progress');
 
     // 5. Verify start button remains present and usable
-    await expect(page.getByRole('button', { name: /Start Import & Engine Analysis/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Start Import/i })).toBeVisible();
   });
 });

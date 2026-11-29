@@ -11,8 +11,10 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.io.BufferedReader
 import java.io.File
+import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -89,6 +91,7 @@ class StockfishService(
     val properties: StockfishProperties = StockfishProperties(),
     val processStarter: (List<String>) -> Process = { ProcessBuilder(it).start() },
     private val binaryDigestProvider: (() -> String)? = null,
+    private val engineResponseTimeoutMs: Long = DEFAULT_ENGINE_RESPONSE_TIMEOUT_MS,
 ) {
     private val logger = LoggerFactory.getLogger(StockfishService::class.java)
 
@@ -147,13 +150,13 @@ class StockfishService(
         val rankMap =
             try {
                 sendCommand("uci")
-                waitForToken(reader, "uciok")
+                waitForToken(process, reader, "uciok")
                 sendCommand("setoption name MultiPV value $multiPv")
                 sendCommand("isready")
-                waitForToken(reader, "readyok")
+                waitForToken(process, reader, "readyok")
                 sendCommand("position fen $fen")
                 sendCommand("go depth $depth")
-                collectMultiPvRanks(reader)
+                collectMultiPvRanks(process, reader)
             } finally {
                 terminateProcess(process, ::sendCommand)
             }
@@ -309,11 +312,13 @@ class StockfishService(
         }
 
         private fun performHandshake() {
+            val proc = process ?: throw IOException("Stockfish process not available")
+            val r = reader ?: throw IOException("Stockfish reader not available")
             sendCommand("uci")
-            waitForToken(reader!!, "uciok")
+            waitForToken(proc, r, "uciok")
             sendCommand("setoption name MultiPV value $multiPv")
             sendCommand("isready")
-            waitForToken(reader!!, "readyok")
+            waitForToken(proc, r, "readyok")
         }
 
         fun searchPosition(
@@ -350,6 +355,7 @@ class StockfishService(
                 logger.debug("Search timed out, recovering via watchdog: {}", e.message)
                 recoverFromTimeout(searchFuture, options.drainTimeoutMs)
             } catch (e: Exception) {
+                if (e is InterruptedException) Thread.currentThread().interrupt()
                 logger.warn("Search execution failed", e)
                 destroyProcess()
                 ContinuationResult(SearchStatus.FAILED, 0, emptyList())
@@ -365,6 +371,7 @@ class StockfishService(
                 val (depth, _) = searchFuture.get(drainTimeoutMs, TimeUnit.MILLISECONDS)
                 ContinuationResult(SearchStatus.INTERRUPTED, depth, emptyList())
             } catch (e: Exception) {
+                if (e is InterruptedException) Thread.currentThread().interrupt()
                 logger.warn("recoverFromTimeout failed: ${e::class.java.simpleName}: ${e.message}", e)
                 destroyProcess()
                 ContinuationResult(SearchStatus.FAILED, 0, emptyList())
@@ -399,6 +406,9 @@ class StockfishService(
                         p.waitFor(1, TimeUnit.SECONDS)
                     }
                 }
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                logger.debug("Interrupted while closing Stockfish batch session", e)
             } catch (_: Exception) {
             } finally {
                 if (process?.isAlive == true) {
@@ -408,36 +418,60 @@ class StockfishService(
         }
     }
 
+    /**
+     * Runs a blocking engine read on [engineExecutor], bounded by [engineResponseTimeoutMs], mirroring the
+     * batch session's watchdog. On timeout or interrupt the process is destroyed forcibly, which unblocks the
+     * pending readLine; the interrupt flag is restored before rethrowing.
+     */
+    private fun <T> awaitEngine(
+        process: Process,
+        read: () -> T,
+    ): T {
+        val future = engineExecutor.submit(java.util.concurrent.Callable { read() })
+        return try {
+            future.get(engineResponseTimeoutMs, TimeUnit.MILLISECONDS)
+        } catch (e: TimeoutException) {
+            process.destroyForcibly()
+            future.cancel(true)
+            throw IOException("Stockfish did not respond within ${engineResponseTimeoutMs}ms", e)
+        } catch (e: InterruptedException) {
+            process.destroyForcibly()
+            future.cancel(true)
+            Thread.currentThread().interrupt()
+            throw e
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
+
     private fun waitForToken(
+        process: Process,
         reader: BufferedReader,
         token: String,
-    ) {
+    ) = awaitEngine(process) {
         while (true) {
-            val line = reader.readLine() ?: break
+            val line = reader.readLine() ?: throw IOException("Stockfish closed its output before '$token'")
             if (line == token) break
         }
     }
 
-    private fun collectMultiPvRanks(reader: BufferedReader): Map<Int, Pair<String, EvalScore>> {
-        val rankMap = mutableMapOf<Int, Pair<String, EvalScore>>()
-        while (true) {
-            val line = reader.readLine() ?: break
-
-            if (line.startsWith("info ") && line.contains(" multipv ")) {
-                val parsed = parseMultiPvLine(line)
-                if (parsed != null) {
-                    val (rank, uciMove, score) = parsed
-                    rankMap[rank] = Pair(uciMove, score)
+    private fun collectMultiPvRanks(
+        process: Process,
+        reader: BufferedReader,
+    ): Map<Int, Pair<String, EvalScore>> =
+        awaitEngine(process) {
+            val rankMap = mutableMapOf<Int, Pair<String, EvalScore>>()
+            while (true) {
+                val line = reader.readLine() ?: throw IOException("Stockfish closed its output before bestmove")
+                if (line.startsWith("info ") && line.contains(" multipv ")) {
+                    parseMultiPvLine(line)?.let { (rank, uciMove, score) -> rankMap[rank] = Pair(uciMove, score) }
                 }
+                if (line.startsWith("bestmove")) break
             }
-
-            if (line.startsWith("bestmove")) {
-                break
-            }
+            rankMap
         }
-        return rankMap
-    }
 
+    /** Sends `quit`, waits briefly for a clean exit, then always destroys the process. Never throws. */
     private fun terminateProcess(
         process: Process,
         sendCommand: (String) -> Unit,
@@ -445,10 +479,13 @@ class StockfishService(
         try {
             sendCommand("quit")
             process.waitFor(5, TimeUnit.SECONDS)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            logger.debug("Interrupted while waiting for Stockfish to quit", e)
+        } catch (e: IOException) {
+            logger.debug("Failed to send quit to Stockfish", e)
         } finally {
-            if (process.isAlive) {
-                process.destroyForcibly()
-            }
+            process.destroyForcibly()
         }
     }
 
@@ -530,11 +567,7 @@ class StockfishService(
             }
         }
 
-        sendCommand("quit")
-        process.waitFor(5, TimeUnit.SECONDS)
-        if (process.isAlive) {
-            process.destroyForcibly()
-        }
+        terminateProcess(process, ::sendCommand)
         return results
     }
 
@@ -565,21 +598,13 @@ class StockfishService(
                 writer.flush()
             }
 
-            sendCommand("uci")
-            var line: String?
-            while (true) {
-                line = reader.readLine()
-                if (line == "uciok" || line == null) break
+            try {
+                sendCommand("uci")
+                waitForToken(process, reader, "uciok")
+                return awaitEngine(process) { runGoDepth(fen, uciMove, depth, reader, ::sendCommand) }
+            } finally {
+                terminateProcess(process, ::sendCommand)
             }
-
-            val moveAnalysis = runGoDepth(fen, uciMove, depth, reader, ::sendCommand)
-
-            sendCommand("quit")
-            process.waitFor(5, TimeUnit.SECONDS)
-            if (process.isAlive) {
-                process.destroyForcibly()
-            }
-            return moveAnalysis
         } catch (e: Exception) {
             logger.error("Failed to evaluate single move $sanMove in FEN $fen", e)
             return null
@@ -663,7 +688,8 @@ class StockfishService(
                 context.start()
                 context.send("uci\nsetoption name Threads value $UCI_THREADS\nsetoption name Hash value $UCI_HASH_MB")
                 context.send("setoption name Ponder value $UCI_PONDER\nisready")
-                context.reader?.let { waitForToken(it, "readyok") }
+                val proc = context.process ?: throw IOException("Stockfish process not available")
+                context.reader?.let { waitForToken(proc, it, "readyok") }
                 context.send("position fen $fen\ngo depth $targetDepth")
                 val future =
                     engineExecutor.submit(
@@ -671,6 +697,7 @@ class StockfishService(
                     )
                 future.get(timeoutMs, TimeUnit.MILLISECONDS)
             } catch (e: Exception) {
+                if (e is InterruptedException) Thread.currentThread().interrupt()
                 logger.warn("analyzeFullPv failed for FEN {}", fen, e)
                 FullPvAnalysisResult(0, emptyList())
             } finally {
@@ -718,6 +745,7 @@ class StockfishService(
             logger.debug("Forcing PV search timed out after {}ms for FEN {}", options.timeoutMs, fen, e)
             buildFallbackResult(fen, TerminationReason.TIMEOUT)
         } catch (e: Exception) {
+            if (e is InterruptedException) Thread.currentThread().interrupt()
             task.cancel(true)
             context.close()
             logger.warn("Forcing PV search failed for FEN {}", fen, e)
@@ -889,6 +917,9 @@ class StockfishService(
         const val UCI_THREADS: Int = 1
         const val UCI_HASH_MB: Int = 16
         const val UCI_PONDER: Boolean = false
+
+        /** Upper bound for one engine read phase (handshake or one search) before the process is killed. */
+        const val DEFAULT_ENGINE_RESPONSE_TIMEOUT_MS: Long = 60_000L
 
         fun resolveExecutableFile(command: String): File? = StockfishExecutableResolver.resolveExecutableFile(command)
 

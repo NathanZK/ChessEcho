@@ -22,7 +22,6 @@ import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.repository.UserPositionStatsRepository
 import com.chessprobe.repository.UserPositionWeaknessRepository
 import com.chessprobe.service.auth.AuthenticatedPrincipal
-import com.chessprobe.service.clustering.DynamicContinuationCoordinator
 import com.chessprobe.service.similarity.DynamicSimilarityCache
 import com.chessprobe.service.similarity.PositionSimilarityCache
 import com.chessprobe.service.weakness.RecurringWeaknessDiscoveryService
@@ -52,7 +51,6 @@ class GameImportService(
     private val userPositionStatsRepository: UserPositionStatsRepository,
     private val positionOccurrenceRepository: PositionOccurrenceRepository,
     private val positionRepository: PositionRepository,
-    private val engineAnalysisOrchestrator: EngineAnalysisOrchestrator,
     private val transactionTemplate: TransactionTemplate,
     private val accountOwnershipService: AccountOwnershipService,
     private val engineAnalysisRepository: EngineAnalysisRepository,
@@ -65,8 +63,6 @@ class GameImportService(
     private val dynamicSimilarityCache: DynamicSimilarityCache? = null,
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private val recurringWeaknessDiscoveryService: RecurringWeaknessDiscoveryService? = null,
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private val dynamicContinuationCoordinator: DynamicContinuationCoordinator? = null,
     @Value("\${chessprobe.import.derived-game-batch-size:1000}")
     private val derivedGameBatchSize: Int = DerivedProcessingCoordinator.DEFAULT_DERIVED_GAME_BATCH_SIZE,
     userPositionStatsBatchService: UserPositionStatsBatchService? = null,
@@ -176,8 +172,8 @@ class GameImportService(
     /**
      * Asynchronously executes a game import job by ID.
      * Loads the AsyncJob, fetches archive index, filters out completed past archives,
-     * fetches unimported past months + current month, parses positions, updates UserPositionStats,
-     * and triggers engine analysis orchestration for affected positions.
+     * fetches unimported past months + current month, parses positions and updates UserPositionStats.
+     * Engine analysis is never started here; it is requested explicitly via AnalysisTriggerService.
      *
      * Transaction boundaries are explicitly managed via TransactionTemplate around database operations,
      * ensuring no database transaction remains open during external HTTP calls to Chess.com.
@@ -191,8 +187,7 @@ class GameImportService(
         log.info("Starting import job ${job.id} for account ${account.id}")
 
         try {
-            val affectedPositionIds = importJobArchives(claim, job, account, request)
-            finalizeEngineAnalysis(claim, job, request, affectedPositionIds)
+            importJobArchives(claim, job, account, request)
         } catch (ex: Exception) {
             log.error("Import job ${job.id} failed", ex)
             transactionTemplate.executeWithoutResult {
@@ -210,7 +205,7 @@ class GameImportService(
         job: AsyncJob,
         account: ChessAccount,
         request: ImportGamesRequest,
-    ): Set<UUID> {
+    ) {
         val archiveUrls = fetchArchiveUrls(account.username, job.fromDate, job.toDate)
         val alreadyImportedArchives = fetchImportedArchives(account)
         val currentYearMonth = YearMonth.now(ZoneOffset.UTC).toString()
@@ -220,7 +215,6 @@ class GameImportService(
         var processed = 0
         var eligibleSelected = job.eligibleGamesSelected
         val maxEligible = job.maxEligibleGames
-        val allAffectedPositionIds = mutableSetOf<UUID>()
 
         for (archiveUrl in archiveUrls) {
             if (maxEligible != null && eligibleSelected >= maxEligible) break
@@ -239,7 +233,7 @@ class GameImportService(
                 )
                 skipped += importedArchive.gameCount
                 processed += importedArchive.gameCount
-                allAffectedPositionIds.addAll(derivedProcessingCoordinator.processDerivedArchive(account, job.appUser, importedArchive))
+                derivedProcessingCoordinator.processDerivedArchive(account, job.appUser, importedArchive)
                 transactionTemplate.executeWithoutResult {
                     persistImportProgress(claim, imported, skipped, processed, eligibleSelected)
                 }
@@ -252,7 +246,6 @@ class GameImportService(
             skipped += res.skipped
             processed += res.processed
             eligibleSelected += res.imported
-            allAffectedPositionIds.addAll(res.affectedPositionIds)
             transactionTemplate.executeWithoutResult {
                 persistImportProgress(claim, imported, skipped, processed, eligibleSelected)
             }
@@ -260,7 +253,6 @@ class GameImportService(
 
         completeJobImport(claim, imported, skipped, processed, eligibleSelected)
         log.info("Import job {} completed: {} imported, {} already imported / skipped", job.id, imported, skipped)
-        return allAffectedPositionIds
     }
 
     private fun parseArchiveYearMonth(archiveUrl: String): String {
@@ -286,46 +278,9 @@ class GameImportService(
             current.gamesSkipped = skipped
             current.gamesProcessed = processed
             current.eligibleGamesSelected = eligibleSelected
-            current.analysisStatus = "ANALYZING"
+            current.workerToken = null
+            current.leaseExpiresAt = null
             updateJobStatus(current, "COMPLETED")
-        }
-    }
-
-    private fun finalizeEngineAnalysis(
-        claim: AsyncJobClaim,
-        job: AsyncJob,
-        request: ImportGamesRequest,
-        affectedPositionIds: Set<UUID>,
-    ) {
-        try {
-            if (affectedPositionIds.isNotEmpty()) {
-                dynamicContinuationCoordinator?.enqueuePositions(affectedPositionIds)
-            }
-            val outcome =
-                if (request.multiPv == null) {
-                    engineAnalysisOrchestrator.analyzeAffectedPositions(affectedPositionIds)
-                } else {
-                    engineAnalysisOrchestrator.analyzeAffectedPositions(affectedPositionIds, request.multiPv)
-                }
-            transactionTemplate.executeWithoutResult {
-                val current = claimLockedJob(claim) ?: return@executeWithoutResult
-                current.failedPositionIds = outcome.failedPositionIds
-                current.analysisStatus = if (outcome.failedPositionIds.isEmpty()) "COMPLETED" else "FAILED"
-                current.workerToken = null
-                current.leaseExpiresAt = null
-                current.updatedAt = Instant.now()
-                asyncJobRepository.save(current)
-            }
-        } catch (analysisEx: Exception) {
-            log.error("Engine analysis failed for job ${job.id}", analysisEx)
-            transactionTemplate.executeWithoutResult {
-                val current = claimLockedJob(claim) ?: return@executeWithoutResult
-                current.analysisStatus = "FAILED"
-                current.workerToken = null
-                current.leaseExpiresAt = null
-                current.updatedAt = Instant.now()
-                asyncJobRepository.save(current)
-            }
         }
     }
 

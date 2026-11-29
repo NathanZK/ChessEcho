@@ -61,7 +61,6 @@ class GameImportServiceTest {
     private val userPositionStatsRepository: UserPositionStatsRepository = mock()
     private val positionOccurrenceRepository: PositionOccurrenceRepository = mock()
     private val positionRepository: PositionRepository = mock()
-    private val engineAnalysisOrchestrator: EngineAnalysisOrchestrator = mock()
     private val accountOwnershipService: AccountOwnershipService = mock()
     private val engineAnalysisRepository: EngineAnalysisRepository = mock()
     private val userPositionWeaknessRepository: UserPositionWeaknessRepository = mock()
@@ -101,7 +100,6 @@ class GameImportServiceTest {
                 userPositionStatsRepository = userPositionStatsRepository,
                 positionOccurrenceRepository = positionOccurrenceRepository,
                 positionRepository = positionRepository,
-                engineAnalysisOrchestrator = engineAnalysisOrchestrator,
                 transactionTemplate = transactionTemplate,
                 accountOwnershipService = accountOwnershipService,
                 engineAnalysisRepository = engineAnalysisRepository,
@@ -417,16 +415,15 @@ class GameImportServiceTest {
         whenever(asyncJobRepository.save(any<AsyncJob>())).thenAnswer { it.arg<AsyncJob>(0) }
         whenever(importedArchiveRepository.findByChessAccount(account)).thenReturn(emptyList())
         whenever(chessComClient.fetchArchiveUrls("tester")).thenReturn(emptyList())
-        whenever(engineAnalysisOrchestrator.analyzeAffectedPositions(any<Set<UUID>>())).thenReturn(AnalysisOutcome())
 
         service.executeImportJob(jobId)
 
         assertEquals("COMPLETED", staleJob.status)
-        assertEquals("COMPLETED", staleJob.analysisStatus)
+        assertEquals("NOT_STARTED", staleJob.analysisStatus)
         assertNull(staleJob.workerToken)
         assertNull(staleJob.leaseExpiresAt)
         verify(asyncJobRepository, times(1)).saveAndFlush(staleJob)
-        verify(asyncJobRepository, times(2)).save(staleJob)
+        verify(asyncJobRepository, times(1)).save(staleJob)
     }
 
     @Test
@@ -527,6 +524,5 @@ class GameImportServiceTest {
         assertEquals("FAILED", job.status, "Job must transition to FAILED on batch error, never COMPLETED")
         assertEquals("NOT_STARTED", job.analysisStatus)
         assertEquals("Connection reset by peer", job.errorMessage)
-        verify(engineAnalysisOrchestrator, never()).analyzeAffectedPositions(any())
     }
 }

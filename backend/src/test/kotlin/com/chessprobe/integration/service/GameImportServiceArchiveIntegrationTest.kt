@@ -4,8 +4,6 @@ import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
 import com.chessprobe.dto.ImportGamesRequest
 import org.junit.jupiter.api.Test
-import org.mockito.kotlin.any
-import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -62,8 +60,7 @@ class GameImportServiceArchiveIntegrationTest : GameImportServiceBaseIntegration
         val stats = userPositionStatsRepository.findByChessAccountIdAndPlayerColor(account.id, "WHITE")
         assertFalse(stats.isEmpty(), "UserPositionStats should still be updated after 404 archive skipping")
 
-        val analysisJob = awaitAnalysisJob(job.id)
-        verify(engineAnalysisOrchestrator).analyzeAffectedPositions(any())
+        assertEquals("NOT_STARTED", completedJob.analysisStatus, "Import must not start engine analysis (#803)")
     }
 
     @Test

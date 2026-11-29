@@ -1,0 +1,93 @@
+package com.chessprobe.service
+
+import com.chessprobe.domain.AsyncJob
+import com.chessprobe.repository.AsyncJobRepository
+import com.chessprobe.repository.PositionOccurrenceRepository
+import com.chessprobe.service.auth.AuthenticatedPrincipal
+import com.chessprobe.service.clustering.DynamicContinuationCoordinator
+import org.slf4j.LoggerFactory
+import org.springframework.scheduling.annotation.Async
+import org.springframework.stereotype.Service
+import org.springframework.transaction.support.TransactionTemplate
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * Explicit, on-demand Stockfish analysis for a completed import job (#803).
+ * Import never starts engine work; callers [claim] a job and then run [runAnalysis]
+ * through the Spring proxy so it executes asynchronously. Progress is reported through
+ * the job's existing `analysisStatus` (`GET /api/jobs/{id}`).
+ */
+@Service
+class AnalysisTriggerService(
+    private val asyncJobRepository: AsyncJobRepository,
+    private val positionOccurrenceRepository: PositionOccurrenceRepository,
+    private val engineAnalysisOrchestrator: EngineAnalysisOrchestrator,
+    private val accountOwnershipService: AccountOwnershipService,
+    private val transactionTemplate: TransactionTemplate,
+    private val dynamicContinuationCoordinator: DynamicContinuationCoordinator,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    /** Marks a completed import job as ANALYZING, or throws if it cannot be analyzed now. */
+    fun claim(
+        jobId: UUID,
+        principal: AuthenticatedPrincipal?,
+    ): AsyncJob =
+        checkNotNull(
+            transactionTemplate.execute {
+                val job = asyncJobRepository.findByIdForUpdate(jobId) ?: throw NoSuchElementException("Job not found: $jobId")
+                accountOwnershipService.authorizeJob(job, principal)
+                if (job.status != "COMPLETED") {
+                    throw AnalysisNotTriggerableException("Import job $jobId has not completed (status=${job.status})")
+                }
+                val now = Instant.now()
+                if (job.analysisStatus == ANALYZING && job.updatedAt.plus(STALE_ANALYSIS_CLAIM).isAfter(now)) {
+                    throw AnalysisNotTriggerableException("Analysis is already running for import job $jobId")
+                }
+                job.analysisStatus = ANALYZING
+                job.failedPositionIds = emptySet()
+                job.updatedAt = now
+                asyncJobRepository.save(job)
+            },
+        )
+
+    /** Runs engine analysis for every position of the job's account and records the terminal status. */
+    @Async
+    fun runAnalysis(jobId: UUID) {
+        val job = transactionTemplate.execute { asyncJobRepository.findByIdForUpdate(jobId) }
+        if (job?.analysisStatus != ANALYZING) return
+        val outcome =
+            try {
+                val positionIds =
+                    positionOccurrenceRepository
+                        .findDistinctPositionsByChessAccountId(requireNotNull(job.chessAccount).id)
+                        .map { it.id }
+                        .toSet()
+                dynamicContinuationCoordinator.enqueuePositions(positionIds)
+                engineAnalysisOrchestrator.analyzeAffectedPositions(positionIds, job.analysisMultiPv)
+            } catch (ex: Exception) {
+                log.error("Engine analysis failed for job {}", jobId, ex)
+                null
+            }
+        transactionTemplate.executeWithoutResult {
+            val current = asyncJobRepository.findByIdForUpdate(jobId) ?: return@executeWithoutResult
+            current.failedPositionIds = outcome?.failedPositionIds ?: emptySet()
+            current.analysisStatus = if (outcome != null && outcome.failedPositionIds.isEmpty()) "COMPLETED" else "FAILED"
+            current.updatedAt = Instant.now()
+            asyncJobRepository.save(current)
+        }
+    }
+
+    private companion object {
+        const val ANALYZING = "ANALYZING"
+
+        // A worker that died mid-analysis must not block retries forever.
+        val STALE_ANALYSIS_CLAIM: Duration = Duration.ofMinutes(30)
+    }
+}
+
+class AnalysisNotTriggerableException(
+    message: String,
+) : RuntimeException(message)

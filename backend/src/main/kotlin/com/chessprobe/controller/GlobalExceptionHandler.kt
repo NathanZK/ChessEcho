@@ -6,6 +6,7 @@ import com.chessprobe.service.AccountNotFoundException
 import com.chessprobe.service.AccountSelectionMismatchException
 import com.chessprobe.service.AccountSelectionRequiredException
 import com.chessprobe.service.ActiveImportJobException
+import com.chessprobe.service.AnalysisNotTriggerableException
 import com.chessprobe.service.ForbiddenAccountException
 import com.chessprobe.service.PuzzleSubmissionConflictException
 import com.chessprobe.service.weakness.DiscoveryJobConflictException
@@ -155,4 +156,10 @@ class GlobalExceptionHandler {
         ResponseEntity
             .status(HttpStatus.CONFLICT)
             .body(ErrorResponse(error = "DISCOVERY_JOB_CONFLICT", details = listOf(ex.message ?: "Discovery job conflict")))
+
+    @ExceptionHandler(AnalysisNotTriggerableException::class)
+    fun handleAnalysisNotTriggerable(ex: AnalysisNotTriggerableException): ResponseEntity<ErrorResponse> =
+        ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .body(ErrorResponse(error = "ANALYSIS_NOT_TRIGGERABLE", details = listOf(ex.message ?: "Analysis cannot be started")))
 }

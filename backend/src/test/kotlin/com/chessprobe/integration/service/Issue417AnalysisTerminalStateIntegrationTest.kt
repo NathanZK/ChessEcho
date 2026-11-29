@@ -7,6 +7,7 @@ import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
 import com.chessprobe.domain.TimeControl
 import com.chessprobe.dto.ImportGamesRequest
+import com.chessprobe.service.AnalysisTriggerService
 import com.chessprobe.service.ChessComClient
 import com.chessprobe.service.EngineAnalysisService
 import com.chessprobe.service.GameImportService
@@ -31,6 +32,9 @@ import kotlin.test.assertTrue
 class Issue417AnalysisTerminalStateIntegrationTest : AbstractIntegrationTest() {
     @Autowired
     private lateinit var gameImportService: GameImportService
+
+    @Autowired
+    private lateinit var analysisTriggerService: AnalysisTriggerService
 
     @MockBean
     private lateinit var chessComClient: ChessComClient
@@ -178,14 +182,27 @@ class Issue417AnalysisTerminalStateIntegrationTest : AbstractIntegrationTest() {
             )
         val job = gameImportService.createImportJob(request)
         gameImportService.executeImportJob(job.id, request)
+        val imported = awaitJob(job.id) { it.status in setOf("COMPLETED", "FAILED") }
+        assertEquals("NOT_STARTED", imported.analysisStatus, "Import must not start engine analysis (#803)")
+
+        // #803: analysis only runs when explicitly triggered; status is observed on the same job.
+        assertEquals("ANALYZING", analysisTriggerService.claim(job.id, null).analysisStatus)
+        analysisTriggerService.runAnalysis(job.id)
+        return awaitJob(job.id) { it.analysisStatus in setOf("COMPLETED", "FAILED") }
+    }
+
+    private fun awaitJob(
+        jobId: UUID,
+        done: (AsyncJob) -> Boolean,
+    ): AsyncJob {
         repeat(50) {
-            val current = asyncJobRepository.findById(job.id).orElse(null)
-            if (current?.analysisStatus in setOf("COMPLETED", "FAILED")) {
+            val current = asyncJobRepository.findById(jobId).orElse(null)
+            if (current != null && done(current)) {
                 return assertNotNull(current)
             }
             Thread.sleep(100)
         }
-        error("Import job ${job.id} did not reach a terminal analysis state")
+        error("Job $jobId did not reach the expected state")
     }
 
     private fun assertDurableFailureContract(

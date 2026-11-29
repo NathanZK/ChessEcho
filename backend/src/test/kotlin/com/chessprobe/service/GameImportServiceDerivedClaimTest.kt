@@ -110,7 +110,6 @@ class GameImportServiceDerivedClaimTest {
             userPositionStatsRepository = mock(),
             positionOccurrenceRepository = mock(),
             positionRepository = mock(),
-            engineAnalysisOrchestrator = mock(),
             transactionTemplate = TransactionTemplate(transactionManager),
             accountOwnershipService = mock(),
             engineAnalysisRepository = mock(),

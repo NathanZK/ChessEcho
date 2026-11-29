@@ -11,6 +11,7 @@ vi.mock('../services/api', async () => {
     ...actual,
     startImportJob: vi.fn(),
     pollJobStatus: vi.fn(),
+    triggerAnalysis: vi.fn(),
   };
 });
 
@@ -445,5 +446,115 @@ describe('Issue 98 — import job restore and polling', () => {
     expect(screen.queryByText(/Analysis complete/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /View Weaknesses/i }));
     expect(onNavigateTab).toHaveBeenLastCalledWith('weaknesses');
+  });
+});
+
+describe('Issue 803 — on-demand engine analysis trigger', () => {
+  const importedJob: api.JobStatusResponse = {
+    jobId: 'job-trigger-1',
+    status: 'COMPLETED',
+    gamesImported: 30,
+    gamesSkipped: 2,
+    analysisStatus: 'NOT_STARTED',
+  };
+
+  const renderWithJob = (job: api.JobStatusResponse) => {
+    localStorage.setItem('chessecho_username', 'hikaru');
+    localStorage.setItem('chessecho_active_job', JSON.stringify(job));
+    return render(<ImportGamesView connectedUsername="hikaru" />);
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['NOT_STARTED', /Analyze imported positions/i],
+    [undefined, /Analyze imported positions/i],
+    ['FAILED', /Retry analysis/i],
+  ] as const)('offers the trigger button when analysisStatus is %s', (analysisStatus, name) => {
+    renderWithJob({ ...importedJob, analysisStatus });
+
+    expect(screen.getByRole('button', { name })).toBeEnabled();
+  });
+
+  it.each(['ANALYZING', 'COMPLETED'] as const)('hides the trigger button when analysisStatus is %s', (analysisStatus) => {
+    renderWithJob({ ...importedJob, analysisStatus });
+
+    expect(screen.queryByRole('button', { name: /Analyze imported positions/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Retry analysis/i })).not.toBeInTheDocument();
+  });
+
+  it('does not claim analysis runs continuously in the background before it is started', () => {
+    renderWithJob(importedJob);
+
+    expect(screen.queryByText(/continuously analyzing/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/engine analysis runs when you start it/i)).toBeInTheDocument();
+  });
+
+  it('sends a single trigger request on double click and disables the button while in flight', async () => {
+    let resolveTrigger: (value: api.JobStatusResponse) => void = () => undefined;
+    vi.mocked(api.triggerAnalysis).mockReturnValue(
+      new Promise((resolve) => {
+        resolveTrigger = resolve;
+      })
+    );
+    renderWithJob(importedJob);
+
+    const button = screen.getByRole('button', { name: /Analyze imported positions/i });
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    expect(api.triggerAnalysis).toHaveBeenCalledTimes(1);
+    expect(api.triggerAnalysis).toHaveBeenCalledWith('job-trigger-1');
+    expect(button).toBeDisabled();
+
+    await act(async () => {
+      resolveTrigger({ ...importedJob, analysisStatus: 'ANALYZING' });
+    });
+  });
+
+  it('marks the job ANALYZING after a 202 and resumes polling job status', async () => {
+    vi.useFakeTimers();
+    vi.mocked(api.triggerAnalysis).mockResolvedValue({ ...importedJob, analysisStatus: 'ANALYZING' });
+    vi.mocked(api.pollJobStatus).mockResolvedValue({ ...importedJob, analysisStatus: 'ANALYZING' });
+    renderWithJob(importedJob);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(api.pollJobStatus).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Analyze imported positions/i }));
+    });
+
+    expect(screen.getByText(/engine analysis active/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Analyze imported positions/i })).not.toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('chessecho_active_job') ?? '{}').analysisStatus).toBe('ANALYZING');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(api.pollJobStatus).toHaveBeenCalledTimes(1);
+    expect(api.pollJobStatus).toHaveBeenCalledWith('job-trigger-1');
+  });
+
+  it('shows an error and re-enables the button when the trigger is rejected', async () => {
+    vi.mocked(api.triggerAnalysis).mockRejectedValue(new Error('ANALYSIS_NOT_TRIGGERABLE'));
+    renderWithJob({ ...importedJob, analysisStatus: 'FAILED' });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Retry analysis/i }));
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/analysis can't be started/i);
+    expect(screen.getByRole('button', { name: /Retry analysis/i })).toBeEnabled();
   });
 });

@@ -23,13 +23,12 @@ class EngineAnalysisOrchestrator(
      * Determines which affected positions meet the minimum occurrence threshold
      * using a single batch query, then delegates analysis per position with isolated failure handling.
      *
-     * @param affectedPositionIds Set of distinct position IDs affected by the game import.
+     * @param affectedPositionIds Set of distinct position IDs to analyze.
+     * @param analysisMultiPv Optional MultiPV override; null uses the engine default.
      */
-    fun analyzeAffectedPositions(affectedPositionIds: Set<UUID>): AnalysisOutcome = analyzeAffectedPositions(affectedPositionIds, null)
-
     fun analyzeAffectedPositions(
         affectedPositionIds: Set<UUID>,
-        analysisMultiPv: Int?,
+        analysisMultiPv: Int? = null,
     ): AnalysisOutcome {
         if (affectedPositionIds.isEmpty()) return AnalysisOutcome()
 
