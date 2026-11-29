@@ -208,17 +208,16 @@ class RecurringWeaknessDiscoveryService(
         return cancel(jobState)
     }
 
+    /** A cancel that loses the race to a terminal state is a no-op that reports that state (#828). */
     private fun cancel(jobState: DiscoveryJobState): RecurringDiscoveryJobResponse {
-        if (!markCancelled(jobState)) {
-            throw DiscoveryJobConflictException("Cannot cancel job in terminal state ${jobState.status}")
-        }
+        markCancelled(jobState)
         return toResponse(jobState)
     }
 
-    /** Returns false if the job had already reached a terminal state. */
-    private fun markCancelled(jobState: DiscoveryJobState): Boolean {
+    /** Marks the job cancelled unless it has already reached a terminal state. */
+    private fun markCancelled(jobState: DiscoveryJobState) {
         synchronized(jobState) {
-            if (jobState.status.isTerminal()) return false
+            if (jobState.status.isTerminal()) return
 
             jobState.cancellationRequested.set(true)
             jobState.status = DiscoveryJobStatus.CANCELLED
@@ -227,7 +226,6 @@ class RecurringWeaknessDiscoveryService(
             activeAccountJobs.remove(jobState.accountId, jobState.jobId)
             jobState.completionLatch.countDown()
         }
-        return true
     }
 
     fun getLatestRecurringWeaknesses(
@@ -452,14 +450,16 @@ class RecurringWeaknessDiscoveryService(
                 clusterType = type,
                 status = PositionClusterSnapshotStatus.ACTIVE,
             )
-        if (existing != null) {
+        // An empty snapshot built before any games were imported must not hide later data (#828).
+        val isStaleEmpty = existing != null && existing.totalPositions == 0 && occurrenceRepository.countByChessAccountId(accountId) > 0
+        if (existing != null && !isStaleEmpty) {
             snapshots.add(existing)
             return false
         }
         if (!transition(jobState, DiscoveryJobStatus.PROCESSING, DiscoveryStage.CLUSTERING, progress)) {
             return null
         }
-        collectGeneratedSnapshot(accountId, type, snapshots, failedTypes, unavailableTypes)
+        collectGeneratedSnapshot(accountId, type, snapshots, failedTypes, unavailableTypes, regenerate = isStaleEmpty)
         return true
     }
 
@@ -469,8 +469,9 @@ class RecurringWeaknessDiscoveryService(
         snapshots: MutableList<PositionClusterSnapshot>,
         failedTypes: MutableList<Pair<ClusterType, Exception>>,
         unavailableTypes: MutableList<ClusterType>,
+        regenerate: Boolean,
     ) {
-        when (val result = generateSnapshotSafely(accountId, type)) {
+        when (val result = generateSnapshotSafely(accountId, type, regenerate)) {
             is SnapshotGenerationResult.Success -> snapshots.add(result.snapshot)
             is SnapshotGenerationResult.Failed -> failedTypes.add(type to result.exception)
             is SnapshotGenerationResult.Unavailable -> unavailableTypes.add(type)
@@ -480,9 +481,15 @@ class RecurringWeaknessDiscoveryService(
     private fun generateSnapshotSafely(
         accountId: UUID,
         type: ClusterType,
+        regenerate: Boolean,
     ): SnapshotGenerationResult =
         try {
-            val generated = clusteringService?.getOrGenerateActiveSnapshot(accountId, type)
+            val generated =
+                if (regenerate) {
+                    clusteringService?.generateClusterSnapshot(accountId, type, promoteToActive = true)?.join()
+                } else {
+                    clusteringService?.getOrGenerateActiveSnapshot(accountId, type)
+                }
             if (generated == null) {
                 logger.warn("On-demand snapshot generation returned null for account {} and type {}", accountId, type)
                 SnapshotGenerationResult.Unavailable
@@ -557,13 +564,12 @@ class RecurringWeaknessDiscoveryService(
         val positionIds = assignments.map { it.positionId }
         if (positionIds.isEmpty()) return null
 
+        val orderedOccurrences = occurrenceRepository.findAllByChessAccountIdAndPositionIdIn(accountId, positionIds)
         val occurrences =
-            occurrenceRepository
-                .findAllByChessAccountIdAndPositionIdIn(accountId, positionIds)
-                .filter {
-                    matchesTimeControl(it, request.timeControls) &&
-                        matchesDateRange(it, request.fromDate, request.toDate)
-                }
+            orderedOccurrences.filter {
+                matchesTimeControl(it, request.timeControls) &&
+                    matchesDateRange(it, request.fromDate, request.toDate)
+            }
         if (occurrences.isEmpty()) return null
 
         val evaluations = engineAnalysisRepository.findByPositionIdInWithMoveEvaluations(positionIds.toSet())
@@ -583,7 +589,8 @@ class RecurringWeaknessDiscoveryService(
             return null
         }
 
-        val repFen = occurrences.firstOrNull()?.position?.fen ?: ""
+        // Unfiltered, so the card's position is the first one the evidence list shows (#828).
+        val repFen = orderedOccurrences.first().position.fen
         val recommendationPriority = computeRecommendationPriority(profile)
 
         return toWeaknessResponse(

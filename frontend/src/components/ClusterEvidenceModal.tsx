@@ -22,7 +22,10 @@ export interface ClusterEvidenceModalProps {
   cluster: RecurringWeaknessResponse;
   accountId?: string;
   onClose: () => void;
-  onSelectPractice?: (puzzle: Puzzle, fullList?: Puzzle[]) => void;
+  /** Evidence page to open on, e.g. when returning from practice. */
+  initialPage?: number;
+  /** Receives the evidence page practice was launched from, so the caller can restore it. */
+  onSelectPractice?: (puzzle: Puzzle, fullList: Puzzle[], evidencePage: number) => void;
 }
 
 const MISTAKE_SEVERITIES = ['MINOR', 'MODERATE', 'SIGNIFICANT', 'SEVERE', 'UNEVALUATED'] as const;
@@ -31,8 +34,10 @@ const EvidenceHeader: React.FC<{ cluster: RecurringWeaknessResponse; onClose: ()
   cluster,
   onClose,
 }) => {
-  const mistakeFreqPercent = Math.round(cluster.mistakeFrequency * 100);
-  const blunderRatePercent = Math.round(cluster.blunderRate * 100);
+  // Rates arrive as percentages of evaluated occurrences; never rescale them.
+  const mistakeFreqPercent = Math.round(cluster.mistakeFrequency);
+  const blunderRatePercent = Math.round(cluster.blunderRate);
+  const evaluatedLabel = `of ${cluster.evaluatedOccurrences} evaluated`;
 
   return (
     <div className="p-4 sm:p-5 border-b border-outline-variant bg-surface-container-low flex items-start justify-between gap-4">
@@ -52,9 +57,9 @@ const EvidenceHeader: React.FC<{ cluster: RecurringWeaknessResponse; onClose: ()
             {cluster.totalOccurrences} occurrences ({cluster.distinctGamesCount} games)
           </span>
           <span>•</span>
-          <span className="text-amber-accent font-semibold">Mistake Freq: {mistakeFreqPercent}%</span>
+          <span className="text-amber-accent font-semibold">{`Mistake Freq: ${mistakeFreqPercent}% ${evaluatedLabel}`}</span>
           <span>•</span>
-          <span className="text-error font-semibold">Blunder Rate: {blunderRatePercent}%</span>
+          <span className="text-error font-semibold">{`Blunder Rate: ${blunderRatePercent}% ${evaluatedLabel}`}</span>
         </div>
       </div>
       <button
@@ -79,15 +84,17 @@ const EvidenceDistributions: React.FC<{ cluster: RecurringWeaknessResponse }> = 
               Mistake Severity Distribution
             </span>
             <span className="text-outline text-[11px]">
-              Evaluated: {cluster.evaluatedOccurrences} / Unevaluated: {cluster.unevaluatedOccurrences}
+              {`Evaluated: ${cluster.evaluatedOccurrences} / Unevaluated: ${cluster.unevaluatedOccurrences} · % of ${cluster.totalOccurrences} total`}
             </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {MISTAKE_SEVERITIES.map((severityKey) => {
               const count = cluster.evalLossDistribution?.[severityKey] ?? 0;
-              const percentage =
+              // Shares of all occurrences (unevaluated included), unlike the header's rates of evaluated ones.
+              const percentage = Math.round(
                 cluster.evalLossPercentages?.[severityKey] ??
-                (cluster.totalOccurrences > 0 ? Math.round((count / cluster.totalOccurrences) * 100) : 0);
+                  (cluster.totalOccurrences > 0 ? (count / cluster.totalOccurrences) * 100 : 0)
+              );
               const label =
                 severityKey === 'MINOR'
                   ? 'Minor'
@@ -284,9 +291,10 @@ export const ClusterEvidenceModal: React.FC<ClusterEvidenceModalProps> = ({
   cluster,
   accountId,
   onClose,
+  initialPage = 0,
   onSelectPractice,
 }) => {
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(initialPage);
   const [pageSize] = useState(10);
   const [positions, setPositions] = useState<ClusterMemberPosition[]>([]);
   const [totalPages, setTotalPages] = useState(1);
@@ -300,7 +308,7 @@ export const ClusterEvidenceModal: React.FC<ClusterEvidenceModalProps> = ({
   const handlePracticePosition = (pos: ClusterMemberPosition) => {
     if (!onSelectPractice) return;
     const singlePuzzle = createClusterPuzzle(pos);
-    onSelectPractice(singlePuzzle, [singlePuzzle]);
+    onSelectPractice(singlePuzzle, [singlePuzzle], page);
     onClose();
   };
 

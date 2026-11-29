@@ -8,6 +8,7 @@ import {
   type PracticePuzzlesViewHandle,
 } from '@/components/PracticePuzzlesView';
 import { WeaknessesList } from '@/components/WeaknessesList';
+import type { LibraryPracticeContext } from '@/components/WeaknessLibraryView';
 import { LongDecisionsView } from '@/components/LongDecisionsView';
 import {
   SimilarPositionsView,
@@ -157,10 +158,7 @@ export default function Home() {
   const [minEvalLoss, setMinEvalLoss] = useState<number>(0.8);
   const [minMistakeCount, setMinMistakeCount] = useState<number>(3);
   const [puzzleColorFilter, setPuzzleColorFilter] = useState<'BOTH' | 'WHITE' | 'BLACK'>('BOTH');
-  const [weaknessClusterSnapshot, setWeaknessClusterSnapshot] = useState<{
-    clusterType?: 'STRUCTURAL' | 'DYNAMIC';
-    expandedClusterId?: string;
-  } | null>(null);
+  const [weaknessClusterSnapshot, setWeaknessClusterSnapshot] = useState<LibraryPracticeContext | null>(null);
 
   if (appliedSettings !== settings) {
     setAppliedSettings(settings);
@@ -229,7 +227,7 @@ export default function Home() {
   const handleSelectPracticeFromLibrary = (
     puzzle: Puzzle,
     fullList?: Puzzle[],
-    context?: { clusterType?: 'STRUCTURAL' | 'DYNAMIC'; expandedClusterId?: string }
+    context?: LibraryPracticeContext
   ) => {
     if (context) {
       setWeaknessClusterSnapshot(context);
@@ -405,6 +403,7 @@ export default function Home() {
             refreshKey={weaknessRefreshKey}
             initialClusterType={weaknessClusterSnapshot?.clusterType}
             initialExpandedClusterId={weaknessClusterSnapshot?.expandedClusterId}
+            initialEvidencePage={weaknessClusterSnapshot?.evidencePage}
           />
         )}
 

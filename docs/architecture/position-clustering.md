@@ -96,7 +96,9 @@ stateDiagram-v2
 
 ### 3.1 Job Concurrency & Cancellation
 - `RecurringWeaknessDiscoveryService` maintains state in memory via `ConcurrentHashMap<UUID, DiscoveryJobState>`.
-- Only one active job is permitted per `ChessAccount` at a time. A concurrent duplicate request returns `409 ACTIVE_JOB_CONFLICT`.
+- Only one active job is permitted per `ChessAccount` at a time. A concurrent duplicate request returns `409 DISCOVERY_JOB_CONFLICT`.
+- Cancelling a job that has already finished (completed, failed or cancelled) is a no-op success: it returns `200` with the job's unchanged terminal state.
+- Discovery reuses the account's `ACTIVE` snapshot, except an empty one (`totalPositions == 0`) once the account has occurrences: that snapshot is regenerated and supersedes it.
 - Jobs support cooperative cancellation (`cancellationRequested.set(true)`). Each pipeline phase checks the cancellation token between iterations to safely abort without database corruption.
 
 ### 3.2 Community Weakness Profiling (`CommunityWeaknessService`)

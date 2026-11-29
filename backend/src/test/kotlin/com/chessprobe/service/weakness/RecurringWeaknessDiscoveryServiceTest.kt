@@ -262,12 +262,13 @@ class RecurringWeaknessDiscoveryServiceTest {
     }
 
     @Test
-    fun `cancelling terminal job throws DiscoveryJobConflictException`() {
+    fun `cancelling a completed job succeeds without changing its state`() {
         val job = service.createTerminalJob(testAccount, DiscoveryJobStatus.COMPLETED)
 
-        assertThrows(DiscoveryJobConflictException::class.java) {
-            service.cancelJob(job.jobId, testAccount)
-        }
+        val response = service.cancelJob(job.jobId, testAccount)
+
+        assertEquals(DiscoveryJobStatus.COMPLETED.name, response.status)
+        assertEquals(DiscoveryJobStatus.COMPLETED.name, service.getJob(job.jobId)?.status)
     }
 
     @Test

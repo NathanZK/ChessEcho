@@ -78,9 +78,10 @@ class RecurringDiscoveryJobAccessIntegrationTest {
         assertEquals(HttpStatus.OK, cancelled.statusCode, cancelled.body)
         assertEquals("CANCELLED", objectMapper.readTree(cancelled.body).path("status").asText())
 
+        // Cancelling an already-finished job is a no-op success that reports its terminal state (#828).
         val again = exchange(HttpMethod.POST, cancelPath, owner.rawSecret)
-        assertEquals(HttpStatus.CONFLICT, again.statusCode, again.body)
-        assertEquals("DISCOVERY_JOB_CONFLICT", objectMapper.readTree(again.body).path("error").asText())
+        assertEquals(HttpStatus.OK, again.statusCode, again.body)
+        assertEquals("CANCELLED", objectMapper.readTree(again.body).path("status").asText())
     }
 
     @Test

@@ -89,7 +89,7 @@ class RecurringWeaknessDiscoveryJobAccessTest {
         assertEquals(DiscoveryJobStatus.PROCESSING.name, service.getJob(job.jobId)?.status)
 
         assertEquals(DiscoveryJobStatus.CANCELLED.name, service.cancelAuthorizedJob(job.jobId, initiator, null).status)
-        assertThrows(DiscoveryJobConflictException::class.java) { service.cancelAuthorizedJob(job.jobId, initiator, null) }
+        assertEquals(DiscoveryJobStatus.CANCELLED.name, service.cancelAuthorizedJob(job.jobId, initiator, null).status)
     }
 
     @Test

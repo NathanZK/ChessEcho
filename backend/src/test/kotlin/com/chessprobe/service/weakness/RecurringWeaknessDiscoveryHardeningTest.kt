@@ -29,7 +29,6 @@ import com.chessprobe.service.similarity.SimilarityConcurrencyManager
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.BeforeEach
@@ -40,7 +39,6 @@ import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
-import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -180,11 +178,8 @@ class RecurringWeaknessDiscoveryHardeningTest {
                 )
 
             workerFuture.get(5, TimeUnit.SECONDS)
-            val exception =
-                assertThrows(ExecutionException::class.java) {
-                    cancelFuture.get(5, TimeUnit.SECONDS)
-                }
-            assertTrue(exception.cause is IllegalStateException)
+            // Losing the race to completion is a no-op success that reports the terminal state (#828).
+            assertEquals(DiscoveryJobStatus.COMPLETED.name, cancelFuture.get(5, TimeUnit.SECONDS).status)
 
             assertEquals(DiscoveryJobStatus.COMPLETED, job.status)
             assertEquals(DiscoveryStage.COMPLETE, job.stage)
@@ -220,11 +215,7 @@ class RecurringWeaknessDiscoveryHardeningTest {
                 )
 
             workerFuture.get(5, TimeUnit.SECONDS)
-            val exception =
-                assertThrows(ExecutionException::class.java) {
-                    cancelFuture.get(5, TimeUnit.SECONDS)
-                }
-            assertTrue(exception.cause is IllegalStateException)
+            assertEquals(DiscoveryJobStatus.FAILED.name, cancelFuture.get(5, TimeUnit.SECONDS).status)
 
             assertEquals(DiscoveryJobStatus.FAILED, job.status)
             assertEquals(DiscoveryStage.FAILED, job.stage)
@@ -264,11 +255,7 @@ class RecurringWeaknessDiscoveryHardeningTest {
                 assertTrue(service.getLatestRecurringWeaknesses(testAccount).isEmpty())
             } else if (job.status == DiscoveryJobStatus.COMPLETED) {
                 assertEquals(DiscoveryStage.COMPLETE, job.stage)
-                val ex =
-                    assertThrows(ExecutionException::class.java) {
-                        cancelFuture.get(5, TimeUnit.SECONDS)
-                    }
-                assertTrue(ex.cause is IllegalStateException)
+                assertEquals(DiscoveryJobStatus.COMPLETED.name, cancelFuture.get(5, TimeUnit.SECONDS).status)
                 assertEquals(1, service.getLatestRecurringWeaknesses(testAccount).size)
             } else {
                 fail("Unexpected job status after concurrent race: ${job.status}")

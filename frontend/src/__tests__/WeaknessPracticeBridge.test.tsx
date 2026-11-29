@@ -35,8 +35,8 @@ describe('Thematic Weakness Clusters & Practice Bridge (#735)', () => {
     totalOccurrences: 18,
     distinctGamesCount: 14,
     mistakeCount: 10,
-    mistakeFrequency: 0.55,
-    blunderRate: 0.3,
+    mistakeFrequency: 55,
+    blunderRate: 30,
     evaluatedOccurrences: 18,
     unevaluatedOccurrences: 0,
     evalLossDistribution: { '0.8-1.5': 6, '1.5-3.0': 4 },
@@ -58,7 +58,7 @@ describe('Thematic Weakness Clusters & Practice Bridge (#735)', () => {
     await waitFor(() => {
       expect(screen.getByText(/Structural Weakness Clusters/i)).toBeInTheDocument();
       expect(screen.getByText(/Mistake Freq: 55%/i)).toBeInTheDocument();
-      expect(screen.getByText(/Blunder Rate: 30%/i)).toBeInTheDocument();
+      expect(screen.getByText(/Blunder Rate: 30% of 18 evaluated/i)).toBeInTheDocument();
       expect(screen.getByText(/4 variations/i)).toBeInTheDocument();
     });
   });
