@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
+/** Lists an account's recurring mistake positions. */
 @RestController
 @RequestMapping("/api")
 class WeaknessController(
@@ -25,6 +26,17 @@ class WeaknessController(
     @Autowired(required = false)
     private var accountOwnershipService: AccountOwnershipService? = null
 
+    /**
+     * Returns one page of positions where the player, as [playerColor], reached the position at least 5
+     * times and lost [minEvalLoss] pawns or more (default `DEFAULT_MIN_EVAL_LOSS`) at least
+     * [minMistakeCount] times (raised to 1 if lower). Signed-in callers get the list ordered by their puzzle
+     * schedule; guests by recommendation priority.
+     *
+     * With [accountId] any signed-in user may read any existing account (401 for guests, 404 if unknown).
+     * Otherwise the account is looked up by [username] on [platform] (default `CHESS_COM`), which is
+     * guest-only: a signed-in caller gets 400 `ACCOUNT_SELECTION_REQUIRED`. Paging is applied in memory;
+     * [page] below 0 and [size] below 1 are raised to 0 and 1. 400 for a negative [minEvalLoss].
+     */
     @GetMapping("/positions/weaknesses")
     fun getWeaknesses(
         @RequestParam(required = false) platform: Platform?,

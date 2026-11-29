@@ -14,6 +14,13 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.context.request.RequestContextHolder
 import java.util.UUID
 
+/**
+ * Pages an account's imported games, newest first, applying [AccountOwnershipService] access rules.
+ *
+ * The ownership service is optional (absent in some test slices). Without it the username lookups query
+ * the account table directly (an unknown account yields an empty page) and the account-id lookup always
+ * returns an empty page.
+ */
 @Service
 class GameService(
     private val gameRepository: GameRepository,
@@ -22,6 +29,13 @@ class GameService(
     @Autowired(required = false)
     private var accountOwnershipService: AccountOwnershipService? = null
 
+    /**
+     * Guest lookup by [username] on [platform], taking the principal from the current HTTP request.
+     *
+     * Inside a request this follows [AccountOwnershipService.resolvePrivateRead]: an authenticated
+     * caller gets [AccountSelectionRequiredException] and an unknown account [AccountNotFoundException].
+     * Outside a request an unknown account yields an empty page.
+     */
     @Transactional(readOnly = true)
     fun getGames(
         username: String,
@@ -51,6 +65,12 @@ class GameService(
             .map { it.toDto() }
     }
 
+    /**
+     * Games of [accountId], readable by any authenticated principal (shared data, see
+     * [AccountOwnershipService.resolveSharedAccount]).
+     *
+     * Throws [AccountNotFoundException] for an unknown account and `UnauthenticatedException` for a guest.
+     */
     @Transactional(readOnly = true)
     fun getGames(
         accountId: UUID,
@@ -65,6 +85,10 @@ class GameService(
             .map { it.toDto() }
     }
 
+    /**
+     * Guest lookup by [username] on [platform] with an explicit [principal]; same rules as
+     * [AccountOwnershipService.resolvePrivateRead] (authenticated callers must use an account id).
+     */
     @Transactional(readOnly = true)
     fun getGames(
         username: String,

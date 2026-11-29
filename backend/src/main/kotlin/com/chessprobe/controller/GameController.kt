@@ -17,6 +17,10 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
+/**
+ * `GET /api/games`: pages an account's imported games by account id (signed-in callers, shared data) or by
+ * username (guests only). Ownership rules live in [GameService] and [AccountOwnershipService].
+ */
 @RestController
 @RequestMapping("/api/games")
 class GameController(
@@ -25,6 +29,14 @@ class GameController(
     @Autowired(required = false)
     private var accountOwnershipService: AccountOwnershipService? = null
 
+    /**
+     * Lists an account's imported games, newest first, paged by [pageable].
+     *
+     * When [accountId] is given it takes precedence: any signed-in user may read any existing account (games
+     * are shared data), guests get 401, and an unknown id gives 404. Otherwise the account is looked up by
+     * [username] on [platform] (defaults: empty username, `CHESS_COM`), which is guest-only: a signed-in
+     * caller gets 400 `ACCOUNT_SELECTION_REQUIRED`, and an unknown account gives 404.
+     */
     @GetMapping
     fun getGames(
         @RequestParam(required = false) username: String?,

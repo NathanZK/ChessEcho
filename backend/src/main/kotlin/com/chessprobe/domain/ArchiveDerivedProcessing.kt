@@ -16,6 +16,11 @@ import org.hibernate.annotations.OnDeleteAction
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Lifecycle of the derived-data pass for one imported archive, driven by `DerivedProcessingCoordinator`.
+ *
+ * A record starts `PENDING`, moves to `PROCESSING` while a worker holds the lease, and ends `COMPLETED` or `FAILED`.
+ */
 enum class ArchiveDerivedStatus {
     PENDING,
     PROCESSING,
@@ -23,6 +28,14 @@ enum class ArchiveDerivedStatus {
     FAILED,
 }
 
+/**
+ * Lease-based claim on the derived-data pass for one [ImportedArchive] (`archive_derived_processing` table).
+ *
+ * There is at most one row per archive. A worker owns a `PROCESSING` row only while its [workerToken] matches and
+ * [leaseExpiresAt] has not passed; completion and failure are accepted only from the token holder.
+ * [leaseExpiresAt] is `null` when no worker holds the lease. [attemptCount] counts how many times a worker has
+ * claimed this record, and [lastError] holds the most recent failure message, cleared when a new attempt is claimed.
+ */
 @Entity
 @Table(name = "archive_derived_processing")
 class ArchiveDerivedProcessing(

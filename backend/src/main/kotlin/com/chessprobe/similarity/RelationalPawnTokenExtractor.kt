@@ -9,6 +9,12 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 
+/**
+ * Default [PositionTokenExtractor]: emits piece placements, attack/defense relations, unobstructed slider
+ * rays and pawn-structure tokens (isolated, passed, backward, doubled, chains, island counts), each
+ * weighted by occurrence count. Optional reachability tokens are weighted lower the farther the target
+ * square is (Chebyshev distance). Stateless.
+ */
 class RelationalPawnTokenExtractor : PositionTokenExtractor {
     override fun extractTerms(
         fen: String,
@@ -466,6 +472,10 @@ class RelationalPawnTokenExtractor : PositionTokenExtractor {
 
     private fun PieceType.isSlider(): Boolean = this == PieceType.ROOK || this == PieceType.BISHOP || this == PieceType.QUEEN
 
+    /**
+     * Sliding-piece directions and the reach-token weighting, which decays linearly with Chebyshev distance
+     * (`1 - 7 * distance / 64`), so nearer targets weigh more.
+     */
     companion object {
         private const val REACH_WEIGHT_FACTOR = 7.0
         private const val REACH_MAX_DISTANCE = 64.0

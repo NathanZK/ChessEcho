@@ -16,6 +16,11 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 
+/**
+ * Local email/password sign-up and sign-in. Both endpoints need the CSRF header (403 otherwise), and on
+ * success set the `HttpOnly` session cookie; the session secret never appears in the body. Emails are
+ * trimmed and lower-cased before lookup.
+ */
 @RestController
 @RequestMapping("/api")
 class AuthController(
@@ -23,6 +28,12 @@ class AuthController(
     private val sessionCookieWriter: SessionCookieWriter,
     private val authRateLimiter: AuthRateLimiter,
 ) {
+    /**
+     * Creates a user with a local credential and signs them in, returning 201.
+     *
+     * 400 `VALIDATION_ERROR` for an invalid email or a password outside 8..200 characters; 409
+     * `REGISTRATION_CONFLICT` if the email is already registered.
+     */
     @PostMapping("/register")
     fun register(
         @Valid @RequestBody request: RegistrationRequest,
@@ -38,6 +49,13 @@ class AuthController(
             .body(AuthResponse(result.user.id, requireNotNull(result.user.email)))
     }
 
+    /**
+     * Verifies the password and starts a new session.
+     *
+     * 401 `INVALID_CREDENTIALS` for an unknown email or a wrong password, with the same response; an unknown
+     * email still runs a password hash so timing does not reveal it. 400 `VALIDATION_ERROR` for a blank or
+     * malformed email.
+     */
     @PostMapping("/login")
     fun login(
         @Valid @RequestBody request: LoginRequest,

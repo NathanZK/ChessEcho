@@ -21,6 +21,10 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
+/**
+ * Starts Chess.com game imports and reports import job status. Guests may import by platform/username;
+ * signed-in users must import by `accountId` into an account they are connected to.
+ */
 @RestController
 @RequestMapping("/api")
 class GameImportController(

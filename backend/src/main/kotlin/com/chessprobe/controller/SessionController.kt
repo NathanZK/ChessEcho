@@ -27,10 +27,15 @@ class SessionController(
     private val identitySessionService: IdentitySessionService,
     private val sessionCookieWriter: SessionCookieWriter,
 ) {
+    /** Returns the session's user id and dev flag; 401 `UNAUTHENTICATED` when there is no valid session. */
     @GetMapping("/me")
     fun currentUser(principal: AuthenticatedPrincipal): CurrentUserResponse =
         CurrentUserResponse(userId = principal.appUserId, devPrincipal = principal.devPrincipal)
 
+    /**
+     * Revokes the session named by the cookie (if any) and returns 204 with a cookie-deletion header. Also
+     * succeeds with no or an unknown cookie. Requires the CSRF header (403 otherwise).
+     */
     @PostMapping("/logout")
     fun logout(
         @CookieValue(name = "\${chessprobe.auth.cookie.name:CHESSPROBE_SESSION}", required = false) rawSecret: String?,

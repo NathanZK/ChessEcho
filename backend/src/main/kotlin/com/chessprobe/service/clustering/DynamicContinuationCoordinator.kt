@@ -35,16 +35,34 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
+/** A position's nominal engine line followed by its forcing (quiescence) continuation; all moves are UCI. */
 data class TacticalContinuation(
+    /** Depth (plies) the nominal search reached. */
     val achievedDepth: Int,
+    /** Nominal PV from the root, converted to UCI. */
     val nominalMoves: List<String>,
+    /** Forcing moves replayed after the nominal line; empty when the nominal line ends the game. */
     val continuationMoves: List<String>,
+    /** [nominalMoves] followed by [continuationMoves]. */
     val resolvedMoves: List<String>,
+    /** Position after [resolvedMoves]. */
     val terminalFen: String,
+    /** Why the forcing replay stopped. */
     val terminationReason: TerminationReason,
+    /** [terminationReason] mapped to resolved, incomplete or operational failure. */
     val resolutionStatus: TacticalResolutionStatus,
 )
 
+/**
+ * Computes and caches per-position tactical continuations ([PositionContinuationArtifact]) keyed by
+ * position and engine/search config hash, for dynamic clustering.
+ *
+ * Owns a single daemon worker thread that drains a bounded in-memory precompute queue and runs blocking
+ * Stockfish searches; at startup, when idle and on a schedule it re-enqueues positions whose artifact is
+ * stale-leased or failed (below [MAX_RETRIES]). Concurrent workers coordinate through a DB lease of
+ * [LEASE_DURATION_SECONDS] on the artifact row, and each write commits in its own REQUIRES_NEW transaction.
+ * The queue holds at most [queueCapacity] position ids; further enqueues are dropped and counted.
+ */
 @Service
 class DynamicContinuationCoordinator(
     private val artifactRepository: PositionContinuationArtifactRepository,
@@ -69,6 +87,10 @@ class DynamicContinuationCoordinator(
             requireNotNull(transactionTemplate.transactionManager) { "TransactionTemplate has no transaction manager" },
         ).apply { propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW }
 
+    /**
+     * Config hash for the default search settings and the resolved Stockfish binary (SHA-256 of the file,
+     * or a fallback digest of the path when it cannot be resolved). Computed once at construction.
+     */
     val defaultConfigHash: String =
         computeConfigHash(
             engineDigest = resolveDefaultEngineDigest(),
@@ -93,12 +115,16 @@ class DynamicContinuationCoordinator(
     @Volatile
     private var isShuttingDown = false
 
+    /** Positions rejected by [enqueuePositions] because the queue was full, since startup. */
     fun getDroppedPositionsCount(): Long = droppedPositionsCount.get()
 
+    /** Positions re-enqueued by recovery sweeps since startup. */
     fun getRecoveredPositionsCount(): Long = recoveredPositionsCount.get()
 
+    /** Position ids waiting in the queue (excludes the one being processed). */
     fun getQueueSize(): Int = precomputeQueue.size
 
+    /** Position ids waiting or currently being processed; used to de-duplicate enqueues. */
     fun getQueuedPositionsCount(): Int = queuedPositions.size
 
     @Volatile
@@ -138,6 +164,12 @@ class DynamicContinuationCoordinator(
         }
     }
 
+    /**
+     * Queues positions for background continuation precompute; returns without waiting.
+     *
+     * Ids already queued or in progress are skipped. When the queue is full the id is dropped, counted in
+     * [getDroppedPositionsCount] and left for a later recovery sweep. No-op once shutdown has started.
+     */
     fun enqueuePositions(positionIds: Collection<UUID>) {
         if (isShuttingDown) return
         for (id in positionIds) {
@@ -152,6 +184,12 @@ class DynamicContinuationCoordinator(
         }
     }
 
+    /**
+     * Enqueues up to [batchSize] positions (oldest first) whose [defaultConfigHash] artifact is unfinished: FAILED
+     * or PENDING with an expired lease, and under [MAX_RETRIES]. Returns how many were newly queued.
+     *
+     * Stops early when the queue is full. A failing lookup is swallowed and yields 0; returns 0 during shutdown.
+     */
     fun recoverEligiblePositions(batchSize: Int = 100): Int {
         if (isShuttingDown) return 0
         val pageable = PageRequest.of(0, batchSize)
@@ -186,6 +224,10 @@ class DynamicContinuationCoordinator(
         return count
     }
 
+    /**
+     * Runs [recoverEligiblePositions] every `chessprobe.continuation.recovery.interval-ms` (default 30 s);
+     * errors are logged, never thrown.
+     */
     @Scheduled(
         fixedDelayString = "\${chessprobe.continuation.recovery.interval-ms:30000}",
         initialDelayString = "\${chessprobe.continuation.recovery.initial-delay-ms:10000}",
@@ -234,6 +276,17 @@ class DynamicContinuationCoordinator(
         }
     }
 
+    /**
+     * Plays [nominalMoves] (UCI or SAN, see `resolveLegalMove`) from [rootFen], then resolves the forcing
+     * continuation from the resulting position with a bounded Stockfish search.
+     *
+     * If the nominal line ends in mate, stalemate or a draw no engine search runs and the result is
+     * RESOLVED_TERMINAL. Engine timeouts and errors do not throw; they surface as OPERATIONAL_FAILURE. When
+     * [quiescenceReader] is given, no subprocess is started and commands go to [quiescenceSendCommand]
+     * (test seam). Blocks on the engine.
+     *
+     * @throws IllegalArgumentException if a nominal move is illegal or ambiguous in its position.
+     */
     fun resolveTacticalContinuation(
         rootFen: String,
         nominalMoves: List<String>,
@@ -342,6 +395,13 @@ class DynamicContinuationCoordinator(
             -> TacticalResolutionStatus.OPERATIONAL_FAILURE
         }
 
+    /**
+     * Runs a single-line nominal Stockfish search on [rootFen] to [targetDepth] (time budget four times the
+     * quiescence timeout), then resolves its forcing continuation. Blocks on the engine.
+     *
+     * @throws IllegalStateException if the nominal search does not reach [targetDepth], including on engine
+     * failure or timeout.
+     */
     fun resolveTacticalContinuation(
         rootFen: String,
         targetDepth: Int = 10,
@@ -482,6 +542,12 @@ class DynamicContinuationCoordinator(
 
     private fun <T> inTransaction(block: () -> T): T = writeTransaction.execute { block() } ?: error("Transaction callback returned null")
 
+    /**
+     * Returns an artifact for every position: COMPLETED ones from the cache, the rest computed synchronously
+     * one at a time via [getOrComputeContinuation] (blocking engine work and DB writes).
+     *
+     * Entries for computed positions may be PENDING (another worker holds the lease) or FAILED.
+     */
     fun evaluateBatch(
         positions: List<Position>,
         configHash: String = defaultConfigHash,
@@ -506,12 +572,20 @@ class DynamicContinuationCoordinator(
         return resultMap
     }
 
+    /**
+     * Lease and retry limits for continuation artifacts, and the configuration-hash inputs that decide when a stored
+     * artifact is still reusable.
+     */
     companion object {
+        /** How long a claimed artifact stays leased before another worker may reclaim it. */
         const val LEASE_DURATION_SECONDS = 60L
+
+        /** Reclaims allowed per artifact; after this many, a stale or failed artifact is no longer retried. */
         const val MAX_RETRIES = 3
 
         private val SAN_PATTERN = Regex("^([KQRBN])?([a-h])?([1-8])?x?([a-h][1-8])(?:=?\\(?([QRBNqrbn])\\)?)?$")
 
+        /** Quiescence limits used for precompute; they must match the defaults of [computeConfigHash]. */
         fun defaultQuiescenceOptions(): QuiescenceOptions =
             QuiescenceOptions(
                 maxDepth = 8,
@@ -520,6 +594,11 @@ class DynamicContinuationCoordinator(
                 maxPlies = 10,
             )
 
+        /**
+         * Hex SHA-256 over every input that changes a continuation result (engine binary digest, UCI options,
+         * search limits, canonicalisation and feature versions). Changing any input yields a new hash, so
+         * artifacts computed under old settings are ignored rather than reused.
+         */
         fun computeConfigHash(
             engineDigest: String = StockfishService.computeFallbackDigest("stockfish"),
             threads: Int = StockfishService.UCI_THREADS,

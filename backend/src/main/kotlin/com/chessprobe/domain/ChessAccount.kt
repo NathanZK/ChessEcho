@@ -9,6 +9,11 @@ import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * A username on an external chess platform (`chess_account` table); games, imports and statistics are scoped to it.
+ *
+ * [platform] holds a [Platform] name.
+ */
 @Entity
 @Table(name = "chess_account")
 class ChessAccount(

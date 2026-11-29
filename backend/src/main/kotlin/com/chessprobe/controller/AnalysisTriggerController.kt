@@ -13,16 +13,32 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
+/**
+ * Body of `POST /api/analysis/trigger`.
+ *
+ * @property jobId Import job whose account's positions are analyzed; the job must have completed.
+ */
 data class AnalysisTriggerRequest(
     val jobId: UUID,
 )
 
+/**
+ * Job state right after a successful trigger.
+ *
+ * @property jobId The triggered import job; poll it for the analysis outcome.
+ * @property status Import status; always `COMPLETED` here.
+ * @property analysisStatus Always `ANALYZING` here; later `COMPLETED` or `FAILED`.
+ */
 data class AnalysisTriggerResponse(
     val jobId: UUID,
     val status: String,
     val analysisStatus: String,
 )
 
+/**
+ * Starts engine analysis for an import job. Guests may trigger only guest jobs; a job owned by a user
+ * requires that user's session (401 without a session, 403 for another user). Requires the CSRF header.
+ */
 @RestController
 @RequestMapping("/api/analysis")
 class AnalysisTriggerController(

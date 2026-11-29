@@ -32,6 +32,7 @@ class DevModeStartupGuard(
         }
     }
 
+    /** The only profiles under which `chessprobe.auth.dev-mode.enabled=true` may boot; `test` is not among them. */
     companion object {
         private val ALLOWLISTED_PROFILES = setOf("dev", "local")
     }

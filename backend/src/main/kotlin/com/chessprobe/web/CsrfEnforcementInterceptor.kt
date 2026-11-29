@@ -45,6 +45,7 @@ class CsrfEnforcementInterceptor(
         b: String,
     ): Boolean = MessageDigest.isEqual(a.toByteArray(Charsets.UTF_8), b.toByteArray(Charsets.UTF_8))
 
+    /** HTTP methods exempt from the double-submit CSRF check because they must not change state. */
     companion object {
         private val SAFE_METHODS = setOf("GET", "HEAD", "OPTIONS")
     }

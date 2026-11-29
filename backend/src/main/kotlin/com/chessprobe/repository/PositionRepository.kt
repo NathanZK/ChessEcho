@@ -9,9 +9,21 @@ import org.springframework.data.repository.query.Param
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Persistence for [Position]s, deduplicated by hash (unique by schema), plus queries that select positions still
+ * needing engine analysis or continuation work.
+ */
 interface PositionRepository : JpaRepository<Position, UUID> {
+    /** The position stored under [hash], or `null` if it was never seen. */
     fun findByHash(hash: String): Position?
 
+    /**
+     * Inserts a position unless one with [hash] already exists.
+     *
+     * Returns 1 when inserted and 0 when the hash exists (PostgreSQL `ON CONFLICT (hash) DO NOTHING`), in which case
+     * the stored [fen] is left unchanged. Flushes pending changes first and clears the persistence context afterwards,
+     * so previously loaded entities are detached.
+     */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(
         value = """
@@ -28,9 +40,15 @@ interface PositionRepository : JpaRepository<Position, UUID> {
         createdAt: Instant,
     ): Int
 
+    /** The stored positions among [hashes], in no defined order; unknown hashes are simply missing. */
     @Query("SELECT p FROM Position p WHERE p.hash IN :hashes")
     fun findByHashIn(hashes: List<String>): List<Position>
 
+    /**
+     * Positions with no engine analysis yet that occur at least [minOccurrences] times across all games.
+     *
+     * The query has no `ORDER BY`, so which positions fill a [pageable] page is unspecified.
+     */
     @Query(
         """
         SELECT p FROM Position p
@@ -64,6 +82,12 @@ interface PositionRepository : JpaRepository<Position, UUID> {
         minOccurrences: Long,
     ): List<Position>
 
+    /**
+     * Positions with a continuation request for [configHash] that are still workable, oldest positions first.
+     *
+     * A position is excluded once any of its artifacts for [configHash] is completed, is pending under a lease that
+     * has not expired at [now], or has used [maxRetries] retries. Rows are neither locked nor leased by this query.
+     */
     @Query(
         """
         SELECT p FROM Position p

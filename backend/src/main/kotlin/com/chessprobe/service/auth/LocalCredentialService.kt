@@ -30,6 +30,13 @@ class LocalCredentialService(
     private val authIdentityRepository: AuthIdentityRepository,
     private val identitySessionService: IdentitySessionService,
 ) {
+    /**
+     * Creates a user with a PBKDF2-hashed password for the canonicalized email and returns them with a new
+     * session.
+     *
+     * @throws IllegalArgumentException for an invalid email or a password outside 8..200 characters.
+     * @throws DuplicateRegistrationException when the email is taken, including by a concurrent registration.
+     */
     @Transactional
     fun register(request: RegistrationRequest): LocalAuthentication {
         val email = CanonicalEmail.normalize(request.email)
@@ -59,6 +66,13 @@ class LocalCredentialService(
         return authenticate(user, credential, request.password)
     }
 
+    /**
+     * Verifies the password for the canonicalized email and returns the user with a new session.
+     *
+     * @throws IllegalArgumentException for a syntactically invalid email.
+     * @throws InvalidCredentialsException for an unknown email or a wrong password. An unknown email still runs a
+     *   full password derivation so response time does not reveal whether the account exists.
+     */
     @Transactional
     fun login(request: LoginRequest): LocalAuthentication {
         val email = CanonicalEmail.normalize(request.email)
@@ -117,7 +131,12 @@ class LocalCredentialService(
         require(EMAIL_PATTERN.matches(email)) { "email must be valid" }
     }
 
+    /**
+     * Identity issuer for local accounts and the registration rules: a basic `name@domain.tld` email shape and a
+     * password length of 8 to 200 characters.
+     */
     companion object {
+        /** Issuer recorded for email/password identities; the subject is the user id. */
         const val LOCAL_ISSUER = "local"
         private val EMAIL_PATTERN = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
         private const val MIN_PASSWORD_LENGTH = 8
@@ -125,6 +144,12 @@ class LocalCredentialService(
     }
 }
 
+/**
+ * Result of a successful local registration or login.
+ *
+ * @property user The authenticated user; `email` is always set for local accounts.
+ * @property session The newly issued session; its raw secret must only be written to the session cookie.
+ */
 data class LocalAuthentication(
     val user: AppUser,
     val session: EstablishedSession,
@@ -136,6 +161,7 @@ data class LocalAuthentication(
  * specific rewrites (such as Gmail dot/plus handling) are intentionally absent.
  */
 object CanonicalEmail {
+    /** Returns [value] with surrounding Unicode whitespace removed and lower-cased with [Locale.ROOT]. */
     fun normalize(value: String): String = value.trim { it.isWhitespace() }.lowercase(Locale.ROOT)
 }
 

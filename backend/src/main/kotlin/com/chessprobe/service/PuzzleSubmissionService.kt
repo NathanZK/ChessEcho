@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import java.util.UUID
 
+/** Persists a signed-in user's puzzle answers and scheduling events, and counts their submitted answers. */
 @Service
 class PuzzleSubmissionService(
     private val accounts: AccountOwnershipService,
@@ -22,6 +23,18 @@ class PuzzleSubmissionService(
     private val events: PuzzleSchedulingEventRepository,
     private val appUsers: AppUserRepository,
 ) {
+    /**
+     * Idempotently stores a SOLVED/FAILED answer keyed by the principal and `submissionId`.
+     *
+     * Retrying with the same `submissionId` and identical answer returns the same receipt without a second row,
+     * including under concurrent requests (insert is `ON CONFLICT DO NOTHING`, then the stored row is re-read).
+     *
+     * @throws IllegalArgumentException when `submissionId` or `submittedMove` is missing, the move is blank,
+     *   untrimmed or over 255 chars, the event type is not SOLVED/FAILED, or the colour is not WHITE/BLACK.
+     * @throws AccountSelectionRequiredException when no account is selected.
+     * @throws NoSuchElementException when the position does not occur in the account's games for that colour.
+     * @throws PuzzleSubmissionConflictException when the `submissionId` was already used for a different answer.
+     */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun record(
         request: PuzzleEventRequest,
@@ -99,6 +112,12 @@ class PuzzleSubmissionService(
             stored.eventType == request.eventType &&
             stored.submittedMove == move
 
+    /**
+     * Counts the principal's submitted SOLVED and FAILED answers for the position, account and colour.
+     *
+     * @throws IllegalArgumentException when [playerColor] is not `WHITE` or `BLACK`.
+     * @throws NoSuchElementException when the position does not occur in the account's games for that colour.
+     */
     @Transactional(readOnly = true)
     fun count(
         accountId: UUID,
@@ -131,4 +150,5 @@ class PuzzleSubmissionService(
     }
 }
 
+/** A `submissionId` was reused for a different answer; mapped to HTTP 409 `PUZZLE_SUBMISSION_CONFLICT`. */
 class PuzzleSubmissionConflictException : RuntimeException("Submission identity was already used for a different answer")

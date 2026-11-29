@@ -23,21 +23,49 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
+/**
+ * A UCI engine score; normally exactly one field is set. The perspective depends on the producing call (see the
+ * function KDoc): raw engine output is relative to the side to move in the searched position.
+ *
+ * @property cp centipawns; positive favours the perspective side.
+ * @property mate moves to mate; positive means the perspective side mates, negative that it gets mated.
+ */
 data class EvalScore(
     val cp: Int?,
     val mate: Int?,
 )
 
+/**
+ * Best move and score from one fixed-depth search.
+ *
+ * @property bestMove SAN from [StockfishService.analyze]; raw UCI from [StockfishService.evaluateSingleMove];
+ *   empty when the engine gave no move.
+ * @property score normalized to the player to move in the base FEN (see the producing function).
+ */
 data class PositionAnalysis(
     val bestMove: String,
     val score: EvalScore,
 )
 
+/**
+ * One MultiPV line from [StockfishService.analyzeMultiPv].
+ *
+ * @property move first move of the line, in SAN.
+ * @property score relative to the side to move in the analysed FEN.
+ */
 data class EngineCandidate(
     val move: String,
     val score: EvalScore,
 )
 
+/**
+ * Limits for [StockfishService.resolveForcingPvContinuation]; defaults keep one call well under a second.
+ *
+ * @property maxDepth engine search depth, in plies.
+ * @property maxNodes engine node budget for the search.
+ * @property timeoutMs wall-clock limit for the whole engine call, in milliseconds.
+ * @property maxPlies most forcing PV moves replayed before stopping with `PLY_LIMIT`.
+ */
 data class QuiescenceOptions(
     val maxDepth: Int = 8,
     val maxNodes: Long = 5000L,
@@ -45,6 +73,19 @@ data class QuiescenceOptions(
     val maxPlies: Int = 10,
 )
 
+/**
+ * Forcing line resolved from a position by [StockfishService.resolveForcingPvContinuation].
+ *
+ * @property originalFen the position searched.
+ * @property terminalFen position after the replayed moves; equals [originalFen] when none were applied.
+ * @property moves replayed moves in UCI.
+ * @property sanMoves the same moves in SAN.
+ * @property score root search score negated, i.e. from the perspective of the side not to move in [originalFen];
+ *   `null` when the engine reported none or the search failed.
+ * @property pliesResolved number of moves replayed (`moves.size`).
+ * @property isTerminal true when the line (or the root) ends in checkmate, stalemate or a draw.
+ * @property terminationReason why replay stopped.
+ */
 data class PvContinuationResult(
     val originalFen: String,
     val terminalFen: String,
@@ -56,6 +97,15 @@ data class PvContinuationResult(
     val terminationReason: TerminationReason,
 )
 
+/**
+ * Per-search limits for [StockfishService.batchResolveContinuations].
+ *
+ * @property depth search depth, in plies.
+ * @property multiPv number of principal variations requested per position.
+ * @property watchdogTimeoutMs time allowed for each search before `stop` is sent, in milliseconds.
+ * @property drainTimeoutMs time allowed after `stop` for the engine to finish; beyond it the search is FAILED
+ *   and the process killed.
+ */
 data class DynamicAnalysisOptions(
     val depth: Int = 8,
     val multiPv: Int = 1,
@@ -63,6 +113,17 @@ data class DynamicAnalysisOptions(
     val drainTimeoutMs: Long = 200L,
 )
 
+/**
+ * Outcome of one [StockfishService.batchResolveContinuations] call.
+ *
+ * @property queryResult search result for the query position (or the supplied known result).
+ * @property candidateResults results by candidate id, only for candidates actually searched.
+ * @property fallbackReason `null` on success; `ENGINE_UNRESPONSIVE` (engine could not start or failed again after
+ *   one restart) or `QUERY_ANALYSIS_FAILED` (query search did not complete while the engine was alive).
+ * @property shortlistedCount number of candidates passed in.
+ * @property engineAttemptedCount candidates a search was started for.
+ * @property engineCompletedCount candidates whose search reached `bestmove` in time.
+ */
 data class BatchContinuationResult(
     val queryResult: ContinuationResult,
     val candidateResults: Map<java.util.UUID, ContinuationResult>,
@@ -72,6 +133,14 @@ data class BatchContinuationResult(
     val engineCompletedCount: Int,
 )
 
+/**
+ * Runs Stockfish as a UCI subprocess for every engine query in the app. Most calls start a fresh process and
+ * always terminate it; all calls block the caller until the engine answers or its timeout fires.
+ *
+ * [properties] supplies the binary path and the `require-mock` guard; with `require-mock` on, launching anything but
+ * a mock/test-double path throws [IllegalStateException]. [processStarter] launches the engine from a command line
+ * (test seam).
+ */
 @Service
 class StockfishService(
     val properties: StockfishProperties = StockfishProperties(),
@@ -89,12 +158,20 @@ class StockfishService(
      */
     private fun toEngineFen(fen: String): String = Board().apply { loadFromFen(fenValidator.validateOrthodoxFen(fen)) }.fen
 
+    /** Configured engine command (`properties.path`), possibly a bare name looked up on `PATH`. */
     val stockfishPath: String get() = properties.path
+
+    /** Absolute path of the resolved engine binary, or [stockfishPath] when it cannot be resolved. */
     val resolvedExecutablePath: String
         get() = resolveExecutable()?.absolutePath ?: stockfishPath
 
+    /** The engine binary resolved per [StockfishExecutableResolver.resolveExecutableFile]; `null` if not found. */
     fun resolveExecutable(): File? = resolveExecutableFile(stockfishPath)
 
+    /**
+     * Identity of the engine build, used to tag stored analyses: the injected digest if any, else the SHA-256 of the
+     * resolved binary, else [computeFallbackDigest] of the configured path. Reads the whole binary on each call.
+     */
     fun getEngineBinaryHash(): String =
         binaryDigestProvider?.invoke()
             ?: resolveExecutable()?.let { computeFileSha256(it) }
@@ -159,12 +236,21 @@ class StockfishService(
         return toEngineCandidates(fen, rankMap)
     }
 
+    /** [batchResolveContinuations] that always searches the query position. */
     fun batchResolveContinuations(
         queryFen: String,
         candidates: List<Pair<java.util.UUID, String>>,
         options: DynamicAnalysisOptions = DynamicAnalysisOptions(),
     ): BatchContinuationResult = batchResolveContinuations(queryFen, candidates, options, null)
 
+    /**
+     * Searches [queryFen] and then each candidate `(id, fen)` in order on one shared Stockfish process.
+     *
+     * When [knownQueryResult] is given the query search is skipped. Candidates are searched only if the query search
+     * COMPLETED. A FAILED candidate search triggers at most one engine restart per call; a second failure stops the
+     * batch with `ENGINE_UNRESPONSIVE`. Never throws for engine failures; they are reported through
+     * [BatchContinuationResult.fallbackReason] and per-result [SearchStatus].
+     */
     fun batchResolveContinuations(
         queryFen: String,
         candidates: List<Pair<java.util.UUID, String>>,
@@ -686,7 +772,15 @@ class StockfishService(
     }
 
     /**
-     * Executes full-PV engine analysis preserving all moves in MultiPV-1 without truncation.
+     * Runs a single-line Stockfish search on [fen] to [targetDepth] and returns the full, untruncated principal
+     * variation.
+     *
+     * Without [reader] it starts a subprocess (1 thread, 16 MB hash), waits for `readyok` within the engine response
+     * timeout, then blocks up to [timeoutMs] milliseconds for the search. It never throws on that path: a timeout, IO
+     * failure or interrupt (the interrupt flag is restored) is logged and returns
+     * `FullPvAnalysisResult(0, emptyList())`, and the process is always closed. When [reader] is supplied (test seam),
+     * no subprocess is started; commands go to [sendCommand], output is parsed from [reader] with no timeout, and
+     * exceptions propagate.
      */
     fun analyzeFullPv(
         fen: String,
@@ -933,20 +1027,36 @@ class StockfishService(
         return null
     }
 
+    /**
+     * Fixed UCI options and engine timeout, plus stateless helpers for UCI output parsing and engine-binary
+     * identification that callers can use without a running engine.
+     */
     companion object {
+        /** Engine `Threads` option used by [analyzeFullPv]. */
         const val UCI_THREADS: Int = 1
+
+        /** Engine `Hash` size in MB used by [analyzeFullPv]. */
         const val UCI_HASH_MB: Int = 16
+
+        /** Engine `Ponder` option used by [analyzeFullPv]. */
         const val UCI_PONDER: Boolean = false
 
         /** Upper bound for one engine read phase (handshake or one search) before the process is killed. */
         const val DEFAULT_ENGINE_RESPONSE_TIMEOUT_MS: Long = 60_000L
 
+        /** Delegates to [StockfishExecutableResolver.resolveExecutableFile]. */
         fun resolveExecutableFile(command: String): File? = StockfishExecutableResolver.resolveExecutableFile(command)
 
+        /** Delegates to [StockfishExecutableResolver.computeFileSha256]. */
         fun computeFileSha256(file: File): String = StockfishExecutableResolver.computeFileSha256(file)
 
+        /** Delegates to [StockfishExecutableResolver.computeFallbackDigest]. */
         fun computeFallbackDigest(command: String): String = StockfishExecutableResolver.computeFallbackDigest(command)
 
+        /**
+         * Parses a UCI `info ... pv ...` line; `null` when it is not one or the PV is empty. Missing `depth` reads as 0
+         * and missing `multipv` as rank 1.
+         */
         fun parsePvUpdate(line: String): PrincipalVariation? {
             if (!line.startsWith("info ") || !line.contains(" pv ")) return null
             val tokens = line.trim().split("\\s+".toRegex())
@@ -960,6 +1070,10 @@ class StockfishService(
             return PrincipalVariation(rank = rank, moves = moves, achievedDepth = depth)
         }
 
+        /**
+         * Parses a UCI `info ... multipv N ... score ... pv ...` line into (rank, first PV move in UCI, score relative
+         * to the side to move); `null` when any of the three is missing or unparseable.
+         */
         fun parseMultiPvLine(line: String): Triple<Int, String, EvalScore>? {
             if (!line.contains(" multipv ") || !line.contains(" pv ")) return null
             val tokens = line.split("\\s+".toRegex())
@@ -977,6 +1091,12 @@ class StockfishService(
             return Triple(rank, uciMove, score)
         }
 
+        /**
+         * Reads the `score cp|mate N` of a UCI `info` line; `null` when absent or unparseable.
+         *
+         * With [invert] the score is flipped to the other side's perspective (cp negated, mate distance adjusted for
+         * the extra move, and `mate 0` becomes `mate 1`). Without it, `mate 0` returns `null`.
+         */
         fun parseEngineScore(
             line: String,
             invert: Boolean = false,

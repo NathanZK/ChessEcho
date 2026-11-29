@@ -16,6 +16,14 @@ import java.util.UUID
 import javax.sql.DataSource
 import com.github.bhlangonijr.chesslib.game.Game as ParsedGame
 
+/**
+ * Derives [Position]s and the account's [PositionOccurrence]s (one per position where the account was
+ * to move, with move played and clock-derived timings) from stored game PGNs and persists them
+ * idempotently.
+ *
+ * Only standard-start games where the account matches exactly one player are processed; others are
+ * skipped. The initial position itself is never recorded.
+ */
 @Service
 class GameParserService(
     private val positionRepository: PositionRepository,
@@ -465,6 +473,10 @@ class GameParserService(
         return supported
     }
 
+    /**
+     * PGN parsing patterns (time control, `%clk` clock comments, move-text separator) and the position helpers
+     * [generateHash] and [isStandardStartFen].
+     */
     companion object {
         private val TIME_CONTROL_PATTERN = Regex("""([1-9]\d*)(?:\+(\d+))?""")
         private val CLOCK_TAG_START = Regex("""\[%clk\b""")
@@ -498,6 +510,10 @@ class GameParserService(
             return hashBytes.joinToString("") { "%02x".format(it) }
         }
 
+        /**
+         * True when [fen]'s piece placement is the standard initial setup; the side to move, castling
+         * and other fields are not compared.
+         */
         fun isStandardStartFen(fen: String): Boolean {
             val clean = fen.trim()
             return clean.startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR")

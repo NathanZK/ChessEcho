@@ -10,6 +10,13 @@ import java.time.YearMonth
 import java.time.ZoneOffset
 import java.util.UUID
 
+/**
+ * Body of `POST /api/weaknesses/recurring/discover`: selects the account and filters for a discovery job.
+ *
+ * [timeControls] are time-control names, matched case-insensitively against [ALLOWED_TIME_CONTROLS].
+ * [minEvalLoss] (non-negative) keeps only clusters with an occurrence losing at least this many pawns. [fromDate]
+ * and the inclusive [toDate] bound the games, each as `YYYY-MM`, `YYYY-MM-DD` or an ISO instant, in UTC.
+ */
 data class RecurringDiscoveryRequest(
     val accountId: UUID? = null,
     val username: String? = null,
@@ -20,6 +27,10 @@ data class RecurringDiscoveryRequest(
     val fromDate: String? = null,
     val toDate: String? = null,
 ) {
+    /**
+     * Throws [IllegalArgumentException] for a negative [minEvalLoss], an unknown time control, or a [fromDate] after
+     * [toDate]; dates that cannot be parsed are not rejected here.
+     */
     fun validate() {
         if (minEvalLoss != null) {
             require(minEvalLoss >= 0.0) { "minEvalLoss must be non-negative: $minEvalLoss" }
@@ -37,9 +48,16 @@ data class RecurringDiscoveryRequest(
         }
     }
 
+    /** Validation inputs for [validate]: the accepted time-control names and the date-boundary parser. */
     companion object {
         val ALLOWED_TIME_CONTROLS = setOf("RAPID", "BLITZ", "BULLET", "CLASSICAL")
 
+        /**
+         * Parses [dateStr] as `YYYY-MM`, `YYYY-MM-DD` or an ISO instant, in UTC.
+         *
+         * With [isEnd], a month or day resolves to its last second (23:59:59); otherwise to its first instant. Returns
+         * `null` when the value cannot be parsed.
+         */
         fun parseDateBoundary(
             dateStr: String,
             isEnd: Boolean,
@@ -81,6 +99,12 @@ data class RecurringDiscoveryRequest(
     }
 }
 
+/**
+ * State of a recurring-weakness discovery job, returned when it starts, when polled and when cancelled.
+ *
+ * [status] is a [com.chessprobe.domain.DiscoveryJobStatus] name and [stage] a [com.chessprobe.domain.DiscoveryStage]
+ * name; [progressPercent] runs from 0 to 100. [warningMessage] is set when the job completed on partial data.
+ */
 data class RecurringDiscoveryJobResponse(
     val jobId: UUID,
     val accountId: UUID,
@@ -103,6 +127,13 @@ data class RecurringDiscoveryJobResponse(
             "progressPercent=$progressPercent, guestAccessToken=${if (guestAccessToken == null) "null" else "[REDACTED]"})"
 }
 
+/**
+ * A recurring weakness (a cluster of similar positions where the user errs), as listed by
+ * `GET /api/weaknesses/recurring`.
+ *
+ * The map-valued fields are keyed by enum name: [evalLossDistribution] and [evalLossPercentages] by
+ * [MistakeSeverity].
+ */
 data class RecurringWeaknessResponse(
     val clusterId: UUID,
     val clusterType: ClusterType,
@@ -122,6 +153,13 @@ data class RecurringWeaknessResponse(
     val formatBreakdown: Map<String, Int>,
 )
 
+/**
+ * One occurrence of a cluster member position in the user's games.
+ *
+ * [evalLoss] is the loss against the engine's best move, in pawns (`null` when not evaluated). [decisionTimeMs] is
+ * the time spent on the move in milliseconds (`null` when the clock data is missing). [moveNumber] is the full-move
+ * number derived from [plyNumber].
+ */
 data class ClusterMemberPositionDto(
     val positionId: UUID,
     val fen: String,
@@ -140,6 +178,10 @@ data class ClusterMemberPositionDto(
     val moveNumber: Int = (plyNumber + 1) / 2,
 )
 
+/**
+ * One page of a cluster's member positions, from `GET /api/weaknesses/recurring/{clusterId}/positions`; [page] is
+ * zero-based.
+ */
 data class ClusterMemberPositionsResponse(
     val page: Int,
     val size: Int,

@@ -14,6 +14,14 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
 
+/**
+ * Counts for one imported Chess.com monthly archive.
+ *
+ * @property imported new games saved this run.
+ * @property skipped eligible games not saved because they were already stored or repeated within the archive.
+ * @property processed raw games returned by Chess.com for the month, before any filtering.
+ * @property wasCapTruncated true when the remaining import cap stopped further eligible games from being saved.
+ */
 data class ImportMonthResult(
     val imported: Int,
     val skipped: Int,
@@ -21,6 +29,7 @@ data class ImportMonthResult(
     val wasCapTruncated: Boolean,
 )
 
+/** Imports a single Chess.com monthly archive for an account and runs derived processing on the result. */
 @Component
 class MonthImportCoordinator(
     private val chessComClient: ChessComClient,
@@ -31,6 +40,17 @@ class MonthImportCoordinator(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    /**
+     * Fetches [archiveUrl], saves the new games matching [request] (standard-rules chess, requested time controls,
+     * and the player on the requested side), then parses positions and updates derived stats for them.
+     *
+     * At most [remainingCap] games are saved (`null` = no cap). An [ImportedArchive] row is recorded, and the games
+     * linked to it, only when [isPastMonth] and the cap did not truncate the month, so the current or a partially
+     * imported month is fetched again next time. A missing archive (404 or no body) returns all-zero counts.
+     *
+     * Network call (blocking, with retries) plus DB writes in their own transaction; derived processing runs after
+     * that commit, so a derived failure propagates while the saved games stay persisted.
+     */
     fun importMonth(
         account: ChessAccount,
         initiatingUser: AppUser?,

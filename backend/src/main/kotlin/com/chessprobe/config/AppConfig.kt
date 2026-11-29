@@ -8,6 +8,15 @@ import org.springframework.web.client.RestClient
 import org.springframework.web.servlet.config.annotation.CorsRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
 
+/**
+ * Application-wide Spring wiring: enables `@Async`, binds the `@ConfigurationProperties` classes,
+ * and exposes the shared [RestClient] plus an MVC configurer.
+ *
+ * CORS allows credentialed requests only from `http://localhost:3000` and `http://127.0.0.1:3000`
+ * (the Next.js dev origins) and only the `Content-Type`, `X-XSRF-TOKEN` and `X-Discovery-Job-Token`
+ * request headers. The configurer also registers the case-insensitive request-parameter converters
+ * for `PlayerColor`, `Platform` and `TimeControl`.
+ */
 @Configuration
 @EnableAsync
 @EnableConfigurationProperties(

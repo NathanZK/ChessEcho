@@ -3,8 +3,21 @@ package com.chessprobe.service.similarity
 import org.springframework.stereotype.Component
 import java.net.URI
 
+/**
+ * Builds Chess.com game links that open the viewer at a specific ply for similarity results.
+ */
 @Component
 class ChessComUrlBuilder {
+    /**
+     * Returns a Chess.com URL for [platformGameId] with `?move=<ply>` appended, or `null` when no safe
+     * link can be built.
+     *
+     * [platformGameId] may be an absolute URL (accepted only for http/https on `chess.com` or
+     * `www.chess.com` under `/game/live/`, `/game/daily/` or `/game/computer/`; any existing query is
+     * dropped) or a bare numeric game id, which links to `/game/daily/` when [timeControl] is `DAILY`
+     * (case-insensitive) and to `/game/live/` otherwise. A negative [plyNumber] is clamped to 0.
+     * Never throws: a blank, malformed or non-Chess.com id yields `null`.
+     */
     fun buildExactPlyUrl(
         platformGameId: String?,
         plyNumber: Int,
@@ -55,6 +68,7 @@ class ChessComUrlBuilder {
         return "https://www.chess.com/game/$type/$rawId?move=$safePly"
     }
 
+    /** Shape a bare game id must have (digits only) to become a Chess.com game URL; other ids yield no URL. */
     companion object {
         private val NUMERIC_ID_REGEX = Regex("^[0-9]+$")
     }

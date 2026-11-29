@@ -8,6 +8,7 @@ import org.springframework.data.repository.query.Param
 import org.springframework.stereotype.Repository
 import java.util.UUID
 
+/** Persistence for [EngineAnalysis] rows and their [com.chessprobe.domain.MoveEvaluation]s, keyed by position. */
 @Repository
 interface EngineAnalysisRepository : JpaRepository<EngineAnalysis, UUID> {
     /**

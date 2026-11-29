@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
+/** Finds positions from an account's games that resemble a given position. */
 @RestController
 @RequestMapping("/api/positions/similar")
 class PositionSimilarityController(
@@ -30,6 +31,19 @@ class PositionSimilarityController(
     private val accountOwnershipService: AccountOwnershipService,
     private val fenPositionValidator: FenPositionValidator,
 ) {
+    /**
+     * Ranks positions from one account's games by similarity to [fen] in [mode] (`STRUCTURAL` or
+     * `DYNAMIC`, case-insensitive). The FEN must be loadable with at least four fields, active color `w`/`b`
+     * and 8 ranks (see [FenPositionValidator]); legality of the position itself is not checked.
+     *
+     * Signed-in callers must pass an [accountId] they are connected to (403 otherwise, 404 if unknown;
+     * passing [username] gives 400 `ACCOUNT_SELECTION_REQUIRED`). Guests must pass a Chess.com [username]
+     * instead (401 with [accountId], 404 if unknown). [limit] is clamped to 1..100.
+     *
+     * 400 `VALIDATION_ERROR` for an invalid FEN or mode, negative [minScore], [depth] outside 4..12,
+     * [multiPv] outside 1..5, [maxPositionsPerGame] < 1, [alpha] outside [0.0, 1.0], or neither selector.
+     * `DYNAMIC` mode runs Stockfish on the query and shortlisted candidates, so it can be slow.
+     */
     @GetMapping
     fun getSimilarPositions(
         @RequestParam fen: String,

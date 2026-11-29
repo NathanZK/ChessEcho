@@ -3,18 +3,41 @@ package com.chessprobe.similarity
 import java.util.UUID
 import kotlin.math.ln
 
+/**
+ * A dynamic-index hit for one query.
+ *
+ * @property positionId id of the matched position.
+ * @property canonicalFen the matched position's 4-field canonical FEN.
+ * @property score BM25 relevance against the query tokens: positive, unbounded, comparable only within
+ *   one query.
+ */
 data class ScoredCandidate(
     val positionId: UUID,
     val canonicalFen: String,
     val score: Double,
 )
 
+/**
+ * Cost of one [DynamicInvertedIndex] retrieval, for diagnostics.
+ *
+ * @property postingsVisited posting-list entries read across all query terms, before side-to-move
+ *   filtering.
+ * @property candidateCount candidates with a positive score, before the `maxCandidates` cut.
+ * @property traversalLatencyMs wall-clock time of the retrieval, in milliseconds.
+ */
 data class TraversalMetrics(
     val postingsVisited: Long,
     val candidateCount: Int,
     val traversalLatencyMs: Double,
 )
 
+/**
+ * Inverted index over dynamic (tactical-continuation) [PositionDocument]s that retrieves candidates by
+ * BM25 score (k1 = 1.2, b = 0.75) with statistics over the whole indexed corpus.
+ *
+ * Indexing is not thread-safe: build it fully (via the constructor or [index]) before sharing. After that,
+ * concurrent retrievals are safe. Only terms with a positive weight are posted.
+ */
 class DynamicInvertedIndex(
     docs: Collection<PositionDocument> = emptyList(),
 ) {
@@ -25,9 +48,14 @@ class DynamicInvertedIndex(
     private var totalDocs: Int = 0
     private var avgDocLen: Double = 0.0
 
+    /** Number of distinct positions indexed. */
     val size: Int
         get() = documents.size
 
+    /**
+     * Metrics of the most recent retrieval on any thread, or `null` before the first one; last writer wins
+     * under concurrency.
+     */
     @Volatile
     var lastTraversalMetrics: TraversalMetrics? = null
         private set
@@ -38,6 +66,10 @@ class DynamicInvertedIndex(
         }
     }
 
+    /**
+     * Adds [docs] and recomputes corpus statistics. Re-indexing a position already present replaces its
+     * document but double-counts its postings, so index each position once.
+     */
     fun index(docs: Collection<PositionDocument>) {
         docs.forEach { doc ->
             documents[doc.positionId] = doc
@@ -52,12 +84,24 @@ class DynamicInvertedIndex(
         avgDocLen = if (totalDocs > 0) docLengths.values.sum() / totalDocs else 0.0
     }
 
+    /**
+     * Returns the top [maxCandidates] positions whose side to move matches [activeTurn] and that share at
+     * least one positive-weight token with [queryTerms], best score first (ties by canonical FEN, then id).
+     *
+     * [activeTurn] accepts `w`/`b` or `white`/`black` (case-insensitive); any other value yields an empty
+     * list. Updates [lastTraversalMetrics].
+     *
+     * @throws IllegalArgumentException when [maxCandidates] is not positive.
+     */
     fun retrieveCandidates(
         queryTerms: Set<String>,
         activeTurn: String,
         maxCandidates: Int = 100,
     ): List<ScoredCandidate> = retrieveCandidatesWithMetrics(queryTerms, activeTurn, maxCandidates).first
 
+    /**
+     * Same as [retrieveCandidates], also returning the [TraversalMetrics] of this call.
+     */
     fun retrieveCandidatesWithMetrics(
         queryTerms: Set<String>,
         activeTurn: String,
@@ -167,12 +211,20 @@ class DynamicInvertedIndex(
             traversalLatencyMs = (System.nanoTime() - startNs) / 1_000_000.0,
         )
 
+    /**
+     * Rough heap size of the index in bytes, from fixed per-document and per-posting estimates rather than
+     * measurement; used for cache diagnostics.
+     */
     fun estimatedHeapFootprintBytes(): Long {
         val docCount = documents.size.toLong()
         val totalPostings = postings.values.sumOf { it.size.toLong() }
         return docCount * 630L + totalPostings * 32L + 1024L
     }
 
+    /**
+     * BM25 parameters (standard `k1 = 1.2`, `b = 0.75`) and the deterministic ranking order: score descending, then
+     * canonical FEN, then position id.
+     */
     companion object {
         private const val K1 = 1.2
         private const val B = 0.75

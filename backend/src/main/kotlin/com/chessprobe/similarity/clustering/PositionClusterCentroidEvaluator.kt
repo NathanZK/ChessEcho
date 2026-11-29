@@ -6,31 +6,57 @@ import kotlin.math.sqrt
 
 typealias ClusterAssignmentStatus = PositionClusterAssignmentStatus
 
+/** Final cluster membership decision for one position. */
 data class EvaluatedPositionAssignment(
+    /** Position the decision applies to. */
     val positionId: UUID,
+    /** Community index the position stays in; null when [status] is not ASSIGNED. */
     val clusterIndex: Int?,
+    /** ASSIGNED, OUTLIER_EVICTED (below the centroid threshold) or ISOLATE (no community). */
     val status: PositionClusterAssignmentStatus,
+    /** Cosine similarity to the community centroid in [0, 1]; null for isolates. */
     val centroidSimilarity: Double?,
 )
 
+/** A community that kept at least one member after outlier eviction. */
 data class EvaluatedCluster(
+    /** Community index from the detector. */
     val clusterIndex: Int,
+    /** Number of retained (ASSIGNED) members; evicted outliers are not counted. */
     val size: Int,
+    /** Mean weighted-term vector over all original members (before eviction); only positive terms are kept. */
     val centroidVector: Map<String, Double>,
+    /** Retained members, in input order. */
     val memberPositionIds: List<UUID>,
 )
 
+/**
+ * Centroid-pruned clustering: every input vector appears exactly once in [assignments], while [clusters] holds
+ * only communities that kept at least one member. Both lists are empty for empty input.
+ */
 data class ClusterEvaluationResult(
+    /** Non-empty clusters in ascending [EvaluatedCluster.clusterIndex] order. */
     val clusters: List<EvaluatedCluster>,
+    /** One assignment per input vector: community members first (by index), then isolates. */
     val assignments: List<EvaluatedPositionAssignment>,
 )
 
+/** Prunes Leiden communities by evicting members that are not similar enough to their community centroid. */
 class PositionClusterCentroidEvaluator {
     private data class CentroidInfo(
         val terms: Map<String, Double>,
         val norm: Double,
     )
 
+    /**
+     * Assigns each vector to its community when its cosine similarity to the community centroid is at least
+     * [centroidThreshold], otherwise marks it OUTLIER_EVICTED; vectors with a null or missing community
+     * become ISOLATE. A community whose members are all evicted produces no [EvaluatedCluster].
+     *
+     * Pure and deterministic. Returns an empty result for empty [vectors].
+     *
+     * @throws IllegalArgumentException if [centroidThreshold] is not finite or outside [0.0, 1.0].
+     */
     fun evaluateClusters(
         vectors: List<PositionClusterVector>,
         communityAssignments: Map<UUID, Int?>,

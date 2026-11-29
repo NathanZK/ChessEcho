@@ -17,6 +17,15 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.math.min
 import kotlin.math.pow
 
+/**
+ * Blocking client for the Chess.com PubAPI.
+ *
+ * All requests, from every import thread, are serialized behind one lock and paced by
+ * `chess.pubapi.delay-ms` to respect Chess.com's rate limits. The User-Agent is built lazily from
+ * `chess.pubapi.user-agent-username` and `chess.pubapi.contact`; if either is blank the first request
+ * throws [IllegalStateException]. A 404 yields null/empty results; 429 and 502-504 are retried up to
+ * `max-retries` times with Retry-After or capped exponential backoff, and other errors are rethrown.
+ */
 @Component
 class ChessComClient(
     restClientBuilder: RestClient.Builder,

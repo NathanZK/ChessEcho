@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.server.ResponseStatusException
 import java.util.UUID
 
+/** Builds the ply-by-ply engine review of one imported game, running missing engine analysis on demand. */
 @Service
 class GameAnalysisService(
     private val gameRepository: GameRepository,
@@ -30,6 +31,15 @@ class GameAnalysisService(
     @Autowired(required = false)
     private var accountOwnershipService: AccountOwnershipService? = null
 
+    /**
+     * Returns per-ply evaluations for [gameId], first analyzing (synchronously, with Stockfish) any
+     * position whose played move has no stored evaluation yet.
+     *
+     * On-demand analysis needs a similarity-concurrency permit; when none is free it is skipped and
+     * the response carries `CAPACITY_EXCEEDED` with whatever evaluations already exist. Throws
+     * [ResponseStatusException] 404 for an unknown game, and `UnauthenticatedException` for a guest
+     * (via [AccountOwnershipService.resolveSharedAccount]). Persists new engine analysis as a side effect.
+     */
     @Transactional
     fun analyzeGame(
         gameId: UUID,

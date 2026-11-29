@@ -12,12 +12,25 @@ import org.springframework.data.repository.query.Param
 import java.time.Instant
 import java.util.UUID
 
+/** Derived-processing status of one imported archive, labelled with the archive's `YYYY-MM` month. */
 data class ArchiveDerivedStatusView(
     val yearMonth: String,
     val status: ArchiveDerivedStatus,
 )
 
+/**
+ * Persistence for [ArchiveDerivedProcessing] claims, at most one per imported archive.
+ *
+ * The `ForUpdate` lookups take pessimistic write locks and must run inside a transaction.
+ */
 interface ArchiveDerivedProcessingRepository : JpaRepository<ArchiveDerivedProcessing, UUID> {
+    /**
+     * Creates a `PENDING` record with zero attempts for archive [importedArchiveId] unless one already exists.
+     *
+     * Returns 1 when inserted and 0 when the archive already had a record (PostgreSQL `ON CONFLICT DO NOTHING`).
+     * Flushes pending changes before running and clears the persistence context afterwards, so previously loaded
+     * entities are detached.
+     */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(
         value = """
@@ -33,8 +46,10 @@ interface ArchiveDerivedProcessingRepository : JpaRepository<ArchiveDerivedProce
         @Param("updatedAt") updatedAt: Instant,
     ): Int
 
+    /** The record for [importedArchive], unlocked, or `null` if none was created yet. */
     fun findByImportedArchive(importedArchive: ImportedArchive): ArchiveDerivedProcessing?
 
+    /** The record for archive [importedArchiveId] under a pessimistic write lock, or `null` if none exists. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM ArchiveDerivedProcessing p WHERE p.importedArchive.id = :importedArchiveId")
     fun findByImportedArchiveIdForUpdate(
@@ -58,8 +73,10 @@ interface ArchiveDerivedProcessingRepository : JpaRepository<ArchiveDerivedProce
         @Param("chessAccountId") chessAccountId: UUID,
     ): List<ArchiveDerivedStatusView>
 
+    /** All records, across every account, whose status is one of [statuses], unlocked and in no defined order. */
     fun findByStatusIn(statuses: Collection<ArchiveDerivedStatus>): List<ArchiveDerivedProcessing>
 
+    /** The record [id] under a pessimistic write lock, or `null` if absent. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM ArchiveDerivedProcessing p WHERE p.id = :id")
     fun findByIdForUpdate(

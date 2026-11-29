@@ -6,8 +6,19 @@ import com.github.bhlangonijr.chesslib.Rank
 import com.github.bhlangonijr.chesslib.Square
 import org.springframework.stereotype.Component
 
+/**
+ * Guards similarity queries against malformed or non-orthodox FEN input before any search runs.
+ */
 @Component
 class FenPositionValidator {
+    /**
+     * Returns [fen] trimmed when it is a loadable standard-chess FEN, otherwise throws.
+     *
+     * Requires at least the placement, active-color, castling and en-passant fields (move counters are
+     * optional), an active color of `w` or `b`, and exactly 8 ranks.
+     *
+     * @throws IllegalArgumentException when any check fails or chesslib cannot load the position.
+     */
     fun validateOrthodoxFen(fen: String): String {
         // A line break inside a FEN would let it smuggle extra UCI commands to Stockfish (#862).
         if (fen.contains('\n') || fen.contains('\r')) {

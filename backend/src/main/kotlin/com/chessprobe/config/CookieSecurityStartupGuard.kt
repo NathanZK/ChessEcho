@@ -33,6 +33,7 @@ class CookieSecurityStartupGuard(
         }
     }
 
+    /** Profiles under which `chessprobe.auth.cookie.secure=false` is tolerated; any other profile set aborts boot. */
     companion object {
         private val ALLOWLISTED_PROFILES = listOf("dev", "local", "test")
     }

@@ -12,6 +12,17 @@ import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.ln
 
+/**
+ * A candidate position plus its engine continuation, input to [DynamicTacticalScorer.rank].
+ *
+ * @property positionId id of the candidate position.
+ * @property fen FEN the continuation moves are played from; 4 or 6 fields.
+ * @property canonicalFen 4-field canonical FEN, used as a tie-break.
+ * @property staticRank prior rank, used as the first tie-break after score (lower ranks first).
+ * @property staticScore prior score, carried through to the result unchanged.
+ * @property continuationResult engine search for the candidate; only a `COMPLETED` result's rank-1
+ *   principal variation is tokenized, anything else scores 0.0.
+ */
 data class CandidateContinuation(
     val positionId: UUID,
     val fen: String,
@@ -21,6 +32,20 @@ data class CandidateContinuation(
     val continuationResult: ContinuationResult,
 )
 
+/**
+ * A [CandidateContinuation] scored against the query continuation.
+ *
+ * @property positionId id of the candidate position.
+ * @property fen the candidate's FEN.
+ * @property canonicalFen the candidate's canonical FEN.
+ * @property dynamicScore BM25 relevance of the candidate's tactical tokens to the query's, with statistics
+ *   over the completed candidates in the same call: non-negative, unbounded, comparable only within that
+ *   call; 0.0 when the candidate or query has no usable continuation.
+ * @property staticRank the candidate's prior rank, unchanged.
+ * @property staticScore the candidate's prior score, unchanged.
+ * @property rank 1-based position after sorting by [dynamicScore] descending.
+ * @property continuationResult the candidate's engine search, unchanged.
+ */
 data class RankedDynamicMatch(
     val positionId: UUID,
     val fen: String,
@@ -39,6 +64,16 @@ data class RankedDynamicMatch(
  * Grounded in the Bizjak tactical motif feature extraction methodology (exp/tactical-motif-v1).
  */
 class DynamicTacticalScorer {
+    /**
+     * Scores every candidate's rank-1 continuation against the query line ([queryMoves], UCI, played from
+     * [queryFen]) and returns all candidates, best first, with 1-based ranks. Ties break on
+     * [CandidateContinuation.staticRank], then canonical FEN, then id.
+     *
+     * Returns an empty list for no candidates. When [queryMoves] is empty or yields no tokens, every score
+     * is 0.0 and the order falls back to the tie-breaks.
+     *
+     * @throws IllegalArgumentException when a FEN or move cannot be played (see [extractDynamicTokens]).
+     */
     fun rank(
         queryFen: String,
         queryMoves: List<String>,
@@ -148,6 +183,12 @@ class DynamicTacticalScorer {
             0.0
         }
 
+    /**
+     * Tokenizes a stored resolved line: [resolvedMoves] is whitespace-separated UCI moves played from [fen].
+     * Returns an empty map when [resolvedMoves] is null or blank.
+     *
+     * @throws IllegalArgumentException as for [extractDynamicTokens].
+     */
     fun extractDynamicTokensFromResolved(
         fen: String,
         resolvedMoves: String?,
@@ -157,6 +198,15 @@ class DynamicTacticalScorer {
         return extractDynamicTokens(fen, moves)
     }
 
+    /**
+     * Plays [moves] (UCI, one consecutive line) from [fen] and returns tactical motif tokens mapped to how
+     * often each occurs: pieces moved, captures, attacks created and checkmates per move, consecutive-move
+     * pairs, line-level flags (captures by either side, check, promotion, mate) and sacrifices. Returns an
+     * empty map when [moves] is empty.
+     *
+     * @throws IllegalArgumentException when [fen] does not have 4 or 6 fields or cannot be loaded, or a move
+     *   is illegal or unparseable in the position it is played from.
+     */
     fun extractDynamicTokens(
         fen: String,
         moves: List<String>,
@@ -495,6 +545,7 @@ class DynamicTacticalScorer {
         val isPromotion: Boolean,
     )
 
+    /** BM25 term scoring with the standard parameters `k1 = 1.2` and `b = 0.75`, exposed internally for tests. */
     companion object {
         private const val K1 = 1.2
         private const val B = 0.75

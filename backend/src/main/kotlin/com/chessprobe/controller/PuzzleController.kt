@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
+/** Puzzle training built from the player's weaknesses: puzzle lists, engine continuations and move checks. */
 @RestController
 @RequestMapping("/api")
 class PuzzleController(
@@ -38,6 +39,11 @@ class PuzzleController(
     @Autowired(required = false)
     private var accountOwnershipService: AccountOwnershipService? = null
 
+    /**
+     * Returns one page of puzzles, one per weakness position (same selection, account rules and ordering as
+     * `GET /api/positions/weaknesses`), with the engine's best move as the target. [limit] is the page size
+     * (raised to 1 if lower). 400 for a negative [minEvalLoss].
+     */
     @GetMapping("/puzzles")
     fun getPuzzles(
         @RequestParam(required = false) platform: Platform?,
@@ -104,6 +110,10 @@ class PuzzleController(
         return ResponseEntity.ok(puzzles)
     }
 
+    /**
+     * Returns Stockfish continuation candidates for [fen]; `ENGINE` is the only [mode]. Blocks on the engine.
+     * Returns an empty 404 when the engine yields no candidates. No session required.
+     */
     @GetMapping("/puzzles/continuation")
     fun getContinuation(
         @RequestParam fen: String,
@@ -124,6 +134,11 @@ class PuzzleController(
         )
     }
 
+    /**
+     * Grades [move] (SAN) from [fen] against Stockfish at depth 16, reporting the eval loss in pawns and
+     * whether the move is acceptable. Blocks on the engine. 400 for an unloadable FEN or an illegal move. No
+     * session required.
+     */
     @GetMapping("/puzzles/evaluate-move")
     fun evaluateMove(
         @RequestParam fen: String,
@@ -133,6 +148,12 @@ class PuzzleController(
         return ResponseEntity.ok(response)
     }
 
+    /**
+     * Saves a training attempt under its client-supplied attempt id and returns what was stored; requires the
+     * CSRF header. Signed-in callers must name an existing account (400 `ACCOUNT_SELECTION_REQUIRED`
+     * otherwise, 404 if unknown); guests must not (401) and their attempt is stored without account or user.
+     * 400 for negative durations or an unknown mode or outcome.
+     */
     @PostMapping("/puzzles/attempt")
     fun submitTrainingAttempt(
         @RequestBody request: TrainingAttemptRequest,

@@ -4,6 +4,14 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 import java.util.concurrent.Semaphore
 
+/**
+ * Caps how much engine-heavy work runs at once, without queueing: one shared permit pool gates dynamic
+ * position-similarity sessions, game analysis of missing positions, and per-cluster evaluation in recurring
+ * weakness discovery (which retries with backoff when no permit is free).
+ *
+ * @param maxConcurrentSessions permit count from `chess.similarity.dynamic.max-concurrent-sessions`
+ *   (default 2); must be >= 1 or bean creation fails with [IllegalArgumentException].
+ */
 @Component
 class SimilarityConcurrencyManager(
     @Value("\${chess.similarity.dynamic.max-concurrent-sessions:2}")
@@ -17,6 +25,13 @@ class SimilarityConcurrencyManager(
 
     private val semaphore = Semaphore(maxConcurrentSessions)
 
+    /**
+     * Runs [onPermitAcquired] if a permit is free right now, otherwise runs [onCapacityExceeded] immediately
+     * on the calling thread instead of waiting.
+     *
+     * The permit is released when [onPermitAcquired] returns or throws; exceptions from either block
+     * propagate.
+     */
     fun <T> withPermitOrFallback(
         onPermitAcquired: () -> T,
         onCapacityExceeded: () -> T,

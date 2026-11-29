@@ -61,7 +61,9 @@ class SessionAuthenticationFilter(
         name: String,
     ): String? = request.cookies?.firstOrNull { it.name == name }?.value
 
+    /** Request-attribute key also read by the principal argument resolver and `@RequestAttribute` parameters. */
     companion object {
+        /** Request attribute holding the resolved [AuthenticatedPrincipal]; absent when there is no valid session. */
         const val PRINCIPAL_ATTRIBUTE = "com.chessprobe.web.AUTHENTICATED_PRINCIPAL"
     }
 }

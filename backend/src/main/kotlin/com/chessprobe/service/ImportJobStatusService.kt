@@ -9,11 +9,17 @@ import java.time.YearMonth
 import java.time.ZoneOffset
 import java.util.UUID
 
+/** Read-side lookup of async import jobs and the derived-processing status of their archive range. */
 @Service
 class ImportJobStatusService(
     private val asyncJobRepository: AsyncJobRepository,
     private val archiveDerivedProcessingRepository: ArchiveDerivedProcessingRepository,
 ) {
+    /**
+     * Loads the job, preferring the fetch that eagerly joins its chess account.
+     *
+     * @throws NoSuchElementException when no job has [id].
+     */
     fun findJob(id: UUID): AsyncJob =
         asyncJobRepository.findByIdWithAccount(id)
             ?: asyncJobRepository.findById(id).orElseThrow { NoSuchElementException("Job not found: $id") }

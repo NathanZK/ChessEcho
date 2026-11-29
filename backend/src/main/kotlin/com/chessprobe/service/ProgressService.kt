@@ -17,6 +17,10 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Measures whether a user is improving at one position by comparing mistake and win rates in games played
+ * before their first solved puzzle on it (the baseline) with games played after each later solve.
+ */
 @Service
 class ProgressService(
     private val accountOwnershipService: AccountOwnershipService,
@@ -25,6 +29,18 @@ class ProgressService(
     private val engineAnalysisRepository: EngineAnalysisRepository,
     private val gameOutcomeNormalizer: GameOutcomeNormalizer,
 ) {
+    /**
+     * Builds the progress timeline for [positionId] as [playerColor] in [accountId]'s games.
+     *
+     * Each SOLVED scheduling event of [principal] opens an interval; dated occurrences are bucketed into the baseline
+     * or the latest interval begun at or before their `playedAt`, and undated ones are only counted as excluded. An
+     * encounter is a mistake when the move's weakness eval loss is at least [minEvalLoss] (pawns); moves without an
+     * engine evaluation are never mistakes. Rates are percentages, and the change fields are relative percent
+     * changes, `null` when there is no baseline, no measured interval or a zero baseline rate.
+     *
+     * @throws IllegalArgumentException when [minEvalLoss] is not finite and positive.
+     * @throws AccountNotFoundException when the account does not exist or [principal] is not connected to it.
+     */
     @Transactional(readOnly = true)
     fun getProgress(
         positionId: UUID,

@@ -10,7 +10,21 @@ import org.springframework.data.repository.query.Param
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Persistence and aggregate queries over [PositionOccurrence]s (a user's move from a position in one game).
+ *
+ * Stored colors are `WHITE` or `BLACK`. Queries whose name ends in `OrBoth` (and [findWeaknessAggregations]) treat a
+ * `playerColor` of `BOTH` as matching either color; the others match it literally, so `BOTH` finds nothing.
+ */
 interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID> {
+    /**
+     * Inserts an occurrence, or, when one already exists for the same game, position, ply and color, overwrites only
+     * its [decisionTimeMs] and [remainingClockMs] (milliseconds; a `null` overwrites a stored value too); the move
+     * and other columns of an existing row are left unchanged.
+     *
+     * PostgreSQL upsert; returns 1 in both cases. Flushes pending changes first and clears the persistence context
+     * afterwards, so previously loaded entities are detached.
+     */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(
         value = """
@@ -37,10 +51,21 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
         @Param("createdAt") createdAt: Instant,
     ): Int
 
+    /** Occurrences from any of [gameIds], in no defined order. */
     fun findByGameIdIn(gameIds: Collection<UUID>): List<PositionOccurrence>
 
+    /** Occurrences of game [gameId] in move order (ascending ply). */
     fun findAllByGameIdOrderByPlyNumberAsc(gameId: UUID): List<PositionOccurrence>
 
+    /**
+     * One page of account [chessAccountId]'s moves whose decision time is in `[effectiveMinMs, effectiveMaxMs)`
+     * milliseconds (no upper bound when [effectiveMaxMs] is `null`), in games of [timeControl]; moves without a
+     * recorded decision time are excluded.
+     *
+     * [timeControl] is compared with the game's upper-cased time control, so pass it upper-case. Sorted by longest
+     * decision first, then newest game (games without a play date last), then id; game, position and account are
+     * fetched eagerly.
+     */
     @Query(
         value = """
             SELECT po FROM PositionOccurrence po
@@ -75,6 +100,12 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
         pageable: Pageable,
     ): Page<PositionOccurrence>
 
+    /**
+     * Overwrites the clock fields of the occurrence identified by game, position, ply and color; returns 1, or 0 when
+     * no such occurrence exists (nothing is inserted). [decisionTimeMs] and [remainingClockMs] are milliseconds.
+     *
+     * Bulk JPQL update; flushes pending changes first and clears the persistence context afterwards.
+     */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(
         """
@@ -96,8 +127,13 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
         @Param("remainingClockMs") remainingClockMs: Long? = null,
     ): Int
 
+    /** Occurrences of position [positionId] across all accounts and colors, in no defined order. */
     fun findByPositionId(positionId: UUID): List<PositionOccurrence>
 
+    /**
+     * The occurrences with the given [ids], with game, position and account fetched eagerly; unknown ids are simply
+     * missing, and the order is undefined.
+     */
     @Query(
         """
         SELECT DISTINCT po FROM PositionOccurrence po
@@ -111,6 +147,10 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
         @Param("ids") ids: Set<UUID>,
     ): List<PositionOccurrence>
 
+    /**
+     * Account [chessAccountId]'s occurrences of one position as [playerColor] (literal match), oldest first by game
+     * play date (falling back to the occurrence's creation time), with the game fetched eagerly.
+     */
     @Query(
         """
         SELECT po FROM PositionOccurrence po
@@ -127,17 +167,23 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
         @Param("playerColor") playerColor: String,
     ): List<PositionOccurrence>
 
+    /** All of account [chessAccountId]'s occurrences as [playerColor] (literal match), in no defined order. */
     fun findByChessAccountIdAndPlayerColor(
         chessAccountId: UUID,
         playerColor: String,
     ): List<PositionOccurrence>
 
+    /** Account [chessAccountId]'s occurrences of [positionIds] as [playerColor] (literal match), unordered. */
     fun findByChessAccountIdAndPlayerColorAndPositionIdIn(
         chessAccountId: UUID,
         playerColor: String,
         positionIds: Collection<UUID>,
     ): List<PositionOccurrence>
 
+    /**
+     * Account [chessAccountId]'s occurrences of [positionIds] in either color, newest game first (games without a
+     * play date last), then by ply and id; game and position are fetched eagerly.
+     */
     @Query(
         """
         SELECT DISTINCT po FROM PositionOccurrence po
@@ -153,6 +199,7 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
         @Param("positionIds") positionIds: Collection<UUID>,
     ): List<PositionOccurrence>
 
+    /** Each position account [chessAccountId] reached at least once, in either color; no duplicates, no order. */
     @Query(
         """
         SELECT DISTINCT p FROM PositionOccurrence po
@@ -164,6 +211,10 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
         @Param("chessAccountId") chessAccountId: UUID,
     ): List<com.chessprobe.domain.Position>
 
+    /**
+     * Account [chessAccountId]'s occurrences of [positionIds] as [playerColor], or in either color when it is `BOTH`;
+     * game and position are fetched eagerly and the order is undefined.
+     */
     @Query(
         """
         SELECT po FROM PositionOccurrence po
@@ -180,11 +231,13 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
         @Param("positionIds") positionIds: Collection<UUID>,
     ): List<PositionOccurrence>
 
+    /** Total occurrences recorded for account [chessAccountId], both colors; 0 for an account with no games. */
     @Query("SELECT COUNT(po) FROM PositionOccurrence po WHERE po.chessAccount.id = :chessAccountId")
     fun countByChessAccountId(
         @Param("chessAccountId") chessAccountId: UUID,
     ): Long
 
+    /** Occurrences recorded for account [chessAccountId] as [playerColor], or in either color when it is `BOTH`. */
     @Query(
         """
         SELECT COUNT(po) FROM PositionOccurrence po
@@ -274,17 +327,30 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
     ): List<WeaknessAggregation>
 }
 
+/** Number of occurrences of a position for one color in an account. */
 data class PositionOccurrenceCount(
     val positionId: UUID,
     val playerColor: String,
     val timesReached: Long,
 )
 
+/** How many times a move was played from a position, across all accounts. */
 data class HistoricalMoveStats(
     val movePlayed: String,
     val timesPlayed: Long,
 )
 
+/**
+ * Per-position, per-color weakness aggregate computed in the database by `findWeaknessAggregations`.
+ *
+ * Only occurrences whose played move has an engine evaluation are counted. A move's loss is its stored loss from
+ * best, or else the positive centipawn drop from the best move divided by 100; a mistake is a loss of at least the
+ * query's `minEvalLoss`.
+ *
+ * [timesReached] counts occurrences with an evaluated played move. [baselineEvalCp] is the position evaluation in
+ * centipawns, `null` for a mate score. [averageLoss] and [rawTotalLoss] are the mean and summed loss in pawns over
+ * the mistakes; [averageLoss] is `null` when there are none.
+ */
 data class WeaknessAggregation(
     val positionId: UUID,
     val fen: String,

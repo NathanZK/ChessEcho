@@ -13,6 +13,7 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Component
 import java.util.UUID
 
+/** Records puzzle-scheduling events when newly imported games revisit positions already tracked as weaknesses. */
 @Component
 class PuzzleSchedulingEventDispatcher(
     private val positionOccurrenceRepository: PositionOccurrenceRepository,
@@ -20,6 +21,13 @@ class PuzzleSchedulingEventDispatcher(
     private val engineAnalysisRepository: EngineAnalysisRepository,
     private val puzzleSchedulingEventRepository: PuzzleSchedulingEventRepository,
 ) {
+    /**
+     * For each occurrence in [savedGames] (all from one account) at one of [affectedPositionIds] where the account
+     * already has a weakness record, persists a `GAME_REENCOUNTERED` event and, when the move has an engine
+     * evaluation, a `GAME_MISTAKE` (loss >= [WeaknessCalculationService.DEFAULT_MIN_EVAL_LOSS] pawns) or
+     * `GAME_HANDLED_SUCCESSFULLY` event, attributed to [initiatingUser] (`null` for guest imports) and dated by the
+     * game's `playedAt` (else `createdAt`). Idempotent per occurrence and event type; no-op on empty input.
+     */
     fun emitSchedulingEvents(
         savedGames: List<Game>,
         initiatingUser: AppUser?,
@@ -105,6 +113,12 @@ class PuzzleSchedulingEventDispatcher(
         )
     }
 
+    /**
+     * Inserts [event] and flushes; if a unique-constraint violation shows the same user/occurrence/event type was
+     * already claimed, the existing row is kept and the call succeeds.
+     *
+     * @throws DataIntegrityViolationException when the insert fails and no matching existing claim is found.
+     */
     fun claimSchedulingEvent(event: PuzzleSchedulingEvent) {
         try {
             puzzleSchedulingEventRepository.saveAndFlush(event)

@@ -26,6 +26,13 @@ class IdentitySessionService(
     private val authSessionRepository: AuthSessionRepository,
     private val properties: SessionCookieProperties,
 ) {
+    /**
+     * Issues a new session for the user behind [claims], creating the user and identity on first sight of the
+     * issuer/subject pair and refreshing the stored email snapshot otherwise. Existing sessions are left
+     * active. [devPrincipal] marks sessions created through the development sign-in.
+     *
+     * The returned raw secret is the only copy; only its SHA-256 hash is stored.
+     */
     @Transactional
     fun establishSession(
         claims: VerifiedIdentityClaims,
@@ -35,6 +42,13 @@ class IdentitySessionService(
         return issueSession(identity.user, devPrincipal)
     }
 
+    /**
+     * Returns the principal for the session whose secret is [rawSecret], or `null` if it is unknown, revoked,
+     * or past its idle or absolute expiry.
+     *
+     * Side effect: a valid session's idle expiry slides to now + idle timeout (capped at the absolute expiry)
+     * and its last-seen time is updated.
+     */
     @Transactional
     fun resolveSession(rawSecret: String): AuthenticatedPrincipal? {
         val hash = SessionSecrets.sha256Hex(rawSecret)
@@ -51,6 +65,7 @@ class IdentitySessionService(
         return AuthenticatedPrincipal(appUserId = session.user.id, devPrincipal = session.devPrincipal)
     }
 
+    /** Marks the session for [rawSecret] revoked; a no-op for unknown or already revoked secrets. */
     @Transactional
     fun revokeSession(rawSecret: String) {
         val hash = SessionSecrets.sha256Hex(rawSecret)
@@ -61,6 +76,11 @@ class IdentitySessionService(
         }
     }
 
+    /**
+     * Deletes revoked sessions and sessions past their absolute expiry. Runs every
+     * `chessprobe.auth.session.cleanup-interval-ms` (default one hour). Sessions that are only idle-expired
+     * are kept until then but are already rejected by [resolveSession].
+     */
     @Transactional
     @Scheduled(fixedDelayString = "\${chessprobe.auth.session.cleanup-interval-ms:3600000}")
     fun cleanupExpiredSessions() {

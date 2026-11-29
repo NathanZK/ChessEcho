@@ -13,29 +13,55 @@ import org.springframework.stereotype.Service
 import java.util.UUID
 import kotlin.math.round
 
+/** Mistake, timing and format statistics over all occurrences of a cluster's member positions. */
 data class CommunityWeaknessProfile(
+    /** Profiled [PositionCluster]. */
     val clusterId: UUID,
+    /** Number of distinct positions in the cluster. */
     val memberPositionCount: Int,
+    /** Occurrences of member positions across the user's games. */
     val totalOccurrences: Int,
+    /** Distinct games the occurrences come from. */
     val distinctGamesCount: Int,
+    /** RECURRING_WEAKNESS when the occurrences span at least two games, otherwise SINGLE_GAME_PATTERN. */
     val classification: CommunityPatternClassification,
+    /** Evaluated occurrences whose severity is worse than NO_CONCERN. */
     val mistakeCount: Int,
+    /** [mistakeCount] as a percentage (0-100, two decimals) of [evaluatedOccurrences]; 0.0 if none evaluated. */
     val mistakeFrequency: Double,
+    /** SEVERE occurrences as a percentage (0-100, two decimals) of [evaluatedOccurrences]; 0.0 if none evaluated. */
     val blunderRate: Double,
+    /** Occurrences with a usable eval loss (not UNEVALUATED). */
     val evaluatedOccurrences: Int = totalOccurrences,
+    /** Occurrences whose eval loss is missing, negative or non-finite. */
     val unevaluatedOccurrences: Int = 0,
+    /** Occurrence count per severity, with every [MistakeSeverity] present (including UNEVALUATED). */
     val evalLossDistribution: Map<MistakeSeverity, Int> = emptyMap(),
+    /** [evalLossDistribution] as percentages (0-100, two decimals) of [totalOccurrences]. */
     val evalLossPercentages: Map<MistakeSeverity, Double> = emptyMap(),
+    /** Occurrence count per decision-time severity; UNKNOWN when the move time is missing. */
     val timingProfile: Map<DecisionSeverity, Int> = emptyMap(),
+    /** Occurrence count per time-control name, `UNKNOWN` when the game's time control is unrecognised. */
     val formatBreakdown: Map<String, Int> = emptyMap(),
 )
 
+/**
+ * Turns a cluster's member occurrences into a [CommunityWeaknessProfile]. Pure computation; no persistence.
+ *
+ * Clusters smaller than `chessprobe.weakness.community.min-size` (default 10) are not profiled.
+ */
 @Service
 class CommunityWeaknessService(
     private val decisionTimingPolicy: DecisionTimingPolicy,
     @Value("\${chessprobe.weakness.community.min-size:10}")
     private val minCommunitySize: Int = 10,
 ) {
+    /**
+     * Profiles [cluster] from [memberOccurrences], classifying each occurrence's eval loss (pawns, keyed by
+     * occurrence id in [occurrenceEvaluations]; missing or null means unevaluated) with `EvaluationLossPolicy`.
+     *
+     * Returns null when the cluster is below the minimum size or has no occurrences.
+     */
     fun profileCommunity(
         cluster: PositionCluster,
         memberOccurrences: List<PositionOccurrence>,

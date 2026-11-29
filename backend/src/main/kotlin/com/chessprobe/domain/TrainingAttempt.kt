@@ -14,17 +14,25 @@ import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
 
+/** Timer style of a training attempt: an open-ended `STOPWATCH` or a `COUNTDOWN` with a time allowance. */
 enum class TrainingAttemptMode {
     STOPWATCH,
     COUNTDOWN,
 }
 
+/** How a training attempt ended: a move was `SUBMITTED`, the countdown `EXPIRED`, or the user `CANCELLED`. */
 enum class TrainingAttemptOutcome {
     SUBMITTED,
     EXPIRED,
     CANCELLED,
 }
 
+/**
+ * A timed attempt at a training puzzle (`training_attempt` table).
+ *
+ * The account and user links are `null` for anonymous attempts. [elapsedMs] is the non-negative time spent on the
+ * attempt and [allowedMs] the time allowance (`null` when the attempt had no limit), both in milliseconds.
+ */
 @Entity
 @Table(name = "training_attempt")
 class TrainingAttempt(

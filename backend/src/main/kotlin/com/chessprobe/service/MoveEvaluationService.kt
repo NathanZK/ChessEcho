@@ -7,6 +7,10 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import kotlin.math.round
 
+/**
+ * Grades a single exploration move against Stockfish's best move, using the `engine.exploration.max-eval-loss`
+ * threshold (pawns) to decide whether it is acceptable.
+ */
 @Service
 class MoveEvaluationService(
     private val stockfishService: StockfishService,
@@ -15,10 +19,23 @@ class MoveEvaluationService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    /** Defaults applied when the corresponding `engine.exploration` property is unset. */
     companion object {
+        /** Default acceptable evaluation loss, in pawns, when `engine.exploration.max-eval-loss` is unset. */
         const val DEFAULT_EXPLORATION_MAX_EVAL_LOSS = 0.80
     }
 
+    /**
+     * Evaluates [move] (SAN) from [fen] at depth 16, reusing the MultiPV-5 search when the move is among the top five
+     * and otherwise running a dedicated single-move search.
+     *
+     * The response's eval loss is in pawns, rounded to two decimals; when no comparable score is available for the
+     * move (for example an inconclusive mate defence) the loss is reported as 0.0 and the move counts as acceptable.
+     * Mate scores map to roughly ±10000 cp in the centipawn fields. Blocks on Stockfish subprocesses.
+     *
+     * @throws IllegalArgumentException when [fen] cannot be loaded or [move] is illegal or unparseable there.
+     * @throws IllegalStateException when Stockfish returns no candidate moves.
+     */
     fun evaluateMove(
         fen: String,
         move: String,

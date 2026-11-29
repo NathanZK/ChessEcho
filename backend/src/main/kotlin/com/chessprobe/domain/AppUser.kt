@@ -9,6 +9,11 @@ import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Application user (`app_user` table) that owns sessions, credentials and account connections.
+ *
+ * [email] is unique when present.
+ */
 @Entity
 @Table(name = "app_user")
 class AppUser(

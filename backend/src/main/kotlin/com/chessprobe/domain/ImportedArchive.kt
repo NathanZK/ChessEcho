@@ -12,6 +12,12 @@ import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * A monthly game archive already fetched for a [ChessAccount] (`imported_archive` table).
+ *
+ * Past-month archives recorded here are not downloaded again on later imports. [yearMonth] is the archive month as
+ * `YYYY-MM` and [gameCount] the number of games in the archive when it was imported.
+ */
 @Entity
 @Table(name = "imported_archive")
 class ImportedArchive(

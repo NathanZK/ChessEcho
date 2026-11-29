@@ -14,6 +14,13 @@ import java.sql.SQLException
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Computes and persists per-position Stockfish analysis: a baseline evaluation plus a
+ * [MoveEvaluation] for every historically played move and top MultiPV engine candidate.
+ *
+ * Blocking; runs the engine outside any database transaction. See [analyzePosition] for the
+ * incremental and concurrency guarantees.
+ */
 @Service
 class EngineAnalysisService(
     private val positionOccurrenceRepository: PositionOccurrenceRepository,
@@ -25,7 +32,12 @@ class EngineAnalysisService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    /**
+     * Configuration defaults, the constraint name that identifies a lost race to store a position's analysis, and the
+     * evaluation-loss helpers.
+     */
     companion object {
+        /** Engine candidate lines requested per position when `engine.analysis.multi-pv` is unset. */
         const val DEFAULT_MULTI_PV = 5
         private const val UNIQUE_VIOLATION_SQL_STATE = "23505"
 
@@ -96,6 +108,13 @@ class EngineAnalysisService(
         analyzePosition(position, null)
     }
 
+    /**
+     * Analyzes [position] as described on the single-argument overload, at depth 16 with
+     * [analysisMultiPv] engine candidates (null uses `engine.analysis.multi-pv`).
+     *
+     * Returns without engine work when the position has no recorded occurrences. Engine and
+     * persistence failures other than the handled creation race propagate to the caller.
+     */
     fun analyzePosition(
         position: Position,
         analysisMultiPv: Int?,

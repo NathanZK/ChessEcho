@@ -7,18 +7,42 @@ import nl.cwts.util.LargeIntArray
 import java.util.Random
 import java.util.UUID
 
+/**
+ * Leiden partition of a position graph: one entry per graph position (empty only for an empty graph).
+ * Community indices are labels only: isolates are reported as null but still hold a Leiden label, so the
+ * returned indices may have gaps.
+ */
 data class CommunityDetectionResult(
+    /** Community index per position; null for positions with no edges (isolates). */
     val assignments: Map<UUID, Int?>,
+    /** CPM quality of the clustering as reported by the Leiden algorithm; 0.0 when no edges exist. */
     val quality: Double,
 )
 
+/** Partitions a [PositionGraph] into communities with the CWTS Leiden algorithm (CPM objective). */
 class PositionLeidenCommunityDetector {
+    /** Leiden run parameters; fixed so clustering is reproducible across runs. */
     companion object {
+        /** Leiden iterations per run. */
         const val DEFAULT_ITERATIONS = 10
+
+        /** Leiden refinement randomness. */
         const val DEFAULT_RANDOMNESS = 0.01
+
+        /** Fixed default seed so repeated runs over the same graph give the same communities. */
         const val DEFAULT_SEED = 42L
     }
 
+    /**
+     * Runs Leiden with CPM resolution `rbResolution / 2m` (m = total edge weight), which makes [rbResolution]
+     * behave like a Reichardt-Bornholdt resolution: higher values give more, smaller communities.
+     *
+     * Positions without edges are isolates (null). An empty graph returns no assignments; a graph with no
+     * edge weight marks every position an isolate. Deterministic for a given [randomSeed].
+     *
+     * @throws IllegalArgumentException if [rbResolution] is not finite and positive, or an edge references a
+     * position not in the graph.
+     */
     fun detectCommunities(
         graph: PositionGraph,
         rbResolution: Double,

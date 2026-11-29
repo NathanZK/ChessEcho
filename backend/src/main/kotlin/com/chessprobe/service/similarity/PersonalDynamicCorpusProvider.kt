@@ -15,10 +15,29 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 
+/**
+ * Source of the dynamic (tactical-continuation) similarity corpus for one account.
+ */
 interface PersonalDynamicCorpusProvider {
+    /**
+     * Returns one [PositionDocument] per distinct position the [account] has played, with dynamic tactical
+     * terms as its weights and [PositionDocument.analysisOutcome] recording why terms may be missing.
+     *
+     * An empty list means the account has no positions. Positions without completed, resolved continuation
+     * analysis are still returned, with empty terms.
+     */
     fun loadPersonalDynamicPositions(account: ChessAccount): List<PositionDocument>
 }
 
+/**
+ * Database-backed [PersonalDynamicCorpusProvider] that reads the account's positions and their stored
+ * continuation artifacts for a single engine configuration, in a read-only transaction.
+ *
+ * Only artifacts matching `configHash` (by default the coordinator's current configuration) are used;
+ * artifacts from other configurations are treated as absent ([PositionAnalysisOutcome.UNANALYZED]).
+ * Pending, failed and incompletely resolved artifacts map to their matching
+ * [PositionAnalysisOutcome] with empty terms. Never triggers engine analysis.
+ */
 @Component
 class JpaPersonalDynamicCorpusProvider(
     private val occurrenceRepository: PositionOccurrenceRepository,

@@ -13,6 +13,10 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 
+/**
+ * Pages through an account's position occurrences where the player spent a long time on the move,
+ * filtered by time control, a minimum think time and/or a [DecisionSeverity] band from [DecisionTimingPolicy].
+ */
 @Service
 class LongDecisionService(
     private val accountOwnershipService: AccountOwnershipService,
@@ -20,6 +24,7 @@ class LongDecisionService(
     private val chessComUrlBuilder: ChessComUrlBuilder,
     private val decisionTimingPolicy: DecisionTimingPolicy,
 ) {
+    /** Overload of [findLongDecisions] filtering by [thresholdSeconds] (seconds, must be > 0) alone. */
     @Transactional(readOnly = true)
     fun findLongDecisions(
         accountId: UUID,
@@ -40,6 +45,17 @@ class LongDecisionService(
             principal = principal,
         )
 
+    /**
+     * Returns one page of long-think occurrences for [accountId] in [timeControl], longest think time first.
+     *
+     * The minimum think time is [minDurationSeconds] when given, else [thresholdSeconds]; it is intersected with
+     * the [severity] band for [timeControl]. An empty bound yields an empty page without querying. [size] is
+     * clamped to 1..100. Any authenticated [principal] may read the account (shared access).
+     *
+     * @throws IllegalArgumentException when none of [severity], [minDurationSeconds] and [thresholdSeconds] is
+     *   given, [minDurationSeconds] is negative, [thresholdSeconds] (used alone) is not positive, or [page] < 0.
+     * @throws AccountNotFoundException when [accountId] does not exist.
+     */
     @Transactional(readOnly = true)
     fun findLongDecisions(
         accountId: UUID,
@@ -145,6 +161,7 @@ class LongDecisionService(
         )
     }
 
+    /** Page-size bounds; a requested size outside them is clamped, not rejected. */
     companion object {
         private const val MIN_PAGE_SIZE = 1
         private const val MAX_PAGE_SIZE = 100

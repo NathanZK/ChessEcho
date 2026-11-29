@@ -35,12 +35,23 @@ class AccountOwnershipService(
 ) {
     private val operationTransaction = TransactionTemplate(transactionManager)
 
+    /** Returns the accounts connected to [principal], oldest connection first; empty when none. */
     @Transactional(readOnly = true)
     fun listOwnedAccounts(principal: AuthenticatedPrincipal): List<ChessAccountResponse> =
         chessAccountRepository
             .findAllByUserIdOrderByCreatedAtAsc(principal.appUserId)
             .map { it.toResponse() }
 
+    /**
+     * Connects [principal] to the shared chess account named by [request], creating that account row
+     * if no user has referenced it yet.
+     *
+     * A user may hold one connection at a time: re-associating the already connected account is an
+     * idempotent success with `created = false`, while any other account throws
+     * [AccountConnectionLimitReachedException] (HTTP 409). Runs in a transaction (joining the caller's, if
+     * any) with the user row locked. Throws [IllegalArgumentException] for a blank or unsupported platform or an invalid
+     * username, and [AccountNotFoundException] if the principal's user row no longer exists.
+     */
     fun associate(
         principal: AuthenticatedPrincipal,
         request: AccountAssociationRequest,
@@ -71,6 +82,11 @@ class AccountOwnershipService(
         return result ?: throw AccountConnectionLimitReachedException()
     }
 
+    /**
+     * Removes [principal]'s connection to [accountId]; the shared account and its data are kept.
+     *
+     * Throws [AccountNotFoundException] when the principal is not currently connected to that account.
+     */
     @Transactional
     fun disconnect(
         accountId: UUID,
@@ -116,6 +132,13 @@ class AccountOwnershipService(
         return findOrCreateShared(platform, username).first
     }
 
+    /**
+     * Guest-only lookup of an existing account by [platform] and [username] (case-insensitive).
+     *
+     * Authenticated callers must select an account by id instead and get
+     * [AccountSelectionRequiredException]. Throws [AccountNotFoundException] when no such account
+     * exists and [IllegalArgumentException] for an invalid username. Never creates an account.
+     */
     @Transactional(readOnly = true)
     fun resolvePrivateRead(
         platform: Platform,
@@ -133,6 +156,13 @@ class AccountOwnershipService(
         return account
     }
 
+    /**
+     * Resolves [accountId] for a private read by its connected owner.
+     *
+     * Throws [AccountNotFoundException] when the account does not exist (checked first, so guests see
+     * the same outcome), [UnauthenticatedException] for a guest, and [ForbiddenAccountException] when
+     * [principal] is not connected to the account.
+     */
     @Transactional(readOnly = true)
     fun resolvePrivateRead(
         accountId: UUID,
@@ -180,6 +210,10 @@ class AccountOwnershipService(
         accountId: UUID,
     ): Boolean = connectionRepository.existsByAppUserIdAndChessAccountId(principal.appUserId, accountId)
 
+    /**
+     * Returns [accountId] if [principal] is connected to it; throws [AccountNotFoundException] when it
+     * does not exist and [ForbiddenAccountException] when it is not connected.
+     */
     fun requireOwnedAccount(
         accountId: UUID,
         principal: AuthenticatedPrincipal,
@@ -192,6 +226,12 @@ class AccountOwnershipService(
         return account
     }
 
+    /**
+     * Returns [accountId] if [principal] is connected to it, for per-user progress reads.
+     *
+     * Unlike [requireOwnedAccount], a missing connection is reported as [AccountNotFoundException]
+     * (HTTP 404) rather than [ForbiddenAccountException].
+     */
     @Transactional(readOnly = true)
     fun requireConnectedAccountForProgress(
         accountId: UUID,
@@ -207,6 +247,14 @@ class AccountOwnershipService(
         return account
     }
 
+    /**
+     * Checks that [principal] may read [job]: guest jobs only by guests, user jobs only by the user
+     * who started them.
+     *
+     * Throws [AccountNotFoundException] when the job has no resolved account,
+     * [UnauthenticatedException] when a guest asks for a user's job, and [ForbiddenAccountException]
+     * when an authenticated principal asks for a guest job or another user's job.
+     */
     @Transactional(readOnly = true)
     fun authorizeJob(
         job: AsyncJob,
@@ -220,6 +268,11 @@ class AccountOwnershipService(
         }
     }
 
+    /**
+     * Trims and upper-cases [raw] to a [Platform] name.
+     *
+     * Throws [IllegalArgumentException] when it is null, blank or not a supported platform.
+     */
     fun normalizePlatform(raw: String?): String {
         val normalized = raw?.trim()?.uppercase(Locale.ROOT)
         if (normalized.isNullOrBlank()) throw IllegalArgumentException("platform must not be blank")
@@ -230,6 +283,12 @@ class AccountOwnershipService(
         }
     }
 
+    /**
+     * Trims [raw] and validates it as a provider username (an ASCII letter or digit followed by up to
+     * 254 letters, digits, `_`, `.` or `-`); case is preserved.
+     *
+     * Throws [IllegalArgumentException] when it is blank or contains other characters.
+     */
     fun normalizeUsername(raw: String): String {
         val normalized = raw.trim()
         if (normalized.isBlank()) throw IllegalArgumentException("username must not be blank")
@@ -305,32 +364,51 @@ class AccountOwnershipService(
             username = username,
         )
 
+    /** Holds the private username pattern: 1-255 chars of letters, digits, `_`, `.` or `-`, starting alphanumeric. */
     companion object {
         private val USERNAME_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,254}")
     }
 }
 
+/**
+ * Outcome of [AccountOwnershipService.associate].
+ *
+ * @property account the account the principal is now connected to.
+ * @property created true when the shared chess account row was inserted by this call, false when it
+ * already existed (including an idempotent re-association).
+ */
 data class AssociationResult(
     val account: ChessAccountResponse,
     val created: Boolean,
 )
 
+/** The account, the user's connection to it, or the user row is missing; mapped to HTTP 404 `ACCOUNT_NOT_FOUND`. */
 class AccountNotFoundException(
     message: String = "Account not found",
 ) : RuntimeException(message)
 
+/** The authenticated principal is not connected to the account or job; mapped to HTTP 403. */
 class ForbiddenAccountException(
     message: String = "The authenticated principal does not own this account",
 ) : RuntimeException(message)
 
+/** The user already has a different account connected (one connection per user); mapped to HTTP 409. */
 class AccountConnectionLimitReachedException(
     message: String = "Disconnect the current account before connecting another account",
 ) : RuntimeException(message)
 
+/**
+ * An authenticated caller used a platform/username lookup where an `accountId` is required; mapped to
+ * HTTP 400 `ACCOUNT_SELECTION_REQUIRED`.
+ */
 class AccountSelectionRequiredException(
     message: String = "An accountId is required for authenticated private data",
 ) : RuntimeException(message)
 
+/**
+ * The platform or username sent alongside an `accountId` does not match that account; mapped to HTTP
+ * 400 `ACCOUNT_SELECTION_MISMATCH`.
+ */
 class AccountSelectionMismatchException(
     message: String = "The supplied account metadata does not match accountId",
 ) : RuntimeException(message)

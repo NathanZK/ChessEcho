@@ -15,6 +15,10 @@ import org.springframework.http.ResponseCookie
 class SessionCookieWriter(
     private val properties: SessionCookieProperties,
 ) {
+    /**
+     * Adds a `Set-Cookie` header carrying [session]'s raw secret, with `Max-Age` set to the time left until its
+     * absolute expiry (0 if already past).
+     */
     fun writeSessionCookie(
         response: HttpServletResponse,
         session: EstablishedSession,
@@ -27,6 +31,7 @@ class SessionCookieWriter(
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString())
     }
 
+    /** Adds a `Set-Cookie` header that deletes the session cookie in the browser; it does not revoke the session. */
     fun clearSessionCookie(response: HttpServletResponse) {
         val cookie =
             baseCookie("")

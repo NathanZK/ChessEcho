@@ -87,12 +87,20 @@ class AsyncJob(
     @Transient
     private var persistedConfiguration: ConfigurationSnapshot? = null
 
+    /**
+     * JPA insert hook: validates the configuration (throws [IllegalArgumentException] on an invalid one)
+     * and snapshots it as the baseline that later updates must not change.
+     */
     @PrePersist
     fun validateBeforeInsert() {
         validateConfiguration()
         persistedConfiguration = currentConfiguration()
     }
 
+    /**
+     * Stores [failedPositionIds] as a comma-separated UUID list in a `TEXT` column; a `null` or blank
+     * column reads as an empty set.
+     */
     @Converter
     class FailedPositionIdsConverter : AttributeConverter<Set<UUID>, String> {
         override fun convertToDatabaseColumn(attribute: Set<UUID>?): String = attribute.orEmpty().joinToString(",") { it.toString() }
@@ -106,6 +114,13 @@ class AsyncJob(
                 ?: emptySet()
     }
 
+    /**
+     * JPA update hook: throws [IllegalStateException] if any captured import option changed since the row was loaded or
+     * inserted, then revalidates.
+     *
+     * Validation is skipped for a row already marked `FAILED` with `INVALID_READY_JOB_CONFIGURATION`, so a
+     * malformed job can still be failed and saved.
+     */
     @PreUpdate
     fun validateBeforeUpdate() {
         val previous = persistedConfiguration
@@ -118,6 +133,7 @@ class AsyncJob(
         persistedConfiguration = currentConfiguration()
     }
 
+    /** JPA load/insert hook that records the current configuration as the immutability baseline checked on update. */
     @PostLoad
     @PostPersist
     fun capturePersistedConfiguration() {
@@ -161,8 +177,10 @@ class AsyncJob(
         }
     }
 
+    /** `true` when the job's configuration is `READY`, the only state a worker may execute. */
     fun isReady(): Boolean = configurationState == CONFIGURATION_READY
 
+    /** `true` for a malformed or legacy job whose configuration is `UNRESOLVED`; such a job must fail closed. */
     fun isUnresolved(): Boolean = configurationState == CONFIGURATION_UNRESOLVED
 
     private fun validateDate(
@@ -203,6 +221,12 @@ class AsyncJob(
         val configurationState: String,
     )
 
+    /**
+     * Allowed values enforced by [validateConfiguration].
+     *
+     * The configuration states and job statuses apply to every job; the player colors and canonical (sorted, distinct)
+     * time controls are only required of READY jobs. Date bounds must be `YYYY-MM`.
+     */
     companion object {
         const val CONFIGURATION_READY = "READY"
         const val CONFIGURATION_UNRESOLVED = "UNRESOLVED"

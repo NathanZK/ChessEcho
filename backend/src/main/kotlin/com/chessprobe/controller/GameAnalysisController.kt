@@ -16,11 +16,19 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
+/** On-demand per-game engine analysis. Requires a session (401 for guests) and the CSRF header. */
 @RestController
 @RequestMapping("/api/games")
 class GameAnalysisController(
     private val gameAnalysisService: GameAnalysisService,
 ) {
+    /**
+     * Returns per-ply evaluations for game [id], synchronously running Stockfish on any position that has no
+     * stored analysis yet and persisting the results. Any signed-in user may analyze any existing game.
+     *
+     * Returns 429 with `Retry-After: 5` and the evaluations that already exist when no engine capacity is
+     * free (`CAPACITY_EXCEEDED`); 404 for an unknown game.
+     */
     @PostMapping("/{id}/analyze")
     fun analyzeGame(
         @PathVariable id: UUID,

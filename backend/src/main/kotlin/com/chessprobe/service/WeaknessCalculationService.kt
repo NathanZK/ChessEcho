@@ -22,6 +22,10 @@ import org.springframework.web.context.request.RequestContextHolder
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Finds the positions an account repeatedly mishandles, attaches engine and game-result evidence, and orders them
+ * for training (by adaptive puzzle schedule for a signed-in user, else by recommendation priority).
+ */
 @Service
 class WeaknessCalculationService(
     private val chessAccountRepository: ChessAccountRepository,
@@ -36,12 +40,32 @@ class WeaknessCalculationService(
     private val log = LoggerFactory.getLogger(javaClass)
     private val objectiveWeaknessAnalyzer: ObjectiveWeaknessAnalyzer = ObjectiveWeaknessAnalyzer()
 
+    /** Default thresholds that decide which positions qualify as weaknesses when the caller supplies none. */
     companion object {
+        /** Default eval loss, in pawns, at or above which a played move counts as a mistake. */
         const val DEFAULT_MIN_EVAL_LOSS = 0.8
+
+        /** Default minimum number of times the account must have reached a position for it to qualify. */
         const val DEFAULT_MIN_TIMES_REACHED = 5
+
+        /** Default minimum number of mistakes (see [DEFAULT_MIN_EVAL_LOSS]) at a position for it to qualify. */
         const val DEFAULT_MIN_MISTAKE_COUNT = 3
     }
 
+    /**
+     * Returns the account's weaknesses as [playerColor]: positions reached at least [minTimesReached] times with at
+     * least [minMistakeCount] moves losing [minEvalLoss] pawns or more, and that have an engine analysis. Empty when
+     * nothing qualifies.
+     *
+     * The account is [accountId] when given (shared read); otherwise [platform]/[username] is looked up (inside a
+     * request or with a [principal] this is the guest-only path, so a signed-in caller must pass [accountId]). With a
+     * [principal] the result is ordered by that user's adaptive puzzle schedule; without, by recommendation priority.
+     *
+     * @throws IllegalArgumentException when [minEvalLoss] is negative.
+     * @throws AccountSelectionRequiredException when a signed-in caller omits [accountId].
+     * @throws AccountNotFoundException when the selected or looked-up account does not exist.
+     * @throws NoSuchElementException when, outside a web request and without a principal, no account matches.
+     */
     @Transactional(readOnly = true)
     fun getWeaknesses(
         platform: Platform,

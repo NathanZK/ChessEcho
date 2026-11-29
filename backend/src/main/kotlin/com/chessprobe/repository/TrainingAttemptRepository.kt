@@ -8,10 +8,18 @@ import org.springframework.stereotype.Repository
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Store of timed training-puzzle attempts, written once per attempt by `TrainingAttemptService` and never updated.
+ *
+ * Attempts are keyed by the client-supplied puzzle id string, which is not a foreign key; the account and user
+ * links are optional (anonymous attempts).
+ */
 @Repository
 interface TrainingAttemptRepository : JpaRepository<TrainingAttempt, UUID> {
+    /** Every recorded attempt at [puzzleId], across all users and accounts, in no defined order. */
     fun findByPuzzleId(puzzleId: String): List<TrainingAttempt>
 
+    /** Attempt [id] only if it belongs to [puzzleId]; `null` when absent or recorded for another puzzle. */
     fun findByIdAndPuzzleId(
         id: UUID,
         puzzleId: String,

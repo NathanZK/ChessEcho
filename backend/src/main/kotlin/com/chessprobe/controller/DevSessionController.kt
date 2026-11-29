@@ -29,6 +29,10 @@ class DevSessionController(
     private val devIdentityProvider: DevIdentityProvider,
     private val sessionCookieWriter: SessionCookieWriter,
 ) {
+    /**
+     * Signs in as the fixed development identity (provisioned on first use), sets the session cookie, and
+     * returns the user with `devPrincipal = true`. Each call issues a new session.
+     */
     @PostMapping("/session")
     fun establishDevSession(
         request: HttpServletRequest,
