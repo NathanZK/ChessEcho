@@ -3,7 +3,7 @@ package com.chessprobe.integration.service
 import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
 import com.chessprobe.dto.ImportGamesRequest
-import com.chessprobe.service.GameImportService
+import com.chessprobe.service.UserPositionStatsBatchService
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -12,6 +12,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 class GameImportServiceBatchIntegrationTest : GameImportServiceBaseIntegrationTest() {
+    @org.springframework.beans.factory.annotation.Autowired
+    private lateinit var userPositionStatsBatchService: UserPositionStatsBatchService
+
     @Test
     @org.springframework.transaction.annotation.Transactional
     fun `updateUserPositionStats handles empty set, sub-1000 set, and multi-batch over 1000 positions correctly`() {
@@ -24,25 +27,14 @@ class GameImportServiceBatchIntegrationTest : GameImportServiceBaseIntegrationTe
             )
         val dummyGame = gameRepository.save(com.chessprobe.domain.Game(chessAccount = account, platformGameId = "dummy1", pgn = "1. e4"))
 
-        val targetService =
-            org.springframework.test.util.AopTestUtils
-                .getUltimateTargetObject<GameImportService>(gameImportService)
-        val method =
-            GameImportService::class.java.getDeclaredMethod(
-                "updateUserPositionStats",
-                com.chessprobe.domain.ChessAccount::class.java,
-                Set::class.java,
-            )
-        method.isAccessible = true
-
         // 1. Empty position-ID set
-        method.invoke(targetService, account, emptySet<UUID>())
+        userPositionStatsBatchService.updateUserPositionStats(account, emptySet<UUID>())
         var stats = userPositionStatsRepository.findByChessAccountIdAndPlayerColor(account.id, "WHITE")
         assertEquals(0, stats.size)
 
         // 2. Sub-1000 positions
         val smallIds = seedPositionsAndOccurrences(dummyGame, account, "small", 50)
-        method.invoke(targetService, account, smallIds)
+        userPositionStatsBatchService.updateUserPositionStats(account, smallIds)
 
         stats = userPositionStatsRepository.findByChessAccountIdAndPlayerColor(account.id, "WHITE")
         assertEquals(50, stats.size)
@@ -54,7 +46,7 @@ class GameImportServiceBatchIntegrationTest : GameImportServiceBaseIntegrationTe
         positionRepository.deleteAll()
 
         val largeIds = seedPositionsAndOccurrences(dummyGame, account, "large", 1050)
-        method.invoke(targetService, account, largeIds)
+        userPositionStatsBatchService.updateUserPositionStats(account, largeIds)
 
         stats = userPositionStatsRepository.findByChessAccountIdAndPlayerColor(account.id, "WHITE")
         assertEquals(1050, stats.size, "Expected exactly 1050 UserPositionStats across 2 batches")

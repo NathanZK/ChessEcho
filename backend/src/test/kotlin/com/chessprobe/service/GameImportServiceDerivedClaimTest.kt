@@ -15,7 +15,6 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.UnexpectedRollbackException
 import org.springframework.transaction.support.SimpleTransactionStatus
 import org.springframework.transaction.support.TransactionTemplate
-import java.lang.reflect.InvocationTargetException
 import javax.sql.DataSource
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -73,21 +72,16 @@ class GameImportServiceDerivedClaimTest {
 
         val failure = runCatching { ensureDerivedProcessingRecord() }.exceptionOrNull()
 
-        val cause = (failure as? InvocationTargetException)?.targetException ?: failure
+        val cause = failure
         assertTrue(cause is IllegalStateException, "expected the missing record to be reported, got $cause")
         assertEquals("Derived processing record missing for archive ${archive.id}", cause.message)
     }
 
     private fun ensureDerivedProcessingRecord(commitFailure: RuntimeException? = null) {
-        val service = service(commitFailure)
-        val method =
-            GameImportService::class.java
-                .getDeclaredMethod("ensureDerivedProcessingRecord", ImportedArchive::class.java)
-                .apply { isAccessible = true }
-        method.invoke(service, archive)
+        coordinator(commitFailure).ensureDerivedProcessingRecord(archive)
     }
 
-    private fun service(commitFailure: RuntimeException? = null): GameImportService {
+    private fun coordinator(commitFailure: RuntimeException? = null): DerivedProcessingCoordinator {
         val transactionManager = mock<PlatformTransactionManager>()
         whenever(transactionManager.getTransaction(any())).thenReturn(SimpleTransactionStatus())
         commitFailure?.let { whenever(transactionManager.commit(any())).thenThrow(it) }
@@ -98,23 +92,13 @@ class GameImportServiceDerivedClaimTest {
         val dataSource = mock<DataSource>()
         whenever(dataSource.connection).thenReturn(connection)
 
-        return GameImportService(
-            asyncJobRepository = mock(),
-            appUserRepository = mock(),
-            chessAccountRepository = mock(),
-            gameRepository = mock(),
-            importedArchiveRepository = mock(),
+        return DerivedProcessingCoordinator(
             archiveDerivedProcessingRepository = archiveDerivedProcessingRepository,
-            chessComClient = mock(),
+            gameRepository = mock(),
             gameParserService = mock(),
-            userPositionStatsRepository = mock(),
-            positionOccurrenceRepository = mock(),
-            positionRepository = mock(),
+            puzzleSchedulingEventDispatcher = mock(),
+            userPositionStatsBatchService = mock(),
             transactionTemplate = TransactionTemplate(transactionManager),
-            accountOwnershipService = mock(),
-            engineAnalysisRepository = mock(),
-            userPositionWeaknessRepository = mock(),
-            puzzleSchedulingEventRepository = mock(),
             dataSource = dataSource,
         )
     }

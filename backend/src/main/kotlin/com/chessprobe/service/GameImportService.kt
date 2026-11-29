@@ -1,9 +1,7 @@
 package com.chessprobe.service
 
-import com.chessprobe.domain.AppUser
 import com.chessprobe.domain.AsyncJob
 import com.chessprobe.domain.ChessAccount
-import com.chessprobe.domain.Game
 import com.chessprobe.domain.ImportedArchive
 import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
@@ -22,11 +20,10 @@ import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.repository.UserPositionStatsRepository
 import com.chessprobe.repository.UserPositionWeaknessRepository
 import com.chessprobe.service.auth.AuthenticatedPrincipal
-import com.chessprobe.service.similarity.DynamicSimilarityCache
-import com.chessprobe.service.similarity.PositionSimilarityCache
-import com.chessprobe.service.weakness.RecurringWeaknessDiscoveryService
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.annotation.Lazy
 import org.springframework.scheduling.annotation.Async
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
@@ -57,20 +54,21 @@ class GameImportService(
     private val userPositionWeaknessRepository: UserPositionWeaknessRepository,
     private val puzzleSchedulingEventRepository: PuzzleSchedulingEventRepository,
     private val dataSource: DataSource,
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private val positionSimilarityCache: PositionSimilarityCache? = null,
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private val dynamicSimilarityCache: DynamicSimilarityCache? = null,
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private val recurringWeaknessDiscoveryService: RecurringWeaknessDiscoveryService? = null,
     @Value("\${chessprobe.import.derived-game-batch-size:1000}")
     private val derivedGameBatchSize: Int = DerivedProcessingCoordinator.DEFAULT_DERIVED_GAME_BATCH_SIZE,
+    @Value("\${chessprobe.import.stale-queued-job-threshold-ms:$DEFAULT_STALE_QUEUED_JOB_THRESHOLD_MS}")
+    private val staleQueuedJobThresholdMs: Long = DEFAULT_STALE_QUEUED_JOB_THRESHOLD_MS,
     userPositionStatsBatchService: UserPositionStatsBatchService? = null,
     puzzleSchedulingEventDispatcher: PuzzleSchedulingEventDispatcher? = null,
     derivedProcessingCoordinator: DerivedProcessingCoordinator? = null,
     monthImportCoordinator: MonthImportCoordinator? = null,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+
+    // Spring proxy of this service, so recovery goes through @Async instead of running on the scheduler thread.
+    @Autowired
+    @Lazy
+    private lateinit var self: GameImportService
 
     private val userPositionStatsBatchService =
         userPositionStatsBatchService ?: UserPositionStatsBatchService(
@@ -113,6 +111,7 @@ class GameImportService(
         private val ACTIVE_STATUSES = listOf("QUEUED", "PROCESSING")
         private val ASYNC_JOB_LEASE = Duration.ofMinutes(30)
         internal const val DEFAULT_DERIVED_GAME_BATCH_SIZE = DerivedProcessingCoordinator.DEFAULT_DERIVED_GAME_BATCH_SIZE
+        private const val DEFAULT_STALE_QUEUED_JOB_THRESHOLD_MS = 300000L
     }
 
     /**
@@ -285,7 +284,8 @@ class GameImportService(
     }
 
     /**
-     * Crash recovery for import jobs.
+     * Crash recovery for import jobs: PROCESSING jobs whose lease lapsed and QUEUED jobs whose task never
+     * started. Each is handed to the import executor; the sweep itself never runs an import.
      */
     @Scheduled(
         fixedDelayString = "\${chessprobe.import.stale-job-recovery-interval-ms:300000}",
@@ -300,13 +300,15 @@ class GameImportService(
     fun recoverStaleImportJobs(now: Instant): List<UUID> {
         val staleJobIds =
             transactionTemplate.execute {
-                asyncJobRepository.findStaleProcessingJobIds(now)
+                asyncJobRepository.findStaleProcessingJobIds(now) +
+                    asyncJobRepository.findStaleQueuedJobIds(now.minusMillis(staleQueuedJobThresholdMs))
             } ?: emptyList()
         if (staleJobIds.isEmpty()) return emptyList()
 
-        log.info("Recovering {} import job(s) abandoned by a lapsed worker lease", staleJobIds.size)
+        log.info("Recovering {} abandoned import job(s)", staleJobIds.size)
+        val asyncSelf = self // resolved outside runCatching so a missing proxy fails loudly
         return staleJobIds.filter { jobId ->
-            runCatching { executeImportJob(jobId) }
+            runCatching { asyncSelf.executeImportJob(jobId) }
                 .onFailure { log.error("Stale import job {} could not be recovered", jobId, it) }
                 .isSuccess
         }
@@ -395,20 +397,6 @@ class GameImportService(
         imported: Int,
         skipped: Int,
         processed: Int,
-    ) {
-        val job = claimLockedJob(claim) ?: return
-        job.gamesImported = imported
-        job.gamesSkipped = skipped
-        job.gamesProcessed = processed
-        renewJobLease(job)
-        asyncJobRepository.save(job)
-    }
-
-    private fun persistImportProgress(
-        claim: AsyncJobClaim,
-        imported: Int,
-        skipped: Int,
-        processed: Int,
         eligibleSelected: Int,
     ) {
         val job = claimLockedJob(claim) ?: return
@@ -451,65 +439,6 @@ class GameImportService(
         job: AsyncJob,
         now: Instant,
     ): Boolean = job.leaseExpiresAt?.isAfter(now) != true
-
-    private fun importMonth(
-        account: ChessAccount,
-        initiatingUser: AppUser?,
-        archiveUrl: String,
-        yearMonth: String,
-        isPastMonth: Boolean,
-        request: ImportGamesRequest,
-        remainingCap: Int? = null,
-    ): ImportMonthResult =
-        monthImportCoordinator.importMonth(
-            account = account,
-            initiatingUser = initiatingUser,
-            archiveUrl = archiveUrl,
-            yearMonth = yearMonth,
-            isPastMonth = isPastMonth,
-            request = request,
-            remainingCap = remainingCap,
-        )
-
-    private fun processDerivedArchive(
-        account: ChessAccount,
-        initiatingUser: AppUser?,
-        archive: ImportedArchive,
-    ): Set<UUID> = derivedProcessingCoordinator.processDerivedArchive(account, initiatingUser, archive)
-
-    private fun processDerivedGames(
-        account: ChessAccount,
-        initiatingUser: AppUser?,
-        savedGames: List<Game>,
-        archive: ImportedArchive?,
-    ): Set<UUID> {
-        val affected = derivedProcessingCoordinator.processDerivedGames(account, initiatingUser, savedGames, archive)
-        if (affected.isNotEmpty()) {
-            positionSimilarityCache?.invalidate(account.id)
-            dynamicSimilarityCache?.invalidate(account.id)
-            recurringWeaknessDiscoveryService?.clearCache(account.id)
-        }
-        return affected
-    }
-
-    private fun ensureDerivedProcessingRecord(archive: ImportedArchive) {
-        derivedProcessingCoordinator.ensureDerivedProcessingRecord(archive)
-    }
-
-    private fun emitSchedulingEvents(
-        savedGames: List<Game>,
-        initiatingUser: AppUser?,
-        affectedPositionIds: Set<UUID>,
-    ) {
-        puzzleSchedulingEventDispatcher.emitSchedulingEvents(savedGames, initiatingUser, affectedPositionIds)
-    }
-
-    private fun updateUserPositionStats(
-        account: ChessAccount,
-        affectedPositionIds: Set<UUID>,
-    ) {
-        userPositionStatsBatchService.updateUserPositionStats(account, affectedPositionIds)
-    }
 
     private fun fetchArchiveUrls(
         username: String,

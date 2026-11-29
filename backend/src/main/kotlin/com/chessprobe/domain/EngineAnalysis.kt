@@ -48,6 +48,9 @@ class EngineAnalysis(
     val moveEvaluations: MutableList<MoveEvaluation> = mutableListOf(),
     @Column(name = "analyzed_at", nullable = false)
     val analyzedAt: Instant = Instant.now(),
+    /** Highest MultiPV whose engine candidates are all persisted; null when unknown. */
+    @Column(name = "multi_pv")
+    val multiPv: Int? = null,
 ) {
     init {
         require(baselineEvalMate == null || baselineEvalMate != 0) { "baselineEvalMate cannot be 0" }

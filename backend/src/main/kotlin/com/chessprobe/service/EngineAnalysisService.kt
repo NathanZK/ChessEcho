@@ -103,9 +103,10 @@ class EngineAnalysisService(
         val totalStart = System.currentTimeMillis()
         val positionId = position.id
         val snapshot = readSnapshot(positionId) ?: return
+        val effectiveMultiPv = analysisMultiPv ?: multiPv
+        if (snapshot.isComplete(effectiveMultiPv)) return // nothing missing: no engine search
 
         val depth = 16
-        val effectiveMultiPv = analysisMultiPv ?: multiPv
         val engineCandidates = runMultiPvAnalysis(position, depth, effectiveMultiPv)
         val engineCandidateMoves = engineCandidates.map { it.move }
         val multiPvScoreMap = engineCandidates.associate { it.move to it.score }
@@ -151,6 +152,8 @@ class EngineAnalysisService(
                 totalStart = totalStart,
             )
         }
+
+        transactionTemplate.executeWithoutResult { engineAnalysisRepository.recordAnalyzedMultiPv(positionId, effectiveMultiPv) }
 
         logOptimizationSummary(
             positionId = positionId,
@@ -766,7 +769,18 @@ class EngineAnalysisService(
     private data class AnalysisSnapshot(
         val historicalMoves: List<String>,
         val existingAnalysis: EngineAnalysis?,
-    )
+    ) {
+        /**
+         * Complete = an analysis exists, already covers at least [requestedMultiPv] engine candidates, and every
+         * move ever played here has a [MoveEvaluation]. New historical moves from later imports, or a higher
+         * MultiPV request, make a position incomplete again.
+         */
+        fun isComplete(requestedMultiPv: Int): Boolean =
+            // shortcut: ignores EngineAnalysis.depth because analysis depth is fixed at 16; compare depth if it becomes configurable.
+            existingAnalysis != null &&
+                (existingAnalysis.multiPv ?: 0) >= requestedMultiPv &&
+                existingAnalysis.moveEvaluations.map { it.move }.containsAll(historicalMoves)
+    }
 
     private data class CreationOutcome(
         val analysis: EngineAnalysis,

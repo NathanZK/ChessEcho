@@ -69,7 +69,6 @@ class GameImportServiceTest {
 
     private lateinit var transactionTemplate: TransactionTemplate
     private lateinit var service: GameImportService
-    private val gameImportService: GameImportService get() = service
 
     private val user = AppUser(email = "user@example.com")
     private val account = ChessAccount(platform = "CHESS_COM", username = "player")
@@ -300,15 +299,12 @@ class GameImportServiceTest {
         initiatingUser: AppUser?,
         affectedPositionIds: Set<UUID>,
     ) {
-        val method =
-            GameImportService::class.java
-                .getDeclaredMethod(
-                    "emitSchedulingEvents",
-                    List::class.java,
-                    AppUser::class.java,
-                    Set::class.java,
-                ).apply { isAccessible = true }
-        method.invoke(gameImportService, savedGames, initiatingUser, affectedPositionIds)
+        PuzzleSchedulingEventDispatcher(
+            positionOccurrenceRepository = positionOccurrenceRepository,
+            userPositionWeaknessRepository = userPositionWeaknessRepository,
+            engineAnalysisRepository = engineAnalysisRepository,
+            puzzleSchedulingEventRepository = puzzleSchedulingEventRepository,
+        ).emitSchedulingEvents(savedGames, initiatingUser, affectedPositionIds)
     }
 
     @Test

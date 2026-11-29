@@ -3,15 +3,17 @@ package com.chessprobe.service
 import com.chessprobe.config.ChessPubApiProperties
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
+import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.HttpClientErrorException
+import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientResponseException
 import java.time.Duration
 import java.time.Instant
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
-import kotlin.concurrent.withLock
 import kotlin.math.min
 import kotlin.math.pow
 
@@ -48,20 +50,27 @@ class ChessComClient(
 
     private val client: RestClient by lazy {
         restClientBuilder
+            .clone() // never mutate the shared RestClient.Builder bean
             .defaultHeader(HttpHeaders.USER_AGENT, userAgentString)
-            .build()
+            .requestFactory(
+                SimpleClientHttpRequestFactory().apply {
+                    setConnectTimeout(Duration.ofMillis(properties.connectTimeoutMs))
+                    setReadTimeout(Duration.ofMillis(properties.readTimeoutMs))
+                },
+            ).build()
     }
 
     /**
      * Executes a GET request to api.chess.com with global serialization,
      * rate pacing, and retry/exponential backoff for 429 and transient server errors.
+     * The lock is held per HTTP attempt only, so retry backoff never blocks other requests.
      */
     fun <T : Any> getJson(
         url: String,
         responseType: Class<T>,
     ): T? =
-        executeSerialized {
-            executeWithRetry(url) {
+        executeWithRetry(url) {
+            executeSerialized {
                 client
                     .get()
                     .uri(url)
@@ -94,13 +103,18 @@ class ChessComClient(
     }
 
     private fun <T> executeSerialized(action: () -> T): T {
-        lock.withLock {
+        if (!lock.tryLock(properties.lockWaitMs, TimeUnit.MILLISECONDS)) {
+            throw ResourceAccessException("Timed out after ${properties.lockWaitMs}ms waiting for the Chess.com request lock")
+        }
+        try {
+            return action()
+        } finally {
             try {
-                return action()
-            } finally {
                 if (properties.delayMs > 0) {
                     sleeper(properties.delayMs)
                 }
+            } finally {
+                lock.unlock()
             }
         }
     }
@@ -153,7 +167,7 @@ class ChessComClient(
         if (ex.statusCode.value() == 429) {
             val retryAfterHeader = ex.responseHeaders?.getFirst(HttpHeaders.RETRY_AFTER)
             if (!retryAfterHeader.isNullOrEmpty()) {
-                parseRetryAfter(retryAfterHeader)?.let { return it }
+                parseRetryAfter(retryAfterHeader)?.let { return min(it, properties.maxBackoffMs) }
             }
         }
         val exponential = (properties.initialBackoffMs * 2.0.pow((attempt - 1).toDouble())).toLong()

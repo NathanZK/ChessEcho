@@ -27,6 +27,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class GameImportServiceCoordinatorIntegrationTest : GameImportServiceBaseIntegrationTest() {
+    @org.springframework.beans.factory.annotation.Autowired
+    private lateinit var derivedProcessingCoordinator: com.chessprobe.service.DerivedProcessingCoordinator
+
     @Test
     fun `raw games remain committed when derived processing fails`() {
         doThrow(IllegalStateException("derived failure"))
@@ -106,24 +109,13 @@ class GameImportServiceCoordinatorIntegrationTest : GameImportServiceBaseIntegra
             emptySet<UUID>()
         }.whenever(gameParserService).parseAndSavePositions(any())
 
-        val targetService =
-            org.springframework.test.util.AopTestUtils
-                .getUltimateTargetObject<GameImportService>(gameImportService)
-        val processArchive =
-            GameImportService::class.java
-                .getDeclaredMethod(
-                    "processDerivedArchive",
-                    com.chessprobe.domain.ChessAccount::class.java,
-                    com.chessprobe.domain.AppUser::class.java,
-                    com.chessprobe.domain.ImportedArchive::class.java,
-                ).apply { isAccessible = true }
         val pool =
             java.util.concurrent.Executors
                 .newFixedThreadPool(2)
         try {
-            val first = pool.submit<Any?> { processArchive.invoke(targetService, account, null, archive) }
+            val first = pool.submit<Any?> { derivedProcessingCoordinator.processDerivedArchive(account, null, archive) }
             assertTrue(enteredParser.await(5, TimeUnit.SECONDS), "first worker did not claim derived processing")
-            val second = pool.submit<Any?> { processArchive.invoke(targetService, account, null, archive) }
+            val second = pool.submit<Any?> { derivedProcessingCoordinator.processDerivedArchive(account, null, archive) }
             assertEquals(
                 emptySet<UUID>(),
                 second.get(5, TimeUnit.SECONDS),
@@ -189,24 +181,13 @@ class GameImportServiceCoordinatorIntegrationTest : GameImportServiceBaseIntegra
             emptySet<UUID>()
         }.whenever(gameParserService).parseAndSavePositions(any())
 
-        val targetService =
-            org.springframework.test.util.AopTestUtils
-                .getUltimateTargetObject<GameImportService>(gameImportService)
-        val processArchive =
-            GameImportService::class.java
-                .getDeclaredMethod(
-                    "processDerivedArchive",
-                    com.chessprobe.domain.ChessAccount::class.java,
-                    com.chessprobe.domain.AppUser::class.java,
-                    com.chessprobe.domain.ImportedArchive::class.java,
-                ).apply { isAccessible = true }
         val pool =
             java.util.concurrent.Executors
                 .newFixedThreadPool(2)
         try {
-            val first = pool.submit<Any?> { processArchive.invoke(targetService, account, null, archive) }
+            val first = pool.submit<Any?> { derivedProcessingCoordinator.processDerivedArchive(account, null, archive) }
             assertTrue(enteredParser.await(5, TimeUnit.SECONDS), "first worker did not create and claim derived processing")
-            val second = pool.submit<Any?> { processArchive.invoke(targetService, account, null, archive) }
+            val second = pool.submit<Any?> { derivedProcessingCoordinator.processDerivedArchive(account, null, archive) }
             assertEquals(emptySet<UUID>(), second.get(5, TimeUnit.SECONDS))
             releaseParser.countDown()
             first.get(5, TimeUnit.SECONDS)
@@ -431,6 +412,7 @@ class GameImportServiceCoordinatorIntegrationTest : GameImportServiceBaseIntegra
                 Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
             )
         method.isAccessible = true
         val claimConstructor = Class.forName("com.chessprobe.service.GameImportService\$AsyncJobClaim").declaredConstructors.single()
@@ -441,7 +423,7 @@ class GameImportServiceCoordinatorIntegrationTest : GameImportServiceBaseIntegra
         val claim = claimConstructor.newInstance(job, token)
 
         transactionTemplate.executeWithoutResult {
-            method.invoke(targetService, claim, 3, 1, 6)
+            method.invoke(targetService, claim, 3, 1, 6, 3)
         }
 
         val checkpoint = asyncJobRepository.findById(job.id).orElseThrow()

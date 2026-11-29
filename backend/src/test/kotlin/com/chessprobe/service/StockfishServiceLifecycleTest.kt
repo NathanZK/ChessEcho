@@ -157,6 +157,52 @@ class StockfishServiceLifecycleTest {
         assertTrue(process.forciblyDestroyed.get(), "Expected process cleanup after successful analysis")
     }
 
+    @Test
+    fun `analyze throws within timeout and destroys process when handshake stalls`() {
+        val process = LifecycleFakeProcess.stalling()
+        val service = StockfishService(processStarter = { process }, engineResponseTimeoutMs = SHORT_TIMEOUT_MS)
+
+        assertTimeoutPreemptively(hangGuard) {
+            assertThrows<IOException> { service.analyze(startFen, 16, listOf("e4")) }
+        }
+        assertTrue(process.forciblyDestroyed.get(), "Expected destroyForcibly after watchdog timeout")
+    }
+
+    @Test
+    fun `analyze throws within timeout and destroys process when engine never prints bestmove`() {
+        val process = LifecycleFakeProcess.stalling(prefix = "uciok\ninfo depth 1 score cp 20 pv e2e4\n")
+        val service = StockfishService(processStarter = { process }, engineResponseTimeoutMs = SHORT_TIMEOUT_MS)
+
+        assertTimeoutPreemptively(hangGuard) {
+            assertThrows<IOException> { service.analyze(startFen, 16, listOf("e4")) }
+        }
+        assertTrue(process.forciblyDestroyed.get(), "Expected destroyForcibly after watchdog timeout")
+    }
+
+    @Test
+    fun `analyze fails on EOF before bestmove instead of returning an empty result`() {
+        val process = LifecycleFakeProcess(ByteArrayInputStream("uciok\n".toByteArray()))
+        val service = StockfishService(processStarter = { process })
+
+        assertTimeoutPreemptively(hangGuard) {
+            assertThrows<IOException> { service.analyze(startFen, 16, listOf("e4")) }
+        }
+        assertTrue(process.forciblyDestroyed.get(), "Expected destroyForcibly after EOF")
+    }
+
+    @Test
+    fun `analyze still returns baseline and move results for a well-behaved engine`() {
+        val output = "uciok\ninfo depth 1 score cp 20 pv e2e4\nbestmove e2e4\ninfo depth 1 score cp -15 pv e7e5\nbestmove e7e5\n"
+        val process = LifecycleFakeProcess(ByteArrayInputStream(output.toByteArray()))
+        val service = StockfishService(processStarter = { process })
+
+        val results = service.analyze(startFen, 16, listOf("e4"))
+
+        assertNotNull(results["baseline"])
+        assertNotNull(results["e4"])
+        assertTrue(process.forciblyDestroyed.get(), "Expected process cleanup after successful analysis")
+    }
+
     private fun runAndInterrupt(
         worker: Thread,
         process: LifecycleFakeProcess,

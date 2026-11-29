@@ -53,7 +53,9 @@ class ChessComClientTest {
         mockHeadersSpec = mock()
         mockResponseSpec = mock()
 
+        whenever(restClientBuilder.clone()).thenReturn(restClientBuilder)
         whenever(restClientBuilder.defaultHeader(any(), any())).thenReturn(restClientBuilder)
+        whenever(restClientBuilder.requestFactory(any())).thenReturn(restClientBuilder)
         whenever(restClientBuilder.build()).thenReturn(restClient)
 
         whenever(restClient.get()).thenReturn(requestHeadersUriSpec)
@@ -81,7 +83,9 @@ class ChessComClientTest {
     fun `User-Agent throws IllegalStateException when properties are blank`() {
         val emptyProps = ChessPubApiProperties(userAgentUsername = "", contact = "")
         val localBuilder: RestClient.Builder = mock()
+        whenever(localBuilder.clone()).thenReturn(localBuilder)
         whenever(localBuilder.defaultHeader(any(), any())).thenReturn(localBuilder)
+        whenever(localBuilder.requestFactory(any())).thenReturn(localBuilder)
         whenever(localBuilder.build()).thenReturn(restClient)
 
         val client = ChessComClient(localBuilder, emptyProps)
@@ -129,6 +133,39 @@ class ChessComClientTest {
     }
 
     @Test
+    fun `a request backing off on 429 does not hold the lock against a waiting request`() {
+        properties.lockWaitMs = 200L
+        properties.initialBackoffMs = 600L
+        properties.maxBackoffMs = 600L
+        client.sleeper = { Thread.sleep(it) }
+        val firstAttemptFailed = CountDownLatch(1)
+        val calls = AtomicInteger(0)
+        whenever(mockResponseSpec.body(Map::class.java)).thenAnswer {
+            if (calls.incrementAndGet() == 1) {
+                firstAttemptFailed.countDown()
+                throw HttpClientErrorException.create(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "Too Many Requests",
+                    HttpHeaders.EMPTY,
+                    ByteArray(0),
+                    null,
+                )
+            }
+            mapOf("archives" to listOf("url1"))
+        }
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val backingOff = executor.submit<List<String>> { client.fetchArchiveUrls("user1") }
+            assertTrue(firstAttemptFailed.await(2, TimeUnit.SECONDS))
+
+            assertEquals(listOf("url1"), client.fetchArchiveUrls("user2"), "the waiting request must get the lock during the backoff")
+            assertEquals(listOf("url1"), backingOff.get(5, TimeUnit.SECONDS))
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
     fun `3 Delay occurs between requests according to configuration`() {
         val sleepDurations = mutableListOf<Long>()
         client.sleeper = { sleepDurations.add(it) }
@@ -167,10 +204,8 @@ class ChessComClientTest {
         val result = client.fetchArchiveUrls("hikaru")
 
         assertEquals(listOf("url1"), result)
-        assertEquals(3, sleepDurations.size) // 2 backoff retries + 1 pacing delay
-        assertEquals(20L, sleepDurations[0]) // initial backoff
-        assertEquals(40L, sleepDurations[1]) // exponential 20 * 2^1
-        assertEquals(10L, sleepDurations[2]) // pacing delay
+        // pacing after each of 3 attempts, with the 2 backoffs in between
+        assertEquals(listOf(10L, 20L, 10L, 40L, 10L), sleepDurations)
     }
 
     @Test
@@ -178,6 +213,7 @@ class ChessComClientTest {
         val sleepDurations = mutableListOf<Long>()
         client.sleeper = { sleepDurations.add(it) }
 
+        properties.maxBackoffMs = 10_000L // Retry-After is honored up to the backoff cap
         val headers = HttpHeaders()
         headers.set(HttpHeaders.RETRY_AFTER, "5") // 5 seconds
 
@@ -195,7 +231,31 @@ class ChessComClientTest {
         val result = client.fetchArchiveUrls("hikaru")
 
         assertEquals(listOf("url1"), result)
-        assertEquals(5000L, sleepDurations[0], "Retry-After header of 5s should result in 5000ms delay")
+        assertEquals(5000L, sleepDurations[1], "Retry-After header of 5s should result in 5000ms delay")
+    }
+
+    @Test
+    fun `Retry-After longer than maxBackoffMs is capped`() {
+        val sleepDurations = mutableListOf<Long>()
+        client.sleeper = { sleepDurations.add(it) }
+
+        val headers = HttpHeaders()
+        headers.set(HttpHeaders.RETRY_AFTER, "3600")
+
+        whenever(mockResponseSpec.body(Map::class.java))
+            .thenThrow(
+                HttpClientErrorException.create(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "Too Many Requests",
+                    headers,
+                    ByteArray(0),
+                    null,
+                ),
+            ).thenReturn(mapOf("archives" to listOf("url1")))
+
+        client.fetchArchiveUrls("hikaru")
+
+        assertEquals(100L, sleepDurations[1], "Retry-After: 3600 must be capped by maxBackoffMs")
     }
 
     @Test
@@ -256,9 +316,7 @@ class ChessComClientTest {
         val result = client.fetchArchiveUrls("hikaru")
 
         assertEquals(listOf("url1"), result)
-        assertEquals(2, sleepDurations.size) // 1 retry + 1 pacing delay
-        assertEquals(20L, sleepDurations[0])
-        assertEquals(10L, sleepDurations[1])
+        assertEquals(listOf(10L, 20L, 10L), sleepDurations) // pacing, 1 backoff, pacing
     }
 
     @Test

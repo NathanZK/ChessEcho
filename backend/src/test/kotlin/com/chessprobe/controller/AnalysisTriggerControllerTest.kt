@@ -43,7 +43,14 @@ class AnalysisTriggerControllerTest {
 
     @Test
     fun `trigger claims the job, starts async analysis and returns 202`() {
-        val job = AsyncJob(username = "u", platform = "CHESS_COM", status = "COMPLETED", analysisStatus = "ANALYZING")
+        val job =
+            AsyncJob(
+                username = "u",
+                platform = "CHESS_COM",
+                status = "COMPLETED",
+                analysisStatus = "ANALYZING",
+                workerToken = UUID.randomUUID(),
+            )
         whenever(analysisTriggerService.claim(eq(job.id), anyOrNull())).thenReturn(job)
 
         trigger(job.id).andExpect {
@@ -53,7 +60,7 @@ class AnalysisTriggerControllerTest {
             jsonPath("$.analysisStatus") { value("ANALYZING") }
         }
 
-        verify(analysisTriggerService).runAnalysis(job.id)
+        verify(analysisTriggerService).runAnalysis(job.id, job.workerToken!!)
     }
 
     @Test
@@ -67,7 +74,7 @@ class AnalysisTriggerControllerTest {
             jsonPath("$.error") { value("ANALYSIS_NOT_TRIGGERABLE") }
         }
 
-        verify(analysisTriggerService, never()).runAnalysis(any())
+        verify(analysisTriggerService, never()).runAnalysis(any(), any())
     }
 
     @Test

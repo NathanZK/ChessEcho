@@ -226,6 +226,7 @@ abstract class GameImportServiceBaseIntegrationTest : AbstractIntegrationTest() 
                 Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
             ).apply { isAccessible = true }
 
     protected fun asyncJobClaim(

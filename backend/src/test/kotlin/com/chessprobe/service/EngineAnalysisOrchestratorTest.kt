@@ -103,7 +103,7 @@ class EngineAnalysisOrchestratorTest {
         val analyzeWithOverride =
             requireNotNull(
                 EngineAnalysisOrchestrator::class.memberFunctions.singleOrNull {
-                    it.name == "analyzeAffectedPositions" && it.parameters.size == 3
+                    it.name == "analyzeAffectedPositions" && it.parameters.any { p -> p.name == "analysisMultiPv" }
                 },
             ) {
                 "analyzeAffectedPositions must accept the persisted MultiPV override"
@@ -117,7 +117,12 @@ class EngineAnalysisOrchestratorTest {
                 "analyzePosition must accept an optional per-call MultiPV override"
             }
 
-        analyzeWithOverride.call(orchestrator, setOf(position.id), 1)
+        analyzeWithOverride.callBy(
+            analyzeWithOverride.parameters
+                .take(3)
+                .zip(listOf(orchestrator, setOf(position.id), 1))
+                .toMap(),
+        )
 
         positionAnalysis.call(verify(engineAnalysisService), position, 1)
     }
