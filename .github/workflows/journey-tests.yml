@@ -116,8 +116,35 @@ jobs:
       - name: Install Frontend Dependencies
         run: cd frontend && npm ci
 
-      - name: Install Playwright Browsers
+      - name: Get Playwright version
+        id: playwright-version
+        run: echo "version=$(node -e "console.log(require('./frontend/node_modules/@playwright/test/package.json').version)")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browser binaries
+        uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright-version.outputs.version }}
+
+      - name: Install Playwright browsers and dependencies
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: cd frontend && npx playwright install --with-deps chromium
+
+      - name: Install Playwright system dependencies on cache hit
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: cd frontend && npx playwright install-deps chromium
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build backend image with layer cache
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          tags: chessprobe-backend:e2e
+          load: true
+          cache-from: type=gha,scope=backend-e2e-amd64
+          cache-to: type=gha,scope=backend-e2e-amd64,mode=max
 
       - name: Start Mock Chess.com HTTP Provider
         run: |
@@ -126,8 +153,11 @@ jobs:
           timeout 15s bash -c 'until curl -s http://localhost:8085/health > /dev/null; do sleep 0.5; done'
 
       - name: Start Isolated Docker Backend & PostgreSQL
+        env:
+          # Run the image built above from this commit, never the published one.
+          CHESSPROBE_IMAGE: chessprobe-backend:e2e
         run: |
-          docker compose -p chessecho-e2e -f docker-compose.yml -f docker-compose.e2e.yml up -d --build postgres app
+          docker compose -p chessecho-e2e -f docker-compose.yml -f docker-compose.e2e.yml up -d postgres app
           timeout 60s bash -c 'until curl -s http://localhost:8080/api/me > /dev/null; do sleep 1; done'
 
       - name: Build Frontend Application

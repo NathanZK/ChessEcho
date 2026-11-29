@@ -28,6 +28,7 @@ class CiWorkflowStructureTest(unittest.TestCase):
     def test_job_graph_dependency_integrity(self):
         jobs = self.workflow.get("jobs", {})
         self.assertIn("changes", jobs)
+        self.assertIn("backend-lint", jobs)
         self.assertIn("build", jobs)
         self.assertIn("frontend", jobs)
         self.assertIn("docker", jobs)
@@ -49,12 +50,25 @@ class CiWorkflowStructureTest(unittest.TestCase):
         self.assertIn("always()", docker_if)
         self.assertIn("needs.changes.result == 'success'", docker_if)
         self.assertIn("needs.changes.outputs.docker == 'true'", docker_if)
-        self.assertIn("needs.changes.outputs.backend == 'true' && needs.build.result == 'success'", docker_if)
-        self.assertIn("needs.changes.outputs.backend == 'false' && needs.build.result == 'skipped'", docker_if)
+        self.assertIn(
+            "needs.changes.outputs.backend == 'true' && needs.build.result == 'success' "
+            "&& needs.backend-lint.result == 'success'",
+            docker_if,
+        )
+        self.assertIn(
+            "needs.changes.outputs.backend == 'false' && needs.build.result == 'skipped' "
+            "&& needs.backend-lint.result == 'skipped'",
+            docker_if,
+        )
 
         docker_steps = docker_job.get("steps", [])
-        build_step = next(s for s in docker_steps if "docker build" in s.get("run", ""))
-        self.assertIn("docker build -t chessprobe-backend:test backend", build_step.get("run", ""))
+        build_step = next(s for s in docker_steps if "docker/build-push-action" in s.get("uses", ""))
+        build_with = build_step.get("with", {})
+        self.assertEqual(build_with.get("context"), "backend")
+        self.assertEqual(build_with.get("tags"), "chessprobe-backend:test")
+        self.assertTrue(build_with.get("load"))
+        self.assertIn("type=gha", build_with.get("cache-from", ""))
+        self.assertIn("type=gha", build_with.get("cache-to", ""))
 
     def test_ci_gate_job_configuration(self):
         jobs = self.workflow.get("jobs", {})
@@ -64,7 +78,7 @@ class CiWorkflowStructureTest(unittest.TestCase):
         self.assertEqual(gate.get("if"), "always()")
         self.assertEqual(gate.get("timeout-minutes"), 5)
 
-        expected_needs = {"changes", "build", "frontend", "docker"}
+        expected_needs = {"changes", "backend-lint", "build", "frontend", "docker"}
         actual_needs = set(gate.get("needs", []))
         self.assertEqual(expected_needs, actual_needs)
 
@@ -77,19 +91,35 @@ class CiWorkflowStructureTest(unittest.TestCase):
         self.assertIn("CHANGES_RESULT", env)
         self.assertIn("BACKEND_FILTER", env)
         self.assertIn("BACKEND_RESULT", env)
+        self.assertIn("BACKEND_LINT_RESULT", env)
         self.assertIn("FRONTEND_FILTER", env)
         self.assertIn("FRONTEND_RESULT", env)
         self.assertIn("DOCKER_FILTER", env)
         self.assertIn("DOCKER_RESULT", env)
 
-    def test_backend_build_detekt_step_and_path_filter(self):
+    def test_concurrency_cancels_superseded_pull_request_runs_only(self):
+        concurrency = self.workflow.get("concurrency", {})
+        self.assertEqual(concurrency.get("cancel-in-progress"), "${{ github.event_name == 'pull_request' }}")
+
+    def test_backend_lint_and_test_jobs_split_and_cached(self):
         jobs = self.workflow.get("jobs", {})
-        build_job = jobs.get("build", {})
-        defaults = build_job.get("defaults", {}).get("run", {})
-        self.assertEqual(defaults.get("working-directory"), "backend")
-        steps = build_job.get("steps", [])
-        runs = [s.get("run", "") for s in steps]
-        self.assertIn("./gradlew detektMain detektTest", runs)
+        expected_runs = {
+            "backend-lint": ["./gradlew ktlintCheck", "./gradlew detektMain detektTest"],
+            "build": ["./gradlew test"],
+        }
+        for job_id, runs_expected in expected_runs.items():
+            job = jobs.get(job_id, {})
+            self.assertEqual(job.get("needs"), "changes")
+            self.assertEqual(job.get("if"), "${{ needs.changes.outputs.backend == 'true' }}")
+            self.assertEqual(job.get("defaults", {}).get("run", {}).get("working-directory"), "backend")
+            steps = job.get("steps", [])
+            runs = [s.get("run") for s in steps if s.get("run")]
+            self.assertEqual(runs, runs_expected)
+            uses = [s.get("uses", "") for s in steps]
+            self.assertTrue(any(u.startswith("gradle/actions/setup-gradle@") for u in uses))
+
+    def test_backend_path_filter(self):
+        jobs = self.workflow.get("jobs", {})
 
         changes_job = jobs.get("changes", {})
         steps = changes_job.get("steps", [])

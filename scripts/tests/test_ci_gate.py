@@ -12,6 +12,8 @@ class CiGateTest(unittest.TestCase):
         # Inherit system PATH, but isolate gate variables
         env = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            # Lint and tests share the backend filter; scenarios that don't name lint expect it to mirror tests.
+            "BACKEND_LINT_RESULT": env_vars.get("BACKEND_RESULT", ""),
             **env_vars,
         }
         return subprocess.run(
@@ -202,6 +204,47 @@ class CiGateTest(unittest.TestCase):
         })
         self.assertEqual(res.returncode, 1)
         self.assertIn("build job was 'success' (expected 'skipped')", res.stdout)
+
+    def test_s15_backend_lint_failure_blocked(self):
+        res = self.run_gate({
+            "CHANGES_RESULT": "success",
+            "BACKEND_FILTER": "true",
+            "BACKEND_RESULT": "success",
+            "BACKEND_LINT_RESULT": "failure",
+            "FRONTEND_FILTER": "false",
+            "FRONTEND_RESULT": "skipped",
+            "DOCKER_FILTER": "true",
+            "DOCKER_RESULT": "skipped",
+        })
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("backend-lint job was 'failure' (expected 'success')", res.stdout)
+
+    def test_s16_backend_lint_ran_without_backend_changes_blocked(self):
+        res = self.run_gate({
+            "CHANGES_RESULT": "success",
+            "BACKEND_FILTER": "false",
+            "BACKEND_RESULT": "skipped",
+            "BACKEND_LINT_RESULT": "success",
+            "FRONTEND_FILTER": "true",
+            "FRONTEND_RESULT": "success",
+            "DOCKER_FILTER": "false",
+            "DOCKER_RESULT": "skipped",
+        })
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("backend-lint job was 'success' (expected 'skipped')", res.stdout)
+
+    def test_s17_backend_lint_result_missing_blocked(self):
+        res = self.run_gate({
+            "CHANGES_RESULT": "success",
+            "BACKEND_FILTER": "true",
+            "BACKEND_RESULT": "success",
+            "BACKEND_LINT_RESULT": "",
+            "FRONTEND_FILTER": "false",
+            "FRONTEND_RESULT": "skipped",
+            "DOCKER_FILTER": "true",
+            "DOCKER_RESULT": "success",
+        })
+        self.assertEqual(res.returncode, 1)
 
 
 if __name__ == "__main__":

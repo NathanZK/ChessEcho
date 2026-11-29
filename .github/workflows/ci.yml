@@ -13,7 +13,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  # A newer push to a PR supersedes the old run; a started main run is never cancelled mid-publish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
@@ -51,6 +52,24 @@ jobs:
             docker:
               - 'backend/**'
               - '.github/workflows/ci.yml'
+  backend-lint:
+    needs: changes
+    if: ${{ needs.changes.outputs.backend == 'true' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      # Per-job cache entries: lint and test resolve different dependencies.
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew ktlintCheck
+      - run: ./gradlew detektMain detektTest
+
   build:
     needs: changes
     if: ${{ needs.changes.outputs.backend == 'true' }}
@@ -64,8 +83,8 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-      - run: ./gradlew ktlintCheck
-      - run: ./gradlew detektMain detektTest
+      # Per-job cache entries: lint and test resolve different dependencies.
+      - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew test
 
   frontend:
@@ -96,20 +115,27 @@ jobs:
       - run: npm run build
 
   docker:
-    needs: [changes, build]
+    needs: [changes, backend-lint, build]
     if: |
       always() &&
       needs.changes.result == 'success' &&
       needs.changes.outputs.docker == 'true' &&
       (
-        (needs.changes.outputs.backend == 'true' && needs.build.result == 'success') ||
-        (needs.changes.outputs.backend == 'false' && needs.build.result == 'skipped')
+        (needs.changes.outputs.backend == 'true' && needs.build.result == 'success' && needs.backend-lint.result == 'success') ||
+        (needs.changes.outputs.backend == 'false' && needs.build.result == 'skipped' && needs.backend-lint.result == 'skipped')
       )
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
       - name: Build backend Docker image
-        run: docker build -t chessprobe-backend:test backend
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          tags: chessprobe-backend:test
+          load: true
+          cache-from: type=gha,scope=backend-arm64
+          cache-to: type=gha,scope=backend-arm64,mode=max
       - name: Smoke check container runtime and app.jar
         run: |
           docker run --rm --entrypoint java chessprobe-backend:test -version
@@ -136,7 +162,7 @@ jobs:
 
   ci-gate:
     name: CI Gate
-    needs: [changes, build, frontend, docker]
+    needs: [changes, backend-lint, build, frontend, docker]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -147,6 +173,7 @@ jobs:
           CHANGES_RESULT: ${{ needs.changes.result }}
           BACKEND_FILTER: ${{ needs.changes.outputs.backend }}
           BACKEND_RESULT: ${{ needs.build.result }}
+          BACKEND_LINT_RESULT: ${{ needs.backend-lint.result }}
           FRONTEND_FILTER: ${{ needs.changes.outputs.frontend }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           DOCKER_FILTER: ${{ needs.changes.outputs.docker }}

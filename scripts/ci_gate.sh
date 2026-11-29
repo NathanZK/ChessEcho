@@ -3,7 +3,7 @@ set -eu
 
 echo "Evaluating CI Gate component results:"
 echo "  changes:  result=${CHANGES_RESULT:-}"
-echo "  backend:  filter=${BACKEND_FILTER:-} result=${BACKEND_RESULT:-}"
+echo "  backend:  filter=${BACKEND_FILTER:-} result=${BACKEND_RESULT:-} lint=${BACKEND_LINT_RESULT:-}"
 echo "  frontend: filter=${FRONTEND_FILTER:-} result=${FRONTEND_RESULT:-}"
 echo "  docker:   filter=${DOCKER_FILTER:-} result=${DOCKER_RESULT:-}"
 
@@ -29,6 +29,11 @@ if [ "${BACKEND_FILTER}" = "true" ] && [ "${BACKEND_RESULT:-}" != "success" ]; t
   exit 1
 fi
 
+if [ "${BACKEND_FILTER}" = "true" ] && [ "${BACKEND_LINT_RESULT:-}" != "success" ]; then
+  echo "::error::Backend changes detected, but backend-lint job was '${BACKEND_LINT_RESULT:-}' (expected 'success')."
+  exit 1
+fi
+
 if [ "${FRONTEND_FILTER}" = "true" ] && [ "${FRONTEND_RESULT:-}" != "success" ]; then
   echo "::error::Frontend changes detected, but frontend job was '${FRONTEND_RESULT:-}' (expected 'success')."
   exit 1
@@ -45,6 +50,11 @@ if [ "${BACKEND_FILTER}" = "false" ] && [ "${BACKEND_RESULT:-}" != "skipped" ]; 
   exit 1
 fi
 
+if [ "${BACKEND_FILTER}" = "false" ] && [ "${BACKEND_LINT_RESULT:-}" != "skipped" ]; then
+  echo "::error::Backend changes not detected, but backend-lint job was '${BACKEND_LINT_RESULT:-}' (expected 'skipped')."
+  exit 1
+fi
+
 if [ "${FRONTEND_FILTER}" = "false" ] && [ "${FRONTEND_RESULT:-}" != "skipped" ]; then
   echo "::error::Frontend changes not detected, but frontend job was '${FRONTEND_RESULT:-}' (expected 'skipped')."
   exit 1
@@ -56,7 +66,7 @@ if [ "${DOCKER_FILTER}" = "false" ] && [ "${DOCKER_RESULT:-}" != "skipped" ]; th
 fi
 
 # 5. Fail closed if any component job reported failure, cancellation, or unknown status
-for pair in "build:${BACKEND_RESULT:-}" "frontend:${FRONTEND_RESULT:-}" "docker:${DOCKER_RESULT:-}"; do
+for pair in "build:${BACKEND_RESULT:-}" "backend-lint:${BACKEND_LINT_RESULT:-}" "frontend:${FRONTEND_RESULT:-}" "docker:${DOCKER_RESULT:-}"; do
   name="${pair%%:*}"
   res="${pair#*:}"
   if [ "${res}" != "success" ] && [ "${res}" != "skipped" ]; then

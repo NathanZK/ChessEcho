@@ -101,6 +101,9 @@ class DynamicContinuationCoordinator(
 
     fun getQueuedPositionsCount(): Int = queuedPositions.size
 
+    @Volatile
+    private var workerIdle = false
+
     private val precomputeExecutor: ExecutorService =
         Executors.newSingleThreadExecutor { r ->
             val thread = Thread(r, "dynamic-continuation-precompute")
@@ -122,6 +125,8 @@ class DynamicContinuationCoordinator(
     override fun destroy() {
         isShuttingDown = true
         precomputeExecutor.shutdown()
+        // Wake an idle worker at once; a running computation gets the grace period, since an aborted one burns a retry.
+        if (workerIdle) precomputeExecutor.shutdownNow()
         try {
             if (!precomputeExecutor.awaitTermination(2, TimeUnit.SECONDS)) {
                 precomputeExecutor.shutdownNow()
@@ -208,7 +213,13 @@ class DynamicContinuationCoordinator(
     }
 
     private fun processSingleQueueItem() {
-        val positionId = precomputeQueue.poll(2, TimeUnit.SECONDS)
+        workerIdle = true
+        val positionId =
+            try {
+                precomputeQueue.poll(2, TimeUnit.SECONDS)
+            } finally {
+                workerIdle = false
+            }
         if (positionId != null) {
             try {
                 val position = positionRepository.findById(positionId).orElse(null)
