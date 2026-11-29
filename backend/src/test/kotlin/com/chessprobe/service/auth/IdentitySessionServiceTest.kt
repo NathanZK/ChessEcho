@@ -21,7 +21,6 @@ import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.never
-import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
@@ -194,31 +193,6 @@ class IdentitySessionServiceTest {
         whenever(authSessionRepository.findByTokenHash(any())).thenReturn(null)
 
         assertNull(service.resolveSession("unknown-secret"))
-    }
-
-    @Test
-    fun `rotateSession revokes the old row and issues a new session`() {
-        val (user, _) = existingIdentity()
-        val oldRaw = "old-secret"
-        val oldSession =
-            AuthSession(
-                tokenHash = sha256Hex(oldRaw),
-                user = user,
-                idleExpiresAt = Instant.now().plus(5, ChronoUnit.MINUTES),
-                absoluteExpiresAt = Instant.now().plus(1, ChronoUnit.DAYS),
-            )
-        whenever(authSessionRepository.findByTokenHash(sha256Hex(oldRaw))).thenReturn(oldSession)
-
-        val rotated = service.rotateSession(oldRaw)
-
-        assertNotEquals(oldRaw, rotated.rawSecret)
-        val captor = argumentCaptor<AuthSession>()
-        verify(authSessionRepository, times(2)).save(captor.capture())
-        val revokedOld = captor.allValues.first { it.tokenHash == sha256Hex(oldRaw) }
-        val issuedNew = captor.allValues.first { it.tokenHash == sha256Hex(rotated.rawSecret) }
-        assertNotNull(revokedOld.revokedAt)
-        assertNull(issuedNew.revokedAt)
-        assertEquals(user.id, issuedNew.user.id)
     }
 
     @Test

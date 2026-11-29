@@ -3,7 +3,7 @@ spring:
     url: jdbc:h2:mem:testdb-${random.uuid};DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE
     driver-class-name: org.h2.Driver
     username: sa
-    password: ""
+    password: test-only
   jpa:
     hibernate:
       ddl-auto: create-drop

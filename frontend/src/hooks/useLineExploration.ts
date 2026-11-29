@@ -14,6 +14,7 @@ import {
 import { usePuzzleContinuation } from '@/hooks/usePuzzleContinuation';
 import { STRICT_OPPONENT_EVAL_LOSS_THRESHOLD } from '@/utils/practiceConstants';
 import { formatPawnLoss } from '@/utils/formatters';
+import { errorMessageOf } from '@/utils/errorMessage';
 import { Puzzle } from '@/types/puzzle';
 import type { ChallengeSubmissionResult } from '@/components/PuzzleFeedbackPanel';
 
@@ -42,15 +43,6 @@ export function isEvaluatedFeedback(feedback: PuzzleFeedbackState | null | undef
     feedback.status === 'HISTORICAL_MISTAKE' ||
     feedback.status === 'INCORRECT'
   );
-}
-
-function errorMessageOf(e: unknown): string | undefined {
-  if (e instanceof Error) return e.message;
-  if (typeof e === 'object' && e !== null && 'message' in e) {
-    const message = (e as { message?: unknown }).message;
-    return typeof message === 'string' ? message : undefined;
-  }
-  return undefined;
 }
 
 export type UseLineExplorationOptions = {
@@ -373,7 +365,7 @@ export function useLineExploration({
 
     const initialMap: Record<string, { evalCp: number; isUnknown: boolean }> = {};
     if (!baselineFenOverride && activePuzzle?.fen) {
-      initialMap[activePuzzle.fen] = { evalCp: activePuzzle.evalCp ?? 35, isUnknown: false };
+      initialMap[activePuzzle.fen] = { evalCp: activePuzzle.evalCp ?? 35, isUnknown: activePuzzle.evalCp === undefined };
     }
     if (baselineFen) {
       initialMap[baselineFen] = { evalCp: baselineEval, isUnknown: baselineUnknown };

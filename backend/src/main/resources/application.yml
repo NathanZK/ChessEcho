@@ -4,7 +4,7 @@ spring:
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://postgres:5432/chessprobe}
     username: ${SPRING_DATASOURCE_USERNAME:chessprobe}
-    password: ${SPRING_DATASOURCE_PASSWORD:chessprobe_pass}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:

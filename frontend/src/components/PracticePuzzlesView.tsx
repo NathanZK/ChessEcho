@@ -596,7 +596,7 @@ export function PracticePuzzlesView({
     boardHistorySnapshotRef.current = null;
     setBoardHistorySnapshot(null);
     setHintSquare(undefined);
-    setIsEvalUnknown(false);
+    setIsEvalUnknown(puzzle.evalCp === undefined);
     setCurrentBoardFen(puzzle.fen);
     exitBlindfoldRef.current();
     lineExplorationRef.current?.resetExploration();
@@ -1295,7 +1295,7 @@ export function PracticePuzzlesView({
     setCurrentEvalCp(evalHistory[prevIndex] ?? (activePuzzle?.evalCp ?? 35));
     const prevFeedback = feedbackHistory[prevIndex];
     setFeedback(prevFeedback ?? { status: 'IDLE' });
-    setIsEvalUnknown(false);
+    setIsEvalUnknown(prevIndex === 0 && activePuzzle?.evalCp === undefined);
   };
 
   const handleBoardRedo = () => {
@@ -1319,7 +1319,7 @@ export function PracticePuzzlesView({
     setCurrentEvalCp(evalHistory[0] ?? (activePuzzle?.evalCp ?? 35));
     const firstFeedback = feedbackHistory[0];
     setFeedback(firstFeedback ?? { status: 'IDLE' });
-    setIsEvalUnknown(false);
+    setIsEvalUnknown(activePuzzle?.evalCp === undefined);
     if (activePuzzle?.source === 'long-decision' && timerMode === 'STOPWATCH') {
       if (timerRef.current instanceof StopwatchTimer) {
         timerRef.current.reset();
@@ -1425,7 +1425,7 @@ export function PracticePuzzlesView({
                 };
                 setFeedback(nextFeedback);
                 setCurrentEvalCp(evalCp);
-                setIsEvalUnknown(false);
+                setIsEvalUnknown(evalResult.evalCp == null && activePuzzle.evalCp === undefined);
                 setEvalHistory((prev) => [...prev.slice(0, historyIndex + 1), evalCp]);
                 setFeedbackHistory((prev) => [...prev.slice(0, historyIndex + 1), nextFeedback]);
                 setHistoryIndex((prev) => prev + 1);
@@ -1478,7 +1478,8 @@ export function PracticePuzzlesView({
       }
 
       let calculatedEval = startCp;
-      let moveHasEngineData = true;
+      // Every branch below derives from startCp, so an unknown start stays unknown.
+      let moveHasEngineData = activePuzzle.evalCp !== undefined;
       const acceptableMatch = activePuzzle.acceptableMoves.find((m) => m.move === moveSan);
 
       if (moveSan === activePuzzle.targetMove) {
@@ -1579,7 +1580,7 @@ export function PracticePuzzlesView({
     setEvalHistory((prev) => prev.slice(0, 1));
     setFeedbackHistory((prev) => prev.slice(0, 1));
     setCurrentEvalCp(evalHistory[0] ?? (activePuzzle?.evalCp ?? 35));
-    setIsEvalUnknown(false);
+    setIsEvalUnknown(activePuzzle?.evalCp === undefined);
     setFeedback({ status: 'IDLE' });
   };
 

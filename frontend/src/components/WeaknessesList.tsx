@@ -81,7 +81,7 @@ export function adaptWeaknessToPuzzle(
     mistakeCount: weakness.mistakeCount,
     mistakeRate: weakness.mistakeRate,
     gameUrls: weakness.gameUrls || [],
-    evalCp: weakness.evalCp ?? 35,
+    evalCp: typeof weakness.evalCp === 'number' ? weakness.evalCp : undefined,
   };
 }
 

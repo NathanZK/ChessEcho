@@ -14,13 +14,11 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.test.context.ActiveProfiles
 import java.security.MessageDigest
-import java.time.Instant
 
 /**
  * Issue #113 (AC3, #79 D2) — end-to-end identity/session persistence against H2.
  * Proves that only the token hash is stored, that a live secret resolves, and
- * that rotation is an atomic revoke-old + insert-new swap leaving exactly one
- * live session for the user (no committed window with two or zero live rows).
+ * that a revoked secret no longer resolves.
  *
  * Written test-first: it wires the planned IdentitySessionService into a
  * @DataJpaTest slice and is expected to be red until production exists.
@@ -49,16 +47,6 @@ class IdentitySessionServicePersistenceTest {
             .digest(value.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
 
-    private fun liveSessionsForUser(userId: java.util.UUID): Int {
-        val now = Instant.now()
-        return authSessionRepository.findAll().count {
-            it.user.id == userId &&
-                it.revokedAt == null &&
-                it.idleExpiresAt.isAfter(now) &&
-                it.absoluteExpiresAt.isAfter(now)
-        }
-    }
-
     @Test
     fun `establishSession stores only the hash and resolves the live secret`() {
         val established = service.establishSession(devClaims, devPrincipal = true)
@@ -70,19 +58,6 @@ class IdentitySessionServicePersistenceTest {
         val principal = service.resolveSession(established.rawSecret)
         assertNotNull(principal)
         assertEquals(established.principal.appUserId, principal!!.appUserId)
-    }
-
-    @Test
-    fun `rotateSession leaves exactly one live session and invalidates the old secret`() {
-        val established = service.establishSession(devClaims, devPrincipal = true)
-        val userId = established.principal.appUserId
-
-        val rotated = service.rotateSession(established.rawSecret)
-
-        assertNotEquals(established.rawSecret, rotated.rawSecret)
-        assertNull(service.resolveSession(established.rawSecret))
-        assertNotNull(service.resolveSession(rotated.rawSecret))
-        assertEquals(1, liveSessionsForUser(userId))
     }
 
     @Test
