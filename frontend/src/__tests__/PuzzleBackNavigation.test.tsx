@@ -220,8 +220,8 @@ describe('Task 3 — Puzzle Back Navigation Regression Test', () => {
       totalOccurrences: 5,
       distinctGamesCount: 4,
       mistakeCount: 3,
-      mistakeFrequency: 0.6,
-      blunderRate: 0.2,
+      mistakeFrequency: 60,
+      blunderRate: 20,
       evaluatedOccurrences: 5,
       unevaluatedOccurrences: 0,
       evalLossDistribution: { MINOR: 3, MODERATE: 2, SIGNIFICANT: 0, SEVERE: 0, UNEVALUATED: 0 },
@@ -313,5 +313,116 @@ describe('Task 3 — Puzzle Back Navigation Regression Test', () => {
       expect(screen.getByRole('dialog')).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: /Cluster Evidence Inspection/i })).toBeInTheDocument();
     });
+  });
+
+  it('restores the evidence page that was active when practice was launched (#828)', async () => {
+    const mockCluster: api.RecurringWeaknessResponse = {
+      clusterId: 'cluster-ret-1',
+      clusterType: 'STRUCTURAL',
+      recommendationPriority: 0.5,
+      representativeFen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2',
+      memberPositionCount: 1,
+      totalOccurrences: 5,
+      distinctGamesCount: 4,
+      mistakeCount: 3,
+      mistakeFrequency: 60,
+      blunderRate: 20,
+      evaluatedOccurrences: 5,
+      unevaluatedOccurrences: 0,
+      evalLossDistribution: { MINOR: 3, MODERATE: 2, SIGNIFICANT: 0, SEVERE: 0, UNEVALUATED: 0 },
+      evalLossPercentages: { MINOR: 60, MODERATE: 40, SIGNIFICANT: 0, SEVERE: 0, UNEVALUATED: 0 },
+      timingProfile: { FAST: 1, NORMAL: 3, SLOW: 1 },
+      formatBreakdown: { RAPID: 5 },
+    };
+
+    const mockMemberPos: api.ClusterMemberPosition = {
+      positionId: 'pos-cluster-mem-1',
+      fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2',
+      playerColor: 'BLACK',
+      movePlayed: 'd4',
+      targetMove: 'Nc6',
+      acceptableMoves: [{ move: 'Nc6', evalLoss: 0.0 }],
+      evalLoss: 0.85,
+      mistakeSeverity: 'MINOR',
+      decisionTimeMs: 2500,
+      decisionSeverity: 'NO_CONCERN',
+      timeControl: 'RAPID',
+      gameId: 'game-c1',
+      platformGameId: 'chesscom_c1',
+      plyNumber: 4,
+      moveNumber: 2,
+    };
+
+    vi.spyOn(api, 'fetchCurrentSession').mockResolvedValue({
+      status: 'authenticated',
+      userId: 'user-1',
+    });
+    vi.spyOn(api, 'fetchAccounts').mockResolvedValue([{
+      id: 'test-account-id',
+      platform: 'CHESS_COM',
+      username: 'testuser',
+    }]);
+    vi.spyOn(api, 'fetchRecurringWeaknesses').mockResolvedValue([mockCluster]);
+    const getPositions = vi.spyOn(api, 'getClusterPositions').mockImplementation(async (_id, opts) => ({
+      page: opts?.page ?? 0,
+      size: 10,
+      totalElements: 11,
+      totalPages: 2,
+      hasNext: (opts?.page ?? 0) === 0,
+      positions: [mockMemberPos],
+    }));
+    vi.spyOn(api, 'fetchPuzzles').mockResolvedValue([]);
+
+    localStorage.setItem('chessecho_username', 'testuser');
+    localStorage.setItem('chessecho_session_user', 'user-1');
+    window.location.hash = '#weaknesses';
+    activeTabStore.set('weaknesses');
+
+    await act(async () => {
+      render(<Home />);
+    });
+
+    // 1. In Weakness Library, click Structural Weakness Clusters
+    const structuralBtn = await screen.findByRole('button', { name: /Structural Weakness Clusters/i });
+    await act(async () => {
+      fireEvent.click(structuralBtn);
+    });
+
+    // 2. Click Inspect Evidence on the cluster card
+    const inspectBtn = await screen.findByRole('button', { name: /Inspect Evidence/i });
+    await act(async () => {
+      fireEvent.click(inspectBtn);
+    });
+
+    // 3. Evidence modal opens; click "Practice Position" on member card
+    const modal = await screen.findByRole('dialog');
+    expect(modal).toBeInTheDocument();
+    await screen.findByText(/Page 1 of 2/i);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /next page/i }));
+    });
+    await screen.findByText(/Page 2 of 2/i);
+    const practiceMemberBtn = await screen.findByRole('button', { name: /Practice Position/i });
+    await act(async () => {
+      fireEvent.click(practiceMemberBtn);
+    });
+
+    // 4. Navigates to practice
+    expect(window.location.hash).toBe('#puzzles');
+    expect(screen.getByText('Target Opening Weakness')).toBeInTheDocument();
+
+    // 5. Click "Back to Weaknesses"
+    const backBtn = await screen.findByRole('button', { name: /Back to Weaknesses/i });
+    await act(async () => {
+      fireEvent.click(backBtn);
+    });
+
+    // 6. Restores #weaknesses and re-expands cluster evidence modal
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#weaknesses');
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(screen.getByText(/Page 2 of 2/i)).toBeInTheDocument();
+    });
+    expect(getPositions).toHaveBeenLastCalledWith('cluster-ret-1', expect.objectContaining({ page: 1 }));
   });
 });

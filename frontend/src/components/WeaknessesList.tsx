@@ -28,7 +28,7 @@ import { Puzzle, type ColorFilter } from '@/types/puzzle';
 
 export type WeaknessColorFilter = ColorFilter | 'ALL';
 import { HistoricalGamesModal } from './HistoricalGamesModal';
-import { WeaknessLibraryView } from './WeaknessLibraryView';
+import { WeaknessLibraryView, type LibraryPracticeContext } from './WeaknessLibraryView';
 import {
   formatDecimal,
   formatPawnLoss,
@@ -119,7 +119,7 @@ export interface WeaknessesListProps {
   onSelectPractice: (
     puzzle: Puzzle,
     fullList?: Puzzle[],
-    context?: { clusterType?: 'STRUCTURAL' | 'DYNAMIC'; expandedClusterId?: string }
+    context?: LibraryPracticeContext
   ) => void;
   onViewProgress?: (positionId: string, playerColor: 'WHITE' | 'BLACK', minEvalLoss: number, ecoCode?: string) => void;
   onWeaknessCountChange?: (count: number) => void;
@@ -130,6 +130,7 @@ export interface WeaknessesListProps {
   sessionStatus?: 'loading' | 'authenticated' | 'unauthenticated' | 'error';
   initialClusterType?: 'STRUCTURAL' | 'DYNAMIC';
   initialExpandedClusterId?: string;
+  initialEvidencePage?: number;
 }
 
 const PAGE_SIZE = 20;
@@ -1135,6 +1136,7 @@ export const WeaknessesList: React.FC<WeaknessesListProps> = (props) => {
         refreshKey={props.refreshKey}
         initialClusterType={props.initialClusterType}
         initialExpandedClusterId={props.initialExpandedClusterId}
+        initialEvidencePage={props.initialEvidencePage}
       />
     );
   }

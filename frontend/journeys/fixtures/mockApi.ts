@@ -172,8 +172,8 @@ export const DEFAULT_MOCK_RECURRING_WEAKNESS = {
   totalOccurrences: 18,
   distinctGamesCount: 14,
   mistakeCount: 10,
-  mistakeFrequency: 0.55,
-  blunderRate: 0.3,
+  mistakeFrequency: 55,
+  blunderRate: 30,
   evaluatedOccurrences: 18,
   unevaluatedOccurrences: 0,
   evalLossDistribution: { '0.8-1.5': 6, '1.5-3.0': 4 },
@@ -186,8 +186,8 @@ export const DEFAULT_MOCK_DYNAMIC_RECURRING_WEAKNESS = {
   ...DEFAULT_MOCK_RECURRING_WEAKNESS,
   clusterId: 'cluster-uuid-2',
   clusterType: 'DYNAMIC',
-  mistakeFrequency: 0.65,
-  blunderRate: 0.4,
+  mistakeFrequency: 65,
+  blunderRate: 40,
 };
 
 export const DEFAULT_MOCK_CLUSTER_POSITION = {

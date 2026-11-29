@@ -1051,11 +1051,12 @@ Responses:
 ### `POST /api/weaknesses/recurring/jobs/{jobId}/cancel`
 Cancels an in-flight discovery job. Uses the same access rule and `401`/`403`/`404` responses as
 the status endpoint. Account selectors (`accountId`, `username`) are not used.
-Returns `409 Conflict` with `error: "DISCOVERY_JOB_CONFLICT"` when the job has already finished
-(completed, failed, or cancelled).
+Cancelling a job that has already finished (completed, failed, or cancelled) is a no-op success:
+the job is left unchanged and its current state is returned.
 
 #### `200 OK`
-Returns `RecurringDiscoveryJobResponse` with `status: "CANCELLED"`.
+Returns `RecurringDiscoveryJobResponse` with `status: "CANCELLED"`, or the job's existing terminal
+status (`COMPLETED`, `FAILED`, `CANCELLED`) when it had already finished.
 
 ### `GET /api/weaknesses/recurring`
 Retrieves the latest discovered recurring weakness clusters for the selected account.
@@ -1078,6 +1079,11 @@ Retrieves the latest discovered recurring weakness clusters for the selected acc
   }
 ]
 ```
+
+Rate fields are percentages in `[0, 100]`, already scaled by the backend. `mistakeFrequency` and
+`blunderRate` are shares of `evaluatedOccurrences`. `evalLossPercentages` are shares of all
+`totalOccurrences`, including unevaluated ones. `representativeFen` is the account's first occurrence
+in evidence order (`GET .../{clusterId}/positions`), before discovery's time-control and date filters.
 
 ### `GET /api/weaknesses/recurring/{clusterId}/positions`
 Retrieves paginated member positions within a recurring weakness cluster. Requires a session (`401`

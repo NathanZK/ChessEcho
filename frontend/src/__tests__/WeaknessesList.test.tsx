@@ -1073,8 +1073,8 @@ describe('Weaknesses Tab MVP', () => {
       totalOccurrences: 12,
       distinctGamesCount: 10,
       mistakeCount: 8,
-      mistakeFrequency: 0.67,
-      blunderRate: 0.25,
+      mistakeFrequency: 67,
+      blunderRate: 25,
       evaluatedOccurrences: 10,
       unevaluatedOccurrences: 2,
       evalLossDistribution: { MINOR: 4, MODERATE: 3, SIGNIFICANT: 2, SEVERE: 1, UNEVALUATED: 2 },
@@ -1138,6 +1138,41 @@ describe('Weaknesses Tab MVP', () => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       });
     });
+
+    it('restores the returned-to evidence page once and does not reopen it after a cluster reload (#828)', async () => {
+      const fetchClusters = vi.mocked(api.fetchRecurringWeaknesses);
+      fetchClusters.mockImplementation(async () => [{ ...mockCluster }]);
+      vi.mocked(api.getClusterPositions).mockImplementation(async (_id, opts) => ({
+        page: opts?.page ?? 0,
+        size: 10,
+        totalElements: 11,
+        totalPages: 2,
+        hasNext: (opts?.page ?? 0) === 0,
+        positions: [],
+      }));
+      const props = {
+        mode: 'library' as const,
+        accountId: 'test-account',
+        onSelectPractice: vi.fn(),
+        initialClusterType: 'STRUCTURAL' as const,
+        initialExpandedClusterId: 'c-100',
+        initialEvidencePage: 1,
+      };
+
+      const { rerender } = render(<WeaknessesList {...props} />);
+
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      expect(await screen.findByText(/Page 2 of 2/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /close dialog/i }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+      const fetchesBeforeReload = fetchClusters.mock.calls.length;
+      rerender(<WeaknessesList {...props} refreshKey={1} />);
+      await waitFor(() => expect(fetchClusters.mock.calls.length).toBeGreaterThan(fetchesBeforeReload));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
   });
 
   describe('Weakness Library On-Demand Dual Clustering & Exact-Position Analysis (#808)', () => {
@@ -1150,8 +1185,8 @@ describe('Weaknesses Tab MVP', () => {
       totalOccurrences: 12,
       distinctGamesCount: 10,
       mistakeCount: 8,
-      mistakeFrequency: 0.67,
-      blunderRate: 0.25,
+      mistakeFrequency: 67,
+      blunderRate: 25,
       evaluatedOccurrences: 10,
       unevaluatedOccurrences: 2,
       evalLossDistribution: { MINOR: 4, MODERATE: 3, SIGNIFICANT: 2, SEVERE: 1, UNEVALUATED: 2 },
@@ -1169,8 +1204,8 @@ describe('Weaknesses Tab MVP', () => {
       totalOccurrences: 8,
       distinctGamesCount: 6,
       mistakeCount: 5,
-      mistakeFrequency: 0.5,
-      blunderRate: 0.2,
+      mistakeFrequency: 50,
+      blunderRate: 20,
       evaluatedOccurrences: 8,
       unevaluatedOccurrences: 0,
       evalLossDistribution: { MINOR: 3, MODERATE: 2, SIGNIFICANT: 2, SEVERE: 1, UNEVALUATED: 0 },

@@ -13,7 +13,6 @@ import com.chessprobe.service.similarity.SimilarityConcurrencyManager
 import com.chessprobe.service.weakness.RecurringWeaknessDiscoveryService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
-import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -90,10 +89,9 @@ class RecurringWeaknessDiscoveryConcurrencyTest {
             Thread.ofVirtual().start {
                 startRaceLatch.await()
                 try {
-                    service.cancelJob(jobId, trialAccount)
-                    cancelSucceeded.set(true)
-                } catch (_: IllegalStateException) {
-                    // Allowed when completeJob won the race and transitioned to terminal COMPLETED
+                    // When completeJob wins the race, cancel succeeds as a no-op reporting COMPLETED (#828).
+                    val response = service.cancelJob(jobId, trialAccount)
+                    cancelSucceeded.set(response.status == DiscoveryJobStatus.CANCELLED.name)
                 } finally {
                     doneLatch.countDown()
                 }
@@ -125,10 +123,8 @@ class RecurringWeaknessDiscoveryConcurrencyTest {
             } else {
                 completedWins.incrementAndGet()
                 assertEquals(DiscoveryJobStatus.COMPLETED, finalStatus)
-                // Subsequent cancel on completed job must throw IllegalStateException
-                assertThrows(IllegalStateException::class.java) {
-                    service.cancelJob(jobId, trialAccount)
-                }
+                // Subsequent cancel on a completed job is a no-op success
+                assertEquals(DiscoveryJobStatus.COMPLETED.name, service.cancelJob(jobId, trialAccount).status)
             }
         }
 

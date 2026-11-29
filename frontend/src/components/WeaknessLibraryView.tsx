@@ -28,6 +28,13 @@ import {
 } from '../services/api';
 import { Puzzle } from '@/types/puzzle';
 
+/** Where practice was launched from in the library, so returning can restore it. */
+export interface LibraryPracticeContext {
+  clusterType?: 'STRUCTURAL' | 'DYNAMIC';
+  expandedClusterId?: string;
+  evidencePage?: number;
+}
+
 export interface WeaknessLibraryViewProps {
   accountId?: string;
   username?: string;
@@ -36,12 +43,13 @@ export interface WeaknessLibraryViewProps {
   onSelectPractice: (
     puzzle: Puzzle,
     fullList?: Puzzle[],
-    context?: { clusterType?: 'STRUCTURAL' | 'DYNAMIC'; expandedClusterId?: string }
+    context?: LibraryPracticeContext
   ) => void;
   onWeaknessCountChange?: (count: number) => void;
   refreshKey?: number;
   initialClusterType?: 'STRUCTURAL' | 'DYNAMIC';
   initialExpandedClusterId?: string;
+  initialEvidencePage?: number;
 }
 
 // Transient failures (network, 5xx) are retried for ~15s; access or not-found errors stop at once.
@@ -59,6 +67,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
   refreshKey,
   initialClusterType,
   initialExpandedClusterId,
+  initialEvidencePage,
 }) => {
   const targetAccountId = accountId;
   const targetUsername = accountId ? undefined : username;
@@ -83,6 +92,9 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
   const [practiceError, setPracticeError] = useState<string | null>(null);
   const [loadingPracticeClusterId, setLoadingPracticeClusterId] = useState<string | null>(null);
   const [inspectingCluster, setInspectingCluster] = useState<RecurringWeaknessResponse | null>(null);
+  const [inspectingInitialPage, setInspectingInitialPage] = useState(0);
+  // The view remounts on each return from practice; restore once so later reloads don't reopen a closed modal.
+  const hasRestoredInspection = useRef(false);
 
   // Recurring Weakness Discovery (#735)
   const [isDiscoveryModalOpen, setIsDiscoveryModalOpen] = useState(false);
@@ -135,15 +147,17 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
   }, [selectedType, structuralClusters, dynamicClusters]);
 
   useEffect(() => {
-    if (initialExpandedClusterId && activeClusters.length > 0) {
+    if (initialExpandedClusterId && activeClusters.length > 0 && !hasRestoredInspection.current) {
       const match = activeClusters.find((c) => c.clusterId === initialExpandedClusterId);
       if (match) {
+        hasRestoredInspection.current = true;
         queueMicrotask(() => {
+          setInspectingInitialPage(initialEvidencePage ?? 0);
           setInspectingCluster(match);
         });
       }
     }
-  }, [initialExpandedClusterId, activeClusters]);
+  }, [initialExpandedClusterId, initialEvidencePage, activeClusters]);
 
   const loadClustersForType = useCallback(
     async (type: 'STRUCTURAL' | 'DYNAMIC') => {
@@ -277,6 +291,10 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
       );
       setActiveDiscoveryJob(cancelled);
       clearPollTimer();
+      // A cancel that lost the race to completion reports COMPLETED; show its results.
+      if (cancelled.status === 'COMPLETED' && selectedType) {
+        await loadClustersForType(selectedType);
+      }
     } catch (err) {
       console.error('Failed to cancel discovery job:', err);
       setClusterError(err instanceof Error ? err.message : 'Failed to cancel discovery job');
@@ -657,8 +675,10 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
           {activeClusters.map((cluster) => {
             const activeColorInFen = cluster.representativeFen.split(' ')[1];
             const boardOrientation = activeColorInFen === 'b' ? 'black' : 'white';
-            const mistakeFreqPercent = Math.round(cluster.mistakeFrequency * 100);
-            const blunderRatePercent = Math.round(cluster.blunderRate * 100);
+            // Rates arrive as percentages of evaluated occurrences; never rescale them.
+            const mistakeFreqPercent = Math.round(cluster.mistakeFrequency);
+            const blunderRatePercent = Math.round(cluster.blunderRate);
+            const evaluatedLabel = `of ${cluster.evaluatedOccurrences} evaluated`;
 
             return (
               <div
@@ -684,11 +704,11 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
 
                   <div className="grid grid-cols-2 gap-2 text-xs font-mono pt-1">
                     <div className="bg-surface-container-high/60 p-2 rounded-lg border border-outline-variant/60">
-                      <span className="text-[10px] text-outline block">Mistake Freq: {mistakeFreqPercent}%</span>
+                      <span className="text-[10px] text-outline block">{`Mistake Freq: ${mistakeFreqPercent}% ${evaluatedLabel}`}</span>
                       <span className="font-bold text-amber-accent">{cluster.mistakeCount} mistakes</span>
                     </div>
                     <div className="bg-surface-container-high/60 p-2 rounded-lg border border-outline-variant/60">
-                      <span className="text-[10px] text-outline block">Blunder Rate: {blunderRatePercent}%</span>
+                      <span className="text-[10px] text-outline block">{`Blunder Rate: ${blunderRatePercent}% ${evaluatedLabel}`}</span>
                       <span className="font-bold text-error">Severe blunders</span>
                     </div>
                   </div>
@@ -708,7 +728,10 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
                 <div className="p-3 bg-surface-container-lowest border-t border-outline-variant flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => setInspectingCluster(cluster)}
+                    onClick={() => {
+                      setInspectingInitialPage(0);
+                      setInspectingCluster(cluster);
+                    }}
                     className="w-1/2 py-2 bg-surface-container hover:bg-surface-container-high border border-outline-variant text-on-surface text-xs font-mono font-bold rounded-xl transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
                   >
                     <List className="w-3.5 h-3.5" />
@@ -739,11 +762,13 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
         <ClusterEvidenceModal
           cluster={inspectingCluster}
           accountId={accountId}
+          initialPage={inspectingInitialPage}
           onClose={() => setInspectingCluster(null)}
-          onSelectPractice={(puzzle, fullList) => {
+          onSelectPractice={(puzzle, fullList, evidencePage) => {
             onSelectPractice(puzzle, fullList, {
               clusterType: inspectingCluster.clusterType,
               expandedClusterId: inspectingCluster.clusterId,
+              evidencePage,
             });
           }}
         />

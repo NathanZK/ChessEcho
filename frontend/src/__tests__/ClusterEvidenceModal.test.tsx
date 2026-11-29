@@ -31,8 +31,8 @@ describe('ClusterEvidenceModal Component (#758)', () => {
     totalOccurrences: 20,
     distinctGamesCount: 15,
     mistakeCount: 12,
-    mistakeFrequency: 0.6,
-    blunderRate: 0.25,
+    mistakeFrequency: 60,
+    blunderRate: 25,
     evaluatedOccurrences: 18,
     unevaluatedOccurrences: 2,
     evalLossDistribution: {
@@ -329,5 +329,96 @@ describe('ClusterEvidenceModal Component (#758)', () => {
     expect(practicePuzzle.playerColor).toBe(mockEvaluatedPosition.playerColor);
     expect(practicePuzzle.targetMove).toBe(mockEvaluatedPosition.targetMove);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('renders backend-scaled rates without rescaling and names the evaluated denominator (#828)', async () => {
+    vi.mocked(api.getClusterPositions).mockResolvedValueOnce({
+      page: 0,
+      size: 10,
+      totalElements: 0,
+      totalPages: 1,
+      hasNext: false,
+      positions: [],
+    });
+
+    render(
+      <ClusterEvidenceModal
+        cluster={{ ...mockCluster, mistakeFrequency: 16.67, blunderRate: 41.67, evaluatedOccurrences: 12 }}
+        accountId="test-account"
+        onClose={onClose}
+      />
+    );
+
+    expect(screen.getByText(/Blunder Rate: 42% of 12 evaluated/i)).toBeInTheDocument();
+    expect(screen.getByText(/Mistake Freq: 17% of 12 evaluated/i)).toBeInTheDocument();
+    expect(screen.queryByText(/4167%/)).not.toBeInTheDocument();
+  });
+
+  it('opens on initialPage and reports the current page when launching practice (#828)', async () => {
+    const onSelectPractice = vi.fn();
+    vi.mocked(api.getClusterPositions).mockResolvedValueOnce({
+      page: 1,
+      size: 10,
+      totalElements: 11,
+      totalPages: 2,
+      hasNext: false,
+      positions: [mockEvaluatedPosition],
+    });
+
+    render(
+      <ClusterEvidenceModal
+        cluster={mockCluster}
+        accountId="test-account"
+        initialPage={1}
+        onClose={onClose}
+        onSelectPractice={onSelectPractice}
+      />
+    );
+
+    expect(await screen.findByText(/Page 2 of 2/i)).toBeInTheDocument();
+    expect(api.getClusterPositions).toHaveBeenCalledTimes(1);
+    expect(api.getClusterPositions).toHaveBeenCalledWith(
+      'cluster-uuid-1',
+      expect.objectContaining({ page: 1 })
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Practice Position/i }));
+
+    expect(onSelectPractice).toHaveBeenCalledWith(
+      expect.objectContaining({ puzzleId: mockEvaluatedPosition.positionId }),
+      expect.any(Array),
+      1
+    );
+  });
+
+  it('labels severity chip percentages as shares of all occurrences and rounds them (#828)', async () => {
+    vi.mocked(api.getClusterPositions).mockResolvedValueOnce({
+      page: 0,
+      size: 10,
+      totalElements: 0,
+      totalPages: 1,
+      hasNext: false,
+      positions: [],
+    });
+
+    render(
+      <ClusterEvidenceModal
+        cluster={{
+          ...mockCluster,
+          totalOccurrences: 194,
+          evaluatedOccurrences: 12,
+          unevaluatedOccurrences: 182,
+          blunderRate: 16.67,
+          evalLossDistribution: { MINOR: 6, MODERATE: 2, SIGNIFICANT: 2, SEVERE: 2, UNEVALUATED: 182 },
+          evalLossPercentages: { MINOR: 3.09, MODERATE: 1.03, SIGNIFICANT: 1.03, SEVERE: 1.03, UNEVALUATED: 93.81 },
+        }}
+        accountId="test-account"
+        onClose={onClose}
+      />
+    );
+
+    expect(screen.getByText(/% of 194 total/i)).toBeInTheDocument();
+    expect(screen.getByText('Severe: 2 (1%)')).toBeInTheDocument();
+    expect(screen.getByText('Unevaluated: 182 (94%)')).toBeInTheDocument();
   });
 });
