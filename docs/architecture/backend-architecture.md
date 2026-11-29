@@ -181,7 +181,22 @@ color snapshot, not a later request. Transactions wrap database work rather
 than outbound Chess.com calls. The job tracks import and analysis status
 separately, uses worker tokens and leases, records progress, and can fail on
 invalid persisted configuration or failed work. A database constraint prevents
-overlapping active imports for one account.
+overlapping active imports for one account. A scheduled sweep recovers
+`PROCESSING` jobs whose lease lapsed and `QUEUED` jobs older than
+`chessprobe.import.stale-queued-job-threshold-ms` (default 5 minutes) whose task
+never started; it re-submits them through the `@Async` proxy, so recovered
+imports run on the import executor, never on the scheduler thread. Claiming is
+idempotent, so a re-submitted job that is already running is a no-op. After each
+committed derived-processing batch, `DerivedProcessingCoordinator` invalidates the
+account's `PositionSimilarityCache` and `DynamicSimilarityCache` entries.
+
+An analysis trigger claims the job with a fresh worker token. The running
+analysis renews that claim before each position and stops, without writing a
+result, once the claim is no longer its own. A claim not renewed for 30 minutes
+is stale and may be re-triggered. Positions whose existing analysis already
+evaluates every historical move and records (`multi_pv`) at least the requested
+MultiPV are skipped before any Stockfish search; new historical moves since the
+last analysis, or a higher MultiPV, make a position eligible again.
 
 Analysis is global per position. The orchestrator selects qualifying affected
 positions; `EngineAnalysisService` evaluates missing candidates without holding
@@ -345,7 +360,7 @@ Stockfish execution in ChessProbe is decoupled across five distinct lifecycles:
 | Concern | Current source/configuration |
 |---|---|
 | Database/schema | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD` (required outside the `dev` and `local` profiles; the `DatasourcePasswordStartupGuard` environment post-processor refuses to start without it); Hibernate validates the schema and Flyway loads `V1__baseline.sql`. |
-| Chess.com PubAPI | `CHESS_PUBAPI_USERNAME` and `CHESS_PUBAPI_CONTACT` are required to build the User-Agent. `CHESS_PUBAPI_DELAY_MS`, `CHESS_PUBAPI_MAX_RETRIES`, `CHESS_PUBAPI_INITIAL_BACKOFF_MS`, and `CHESS_PUBAPI_MAX_BACKOFF_MS` control pacing/retries. Requests are globally serialized; 429 and selected transient 5xx responses are retried. |
+| Chess.com PubAPI | `CHESS_PUBAPI_USERNAME` and `CHESS_PUBAPI_CONTACT` are required to build the User-Agent. `CHESS_PUBAPI_DELAY_MS`, `CHESS_PUBAPI_MAX_RETRIES`, `CHESS_PUBAPI_INITIAL_BACKOFF_MS`, and `CHESS_PUBAPI_MAX_BACKOFF_MS` control pacing/retries; `Retry-After` is capped by the max backoff. `CHESS_PUBAPI_CONNECT_TIMEOUT_MS` (5000), `CHESS_PUBAPI_READ_TIMEOUT_MS` (30000) bound each request, and `CHESS_PUBAPI_LOCK_WAIT_MS` (60000) bounds the wait for the global serialization lock, which is held per HTTP attempt so retry backoff never blocks other requests. Requests are globally serialized; 429 and selected transient 5xx responses are retried. |
 | Stockfish | `STOCKFISH_PATH` selects the executable. Import analysis uses depth 16 and an occurrence threshold of 5 by default; `ENGINE_ANALYSIS_MULTI_PV` sets candidate breadth. Continuation uses `ENGINE_CONTINUATION_MULTI_PV` and `ENGINE_CONTINUATION_MAX_EVAL_LOSS`; move exploration uses `ENGINE_EXPLORATION_MAX_EVAL_LOSS`. |
 | Sessions/CSRF | `CHESSPROBE_AUTH_COOKIE_SECURE`, `CHESSPROBE_AUTH_COOKIE_SAME_SITE`, `CHESSPROBE_AUTH_SESSION_IDLE_TIMEOUT`, `CHESSPROBE_AUTH_SESSION_ABSOLUTE_TIMEOUT`, and `CHESSPROBE_AUTH_DEV_MODE_ENABLED`; defaults are documented in `application.yml`. |
 | Practical ranking | `CHESS_WEAKNESS_PRACTICAL_*` settings control enablement, sample floor, comparator/confidence policy, observation window, and policy version. See [practical weakness prioritization](practical-weakness-prioritization.md). |

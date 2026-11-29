@@ -247,6 +247,7 @@ CREATE TABLE engine_analysis
     best_move_eval_cp INT,
     best_move_eval_mate INT,
     analyzed_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    multi_pv         INT,
     CONSTRAINT ck_engine_analysis_depth CHECK (depth > 0),
     CONSTRAINT ck_engine_analysis_baseline_eval_mate CHECK (baseline_eval_mate IS NULL OR baseline_eval_mate <> 0),
     CONSTRAINT ck_engine_analysis_best_move_eval_mate CHECK (best_move_eval_mate IS NULL OR best_move_eval_mate <> 0),

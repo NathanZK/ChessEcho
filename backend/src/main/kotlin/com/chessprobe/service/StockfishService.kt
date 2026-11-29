@@ -541,43 +541,50 @@ class StockfishService(
             writer.flush()
         }
 
-        sendCommand("uci")
-        var line: String?
-        while (true) {
-            line = reader.readLine()
-            if (line == "uciok" || line == null) break
-        }
+        try {
+            sendCommand("uci")
+            waitForToken(process, reader, "uciok")
 
-        val results = mutableMapOf<String, PositionAnalysis>()
+            val results = mutableMapOf<String, PositionAnalysis>()
 
-        // 1. Analyze baseline position independently (untouched FEN with no move applied)
-        val baselineAnalysis = runGoDepth(safeFen, null, depth, reader, ::sendCommand)
-        results["baseline"] = baselineAnalysis.copy(bestMove = convertUciToSan(fen, baselineAnalysis.bestMove))
+            // 1. Analyze baseline position independently (untouched FEN with no move applied)
+            val baselineAnalysis = awaitEngine(process) { runGoDepth(safeFen, null, depth, reader, ::sendCommand) }
+            results["baseline"] = baselineAnalysis.copy(bestMove = convertUciToSan(fen, baselineAnalysis.bestMove))
 
-        // 2. Separately analyze each user-played historical SAN move from the same base FEN
-        val board = Board()
-        board.loadFromFen(fen)
-        for (sanMove in historicalSanMoves) {
-            try {
-                if (board.doMove(sanMove)) {
-                    val move = board.undoMove()
-                    val uciMove = move.toString()
-                    val moveAnalysis = runGoDepth(safeFen, uciMove, depth, reader, ::sendCommand)
-
-                    board.doMove(move)
-                    results[sanMove] = moveAnalysis.copy(bestMove = convertUciToSan(board.fen, moveAnalysis.bestMove))
-                    board.undoMove()
-                } else {
-                    logger.warn("Could not parse SAN: $sanMove in FEN: $fen")
-                }
-            } catch (e: Exception) {
-                logger.error("Failed to parse/analyze move $sanMove", e)
+            // 2. Separately analyze each user-played historical SAN move from the same base FEN
+            val board = Board()
+            board.loadFromFen(fen)
+            for (sanMove in historicalSanMoves) {
+                val move = parseSanMove(board, sanMove, fen) ?: continue
+                // Engine failures (timeout, EOF, broken pipe) propagate: the process is no longer usable.
+                val moveAnalysis = awaitEngine(process) { runGoDepth(safeFen, move.toString(), depth, reader, ::sendCommand) }
+                board.doMove(move)
+                results[sanMove] = moveAnalysis.copy(bestMove = convertUciToSan(board.fen, moveAnalysis.bestMove))
+                board.undoMove()
             }
+            return results
+        } finally {
+            terminateProcess(process, ::sendCommand)
         }
-
-        terminateProcess(process, ::sendCommand)
-        return results
     }
+
+    /** Resolves [sanMove] against [board] without changing it; logs and returns null when it is not a legal SAN move. */
+    private fun parseSanMove(
+        board: Board,
+        sanMove: String,
+        fen: String,
+    ): Move? =
+        try {
+            if (board.doMove(sanMove)) {
+                board.undoMove()
+            } else {
+                logger.warn("Could not parse SAN: $sanMove in FEN: $fen")
+                null
+            }
+        } catch (e: Exception) {
+            logger.error("Failed to parse move $sanMove", e)
+            null
+        }
 
     /**
      * Evaluates a single SAN move played from position [fen] at depth [depth].
@@ -646,7 +653,7 @@ class StockfishService(
         var mate: Int? = null
 
         while (true) {
-            val line = reader.readLine() ?: break
+            val line = reader.readLine() ?: throw IOException("Stockfish closed its output before bestmove")
 
             if (line.startsWith("info ") && line.contains(" score ")) {
                 val parsedScore = parseEngineScore(line, invert = uciMove != null)

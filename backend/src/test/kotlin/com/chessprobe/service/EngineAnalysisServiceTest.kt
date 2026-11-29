@@ -16,6 +16,7 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.SimpleTransactionStatus
@@ -256,6 +257,67 @@ class EngineAnalysisServiceTest {
         verify(engineAnalysisRepository, never()).saveAndFlush(any())
         verify(engineAnalysisRepository, never()).insertMoveEvaluationIfAbsent(any(), any(), any(), anyOrNull(), anyOrNull(), anyOrNull())
     }
+
+    @Test
+    fun `re-analysis of a position whose historical moves are all evaluated performs no engine search`() {
+        val position = Position(id = UUID.randomUUID(), hash = "hash-complete", fen = "8/8/8/8/8/8/8/K6k w - - 0 1")
+        whenever(positionOccurrenceRepository.findDistinctMovesByPositionId(position.id)).thenReturn(listOf("e4", "c4"))
+        whenever(engineAnalysisRepository.findByPositionIdWithMoveEvaluations(position.id))
+            .thenReturn(existingAnalysisWithMoves(position, "e4", "c4", "d4"))
+
+        engineAnalysisService.analyzePosition(position)
+
+        verifyNoInteractions(stockfishService)
+    }
+
+    @Test
+    fun `re-analysis still searches a position that gained a new historical move since its last analysis`() {
+        val position = Position(id = UUID.randomUUID(), hash = "hash-incomplete", fen = "8/8/8/8/8/8/8/K6k w - - 0 1")
+        val existing = existingAnalysisWithMoves(position, "e4")
+        whenever(positionOccurrenceRepository.findDistinctMovesByPositionId(position.id)).thenReturn(listOf("e4", "c4"))
+        whenever(engineAnalysisRepository.findByPositionIdWithMoveEvaluations(position.id)).thenReturn(existing)
+        whenever(engineAnalysisRepository.findByIdWithMoveEvaluations(existing.id))
+            .thenReturn(existingAnalysisWithMoves(position, "e4", "c4"))
+        whenever(stockfishService.analyze(position.fen, 16, listOf("c4")))
+            .thenReturn(mapOf("c4" to PositionAnalysis(bestMove = "e5", score = EvalScore(cp = 10, mate = null))))
+
+        engineAnalysisService.analyzePosition(position)
+
+        verify(stockfishService).analyzeMultiPv(position.fen, 16, 5)
+        verify(stockfishService).analyze(position.fen, 16, listOf("c4"))
+    }
+
+    @Test
+    fun `re-analysis still searches a position last analyzed with fewer MultiPV candidates than requested`() {
+        val position = Position(id = UUID.randomUUID(), hash = "hash-low-multipv", fen = "8/8/8/8/8/8/8/K6k w - - 0 1")
+        whenever(positionOccurrenceRepository.findDistinctMovesByPositionId(position.id)).thenReturn(listOf("e4"))
+        whenever(engineAnalysisRepository.findByPositionIdWithMoveEvaluations(position.id))
+            .thenReturn(existingAnalysisWithMoves(position, "e4", multiPv = 1))
+
+        engineAnalysisService.analyzePosition(position)
+
+        verify(stockfishService).analyzeMultiPv(position.fen, 16, 5)
+    }
+
+    private fun existingAnalysisWithMoves(
+        position: Position,
+        vararg moves: String,
+        multiPv: Int = 5,
+    ): EngineAnalysis =
+        EngineAnalysis(
+            position = position,
+            depth = 16,
+            baselineEvalCp = 40,
+            bestMove = "e4",
+            bestMoveEvalCp = 40,
+            multiPv = multiPv,
+        ).also { analysis ->
+            moves.forEach {
+                analysis.moveEvaluations.add(
+                    MoveEvaluation(engineAnalysis = analysis, move = it, evalCp = 40, evalLossFromBest = 0.0),
+                )
+            }
+        }
 
     @Test
     fun `test evalLoss calculation is semantically pure for best move, suboptimal move, and close alternative`() {

@@ -11,4 +11,8 @@ data class ChessPubApiProperties(
     var maxRetries: Int = 3,
     var initialBackoffMs: Long = 1000L,
     var maxBackoffMs: Long = 10000L,
+    var connectTimeoutMs: Long = 5000L,
+    var readTimeoutMs: Long = 30000L,
+    // Longest a request waits for the global Chess.com serialization lock before failing.
+    var lockWaitMs: Long = 60000L,
 )

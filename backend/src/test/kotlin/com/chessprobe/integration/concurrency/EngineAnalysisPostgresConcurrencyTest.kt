@@ -14,7 +14,9 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -198,6 +200,23 @@ class EngineAnalysisPostgresConcurrencyTest {
         assertEquals(3, persisted.moveEvaluations.size)
         assertEquals(1, persisted.moveEvaluations.count { it.move == "d4" })
         assertEquals(1, persisted.moveEvaluations.count { it.move == "c4" })
+    }
+
+    @Test
+    fun `analyzing an unchanged position a second time performs no engine search`() {
+        val position = seedPosition("second-run")
+        seedOccurrences(position, "e4", "d4")
+        whenever(stockfishService.analyzeMultiPv(eq(position.fen), eq(16), eq(5)))
+            .thenReturn(listOf(EngineCandidate("e4", EvalScore(cp = 40, mate = null))))
+        whenever(stockfishService.analyze(eq(position.fen), eq(16), eq(listOf("d4"))))
+            .thenReturn(mapOf("d4" to PositionAnalysis(bestMove = "e5", score = EvalScore(cp = 20, mate = null))))
+        engineAnalysisService.analyzePosition(positionRepository.findById(position.id).orElseThrow())
+        assertEquals(5, engineAnalysisRepository.findByPositionIdWithMoveEvaluations(position.id)?.multiPv)
+        clearInvocations(stockfishService)
+
+        engineAnalysisService.analyzePosition(positionRepository.findById(position.id).orElseThrow())
+
+        verifyNoInteractions(stockfishService)
     }
 
     @Test

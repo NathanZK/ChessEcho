@@ -13,10 +13,12 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.springframework.dao.TransientDataAccessResourceException
 import org.springframework.orm.jpa.JpaSystemException
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.SimpleTransactionStatus
@@ -36,6 +38,7 @@ class AnalysisTriggerServiceTest {
 
     private val account = ChessAccount(platform = "CHESS_COM", username = "tester")
     private val position = Position(hash = "h", fen = "f")
+    private val claimToken = UUID.randomUUID()
 
     @BeforeEach
     fun setup() {
@@ -57,6 +60,7 @@ class AnalysisTriggerServiceTest {
         status: String = "COMPLETED",
         analysisStatus: String = "NOT_STARTED",
         updatedAt: Instant = Instant.now(),
+        workerToken: UUID? = claimToken,
     ): AsyncJob =
         AsyncJob(
             chessAccount = account,
@@ -66,6 +70,7 @@ class AnalysisTriggerServiceTest {
             analysisStatus = analysisStatus,
             analysisMultiPv = 3,
             updatedAt = updatedAt,
+            workerToken = workerToken,
         ).also { whenever(asyncJobRepository.findByIdForUpdate(it.id)).thenReturn(it) }
 
     @Test
@@ -126,11 +131,27 @@ class AnalysisTriggerServiceTest {
     fun `runAnalysis analyzes the account positions with the job MultiPV and completes`() {
         val job = job(analysisStatus = "ANALYZING")
         whenever(positionOccurrenceRepository.findDistinctPositionsByChessAccountId(account.id)).thenReturn(listOf(position))
-        whenever(orchestrator.analyzeAffectedPositions(setOf(position.id), 3)).thenReturn(AnalysisOutcome())
+        whenever(orchestrator.analyzeAffectedPositions(eq(setOf(position.id)), eq(3), any())).thenReturn(AnalysisOutcome())
 
-        service.runAnalysis(job.id)
+        service.runAnalysis(job.id, claimToken)
 
         verify(continuationCoordinator).enqueuePositions(setOf(position.id))
+        assertEquals("COMPLETED", job.analysisStatus)
+    }
+
+    @Test
+    fun `a transient failure renewing the claim is logged and the run continues`() {
+        val job = job(analysisStatus = "ANALYZING")
+        whenever(positionOccurrenceRepository.findDistinctPositionsByChessAccountId(account.id)).thenReturn(listOf(position))
+        whenever(asyncJobRepository.renewAnalysisClaim(any(), any(), any()))
+            .thenThrow(TransientDataAccessResourceException("connection blip"))
+        whenever(orchestrator.analyzeAffectedPositions(eq(setOf(position.id)), eq(3), any())).thenAnswer {
+            it.getArgument<() -> Unit>(2).invoke()
+            AnalysisOutcome()
+        }
+
+        service.runAnalysis(job.id, claimToken)
+
         assertEquals("COMPLETED", job.analysisStatus)
     }
 
@@ -138,10 +159,10 @@ class AnalysisTriggerServiceTest {
     fun `runAnalysis records failed positions as FAILED`() {
         val job = job(analysisStatus = "ANALYZING")
         whenever(positionOccurrenceRepository.findDistinctPositionsByChessAccountId(account.id)).thenReturn(listOf(position))
-        whenever(orchestrator.analyzeAffectedPositions(setOf(position.id), 3))
+        whenever(orchestrator.analyzeAffectedPositions(eq(setOf(position.id)), eq(3), any()))
             .thenReturn(AnalysisOutcome(setOf(position.id)))
 
-        service.runAnalysis(job.id)
+        service.runAnalysis(job.id, claimToken)
 
         assertEquals("FAILED", job.analysisStatus)
         assertEquals(setOf(position.id), job.failedPositionIds)
@@ -151,9 +172,9 @@ class AnalysisTriggerServiceTest {
     fun `runAnalysis marks FAILED when the orchestrator throws`() {
         val job = job(analysisStatus = "ANALYZING")
         whenever(positionOccurrenceRepository.findDistinctPositionsByChessAccountId(account.id)).thenReturn(listOf(position))
-        whenever(orchestrator.analyzeAffectedPositions(any(), any())).thenThrow(JpaSystemException(RuntimeException("db")))
+        whenever(orchestrator.analyzeAffectedPositions(any(), any(), any())).thenThrow(JpaSystemException(RuntimeException("db")))
 
-        service.runAnalysis(job.id)
+        service.runAnalysis(job.id, claimToken)
 
         assertEquals("FAILED", job.analysisStatus)
     }
@@ -162,9 +183,9 @@ class AnalysisTriggerServiceTest {
     fun `runAnalysis does nothing for a job that is no longer ANALYZING`() {
         val job = job(analysisStatus = "COMPLETED")
 
-        service.runAnalysis(job.id)
+        service.runAnalysis(job.id, claimToken)
 
-        verify(orchestrator, never()).analyzeAffectedPositions(any(), any())
+        verify(orchestrator, never()).analyzeAffectedPositions(any(), any(), any())
         assertEquals("COMPLETED", job.analysisStatus)
     }
 }

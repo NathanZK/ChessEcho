@@ -40,7 +40,7 @@ class AnalysisTriggerController(
         @RequestBody request: AnalysisTriggerRequest,
     ): ResponseEntity<AnalysisTriggerResponse> {
         val job = analysisTriggerService.claim(request.jobId, principal)
-        analysisTriggerService.runAnalysis(job.id)
+        analysisTriggerService.runAnalysis(job.id, checkNotNull(job.workerToken))
         return ResponseEntity
             .status(HttpStatus.ACCEPTED)
             .body(AnalysisTriggerResponse(job.id, job.status, job.analysisStatus))

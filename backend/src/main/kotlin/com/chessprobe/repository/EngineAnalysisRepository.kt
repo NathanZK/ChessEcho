@@ -82,4 +82,15 @@ interface EngineAnalysisRepository : JpaRepository<EngineAnalysis, UUID> {
         @Param("evalMate") evalMate: Int? = null,
         @Param("evalLossFromBest") evalLossFromBest: Double?,
     ): Int
+
+    /** Records that the position's analysis now covers [multiPv] engine candidates; never lowers it. */
+    @Modifying
+    @Query(
+        "UPDATE EngineAnalysis a SET a.multiPv = :multiPv " +
+            "WHERE a.position.id = :positionId AND (a.multiPv IS NULL OR a.multiPv < :multiPv)",
+    )
+    fun recordAnalyzedMultiPv(
+        @Param("positionId") positionId: UUID,
+        @Param("multiPv") multiPv: Int,
+    ): Int
 }

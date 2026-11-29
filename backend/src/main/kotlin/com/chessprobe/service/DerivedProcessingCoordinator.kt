@@ -8,12 +8,16 @@ import com.chessprobe.domain.Game
 import com.chessprobe.domain.ImportedArchive
 import com.chessprobe.repository.ArchiveDerivedProcessingRepository
 import com.chessprobe.repository.GameRepository
+import com.chessprobe.service.similarity.DynamicSimilarityCache
+import com.chessprobe.service.similarity.PositionSimilarityCache
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.datasource.DataSourceUtils
 import org.springframework.stereotype.Component
 import org.springframework.transaction.UnexpectedRollbackException
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Duration
 import java.time.Instant
@@ -31,6 +35,8 @@ class DerivedProcessingCoordinator(
     private val dataSource: DataSource,
     @Value("\${chessprobe.import.derived-game-batch-size:1000}")
     private val derivedGameBatchSize: Int = DEFAULT_DERIVED_GAME_BATCH_SIZE,
+    private val positionSimilarityCache: PositionSimilarityCache? = null,
+    private val dynamicSimilarityCache: DynamicSimilarityCache? = null,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -62,6 +68,7 @@ class DerivedProcessingCoordinator(
                 val ids = gameParserService.parseAndSavePositions(batch)
                 puzzleSchedulingEventDispatcher.emitSchedulingEvents(batch, initiatingUser, ids)
                 userPositionStatsBatchService.updateUserPositionStats(account, ids)
+                if (ids.isNotEmpty()) invalidateSimilarityCachesAfterCommit(account.id)
                 affected.addAll(ids)
                 claim?.let(::renewDerivedProcessingLease)
             }
@@ -136,6 +143,29 @@ class DerivedProcessingCoordinator(
         }
         if (archiveDerivedProcessingRepository.findByImportedArchive(archive) == null) {
             throw IllegalStateException("Derived processing record missing for archive ${archive.id}")
+        }
+    }
+
+    /**
+     * Drops the account's cached similarity indexes once this batch's positions and stats are committed, so a
+     * reader cannot rebuild the cache from uncommitted rows. Batches normally commit in their own transactions
+     * (no outer transaction), in which case the data is already committed and invalidation is immediate.
+     */
+    private fun invalidateSimilarityCachesAfterCommit(accountId: UUID) {
+        val invalidate = {
+            positionSimilarityCache?.invalidate(accountId)
+            dynamicSimilarityCache?.invalidate(accountId)
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                object : TransactionSynchronization {
+                    override fun afterCommit() {
+                        invalidate()
+                    }
+                },
+            )
+        } else {
+            invalidate()
         }
     }
 

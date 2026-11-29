@@ -186,8 +186,9 @@ class Issue417AnalysisTerminalStateIntegrationTest : AbstractIntegrationTest() {
         assertEquals("NOT_STARTED", imported.analysisStatus, "Import must not start engine analysis (#803)")
 
         // #803: analysis only runs when explicitly triggered; status is observed on the same job.
-        assertEquals("ANALYZING", analysisTriggerService.claim(job.id, null).analysisStatus)
-        analysisTriggerService.runAnalysis(job.id)
+        val claimed = analysisTriggerService.claim(job.id, null)
+        assertEquals("ANALYZING", claimed.analysisStatus)
+        analysisTriggerService.runAnalysis(job.id, requireNotNull(claimed.workerToken))
         return awaitJob(job.id) { it.analysisStatus in setOf("COMPLETED", "FAILED") }
     }
 

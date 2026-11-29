@@ -209,7 +209,7 @@ class GameImportServiceAttributionIntegrationTest {
         var intermediateProcessed = -1
         var intermediateEligible = -1
 
-        whenever(engineAnalysisOrchestrator.analyzeAffectedPositions(positionsCaptor.capture(), anyOrNull())).thenAnswer {
+        whenever(engineAnalysisOrchestrator.analyzeAffectedPositions(positionsCaptor.capture(), anyOrNull(), any())).thenAnswer {
             val inFlight = asyncJobRepository.findById(job.id).orElseThrow()
             intermediateStatus = inFlight.status
             intermediateAnalysisStatus = inFlight.analysisStatus
@@ -246,7 +246,7 @@ class GameImportServiceAttributionIntegrationTest {
     fun `executeImportJob triggered analysis is FAILED when position analysis fails`() {
         val account = connectedAccount(userA)
         val job = gameImportService.createImportJob(importRequest(account.id), AuthenticatedPrincipal(userA.id, false))
-        whenever(engineAnalysisOrchestrator.analyzeAffectedPositions(any(), anyOrNull())).thenReturn(
+        whenever(engineAnalysisOrchestrator.analyzeAffectedPositions(any(), anyOrNull(), any())).thenReturn(
             AnalysisOutcome(failedPositionIds = setOf(UUID.randomUUID())),
         )
 
@@ -261,7 +261,7 @@ class GameImportServiceAttributionIntegrationTest {
     fun `executeImportJob triggered analysis is FAILED when orchestrator throws an exception`() {
         val account = connectedAccount(userA)
         val job = gameImportService.createImportJob(importRequest(account.id), AuthenticatedPrincipal(userA.id, false))
-        whenever(engineAnalysisOrchestrator.analyzeAffectedPositions(any(), anyOrNull())).thenThrow(
+        whenever(engineAnalysisOrchestrator.analyzeAffectedPositions(any(), anyOrNull(), any())).thenThrow(
             RuntimeException("Engine failure"),
         )
 
@@ -387,8 +387,8 @@ class GameImportServiceAttributionIntegrationTest {
     }
 
     private fun triggerAndAwaitAnalysis(jobId: UUID): com.chessprobe.domain.AsyncJob {
-        analysisTriggerService.claim(jobId, AuthenticatedPrincipal(userA.id, false))
-        analysisTriggerService.runAnalysis(jobId)
+        val claimed = analysisTriggerService.claim(jobId, AuthenticatedPrincipal(userA.id, false))
+        analysisTriggerService.runAnalysis(jobId, requireNotNull(claimed.workerToken))
         val deadline = Instant.now().plus(Duration.ofSeconds(30))
         while (Instant.now().isBefore(deadline)) {
             val job = assertNotNull(asyncJobRepository.findById(jobId).orElse(null))

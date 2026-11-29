@@ -76,7 +76,7 @@ stateDiagram-v2
 **Asynchronous Import & Analysis Guarantees:**
 - **Job Status (`AsyncJob.status`)**: Follows strict unidirectional transitions: `QUEUED` &rarr; `PROCESSING` &rarr; `COMPLETED` / `FAILED`. Only one active (`QUEUED` or `PROCESSING`) job is permitted per Chess.com account connection (enforced by a partial unique index).
 - **Processing Sub-states**: Monthly PGN archives downloaded from Chess.com are parsed in-memory with zero temporary disk writes. Positions encountered are persisted as 4-field FEN occurrences.
-- **Engine Analysis (`AsyncJob.analysisStatus`)**: Operates as an independent background pipeline. Positions meeting the $\ge 5$ encounter threshold are queued for Stockfish depth 16 evaluation. Successful completion marks terminal `COMPLETED` and advances the monotonic generation counter to invalidate `PositionSimilarityCache`.
+- **Engine Analysis (`AsyncJob.analysisStatus`)**: Operates as an independent background pipeline. Positions meeting the $\ge 5$ encounter threshold are queued for Stockfish depth 16 evaluation. Successful completion marks terminal `COMPLETED`; it does not invalidate the similarity caches, which are invalidated by the import's derived processing instead.
 
 ---
 

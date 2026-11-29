@@ -6,10 +6,13 @@ import com.chessprobe.domain.PlayerColor
 import com.chessprobe.dto.ImportGamesRequest
 import com.chessprobe.service.GameImportService
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
 import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.whenever
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -54,6 +57,57 @@ class GameImportServiceAccountStateIntegrationTest : GameImportServiceBaseIntegr
         assertEquals("COMPLETED", completed.status, completed.errorMessage)
         assertTrue(positionOccurrenceRepository.count() > 0, "recovery must finish the derived work")
         assertEquals(emptyList(), gameImportService.recoverStaleImportJobs(), "a finished job is no longer a candidate")
+    }
+
+    @Test
+    fun `a QUEUED job abandoned before its worker started is recovered and the account accepts a new import`() {
+        val job = gameImportService.createImportJob(importRequest("stale-queued"))
+        jdbcTemplate.update("UPDATE async_job SET created_at = now() - interval '10 minutes' WHERE id = ?", job.id)
+
+        val recovered = gameImportService.recoverStaleImportJobs()
+
+        assertTrue(job.id in recovered, "a QUEUED job older than the threshold must be recovered by the sweep")
+        assertEquals("COMPLETED", awaitTerminalJob(job.id).status)
+        val next = gameImportService.createImportJob(importRequest("stale-queued"))
+        assertEquals("QUEUED", next.status, "the account must accept a new import once the stale job is terminal")
+    }
+
+    @Test
+    fun `a QUEUED job younger than the threshold is left to its own worker`() {
+        val job = gameImportService.createImportJob(importRequest("fresh-queued"))
+
+        assertTrue(job.id !in gameImportService.recoverStaleImportJobs())
+        assertEquals("QUEUED", asyncJobRepository.findById(job.id).orElseThrow().status)
+        verifyNoInteractions(chessComClient)
+    }
+
+    @Test
+    fun `the recovery sweep returns promptly while the recovered import runs on the import executor`() {
+        val job = gameImportService.createImportJob(importRequest("recovery-thread"))
+        markJobAbandoned(job.id)
+        val importStarted = CountDownLatch(1)
+        val releaseImport = CountDownLatch(1)
+        val importThread = AtomicReference<Thread>()
+        whenever(chessComClient.fetchArchiveUrls(any())).thenAnswer { invocation ->
+            importThread.set(Thread.currentThread())
+            importStarted.countDown()
+            releaseImport.await(10, TimeUnit.SECONDS)
+            listOf("https://api.chess.com/pub/player/${invocation.getArgument<String>(0)}/games/2024/01")
+        }
+
+        try {
+            val started = System.nanoTime()
+            val recovered = gameImportService.recoverStaleImportJobs()
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+
+            assertTrue(job.id in recovered)
+            assertTrue(elapsedMs < 2_000, "the sweep must not run the import itself (took ${elapsedMs}ms)")
+            assertTrue(importStarted.await(5, TimeUnit.SECONDS), "the recovered import never started")
+            assertTrue(importThread.get() != Thread.currentThread(), "the import must run on the import executor")
+        } finally {
+            releaseImport.countDown()
+        }
+        assertEquals("COMPLETED", awaitTerminalJob(job.id).status)
     }
 
     @Test
@@ -107,6 +161,7 @@ class GameImportServiceAccountStateIntegrationTest : GameImportServiceBaseIntegr
                 org.springframework.test.util.AopTestUtils
                     .getUltimateTargetObject<GameImportService>(gameImportService),
                 displacedClaim,
+                99,
                 99,
                 99,
                 99,

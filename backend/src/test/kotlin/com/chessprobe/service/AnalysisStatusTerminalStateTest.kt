@@ -74,7 +74,13 @@ class AnalysisStatusTerminalStateTest {
                 .members
                 .filterIsInstance<KFunction<*>>()
                 .single { it.name == "analyzeAffectedPositions" }
-        val result = method.call(orchestrator, affectedPositionIds, null)
+        val result =
+            method.callBy(
+                method.parameters
+                    .take(3)
+                    .zip(listOf(orchestrator, affectedPositionIds, null))
+                    .toMap(),
+            )
         val outcomeType =
             method.returnType.classifier as? KClass<*>
                 ?: error("EngineAnalysisOrchestrator must return an aggregate analysis outcome, not ${method.returnType}")
