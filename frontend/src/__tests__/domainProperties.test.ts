@@ -41,10 +41,11 @@ const BENCHMARK_FENS = [
 
 const WHITESPACE_ARB = fc.constantFrom('', ' ', '  ', '\t', ' \t ');
 
-let suiteStartTime: number;
+// CPU time, not wall-clock: parallel Vitest workers share cores, so wall time measures contention.
+let suiteCpuStart: NodeJS.CpuUsage;
 
 beforeAll(() => {
-  suiteStartTime = performance.now();
+  suiteCpuStart = process.cpuUsage();
   const rawSeed = process.env.FAST_CHECK_SEED;
   const parsedSeed = rawSeed !== undefined ? parseInt(rawSeed, 10) : NaN;
   const seed = Number.isFinite(parsedSeed) ? parsedSeed : Date.now();
@@ -52,8 +53,9 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  const suiteDurationMs = performance.now() - suiteStartTime;
-  expect(suiteDurationMs).toBeLessThanOrEqual(5000);
+  const { user, system } = process.cpuUsage(suiteCpuStart);
+  const suiteCpuMs = (user + system) / 1000;
+  expect(suiteCpuMs).toBeLessThanOrEqual(5000);
 });
 
 describe('Move Normalization & Equality Properties (chessMove.ts)', () => {
