@@ -309,6 +309,9 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
       return;
     }
 
+    // A poll already awaiting its response when this effect is cleaned up (cancel, new job,
+    // unmount) must not write its stale result back.
+    let isStale = false;
     if (activeDiscoveryJob.status === 'QUEUED' || activeDiscoveryJob.status === 'PROCESSING') {
       pollTimerRef.current = setTimeout(async () => {
         try {
@@ -316,6 +319,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
             activeDiscoveryJob.jobId,
             discoveryTokenRef.current
           );
+          if (isStale) return;
           pollFailuresRef.current = 0;
           setActiveDiscoveryJob(updated);
           if (updated.status === 'COMPLETED') {
@@ -326,6 +330,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
             setClusterError(updated.errorMessage || 'Discovery job failed');
           }
         } catch (err) {
+          if (isStale) return;
           console.error('Failed polling discovery job:', err);
           pollFailuresRef.current += 1;
           if (isTerminalPollError(err) || pollFailuresRef.current >= MAX_DISCOVERY_POLL_FAILURES) {
@@ -341,7 +346,10 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
       clearPollTimer();
     }
 
-    return () => clearPollTimer();
+    return () => {
+      isStale = true;
+      clearPollTimer();
+    };
   }, [activeDiscoveryJob, clearPollTimer, loadClustersForType, selectedType]);
 
   useEffect(() => {
