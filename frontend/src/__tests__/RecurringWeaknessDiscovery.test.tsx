@@ -471,6 +471,56 @@ describe('Recurring Weakness Discovery & Polling (#735)', () => {
     expect(screen.queryByRole('dialog', { name: /Discover Recurring Weaknesses/i })).not.toBeInTheDocument();
   });
 
+  it('ignores a status poll that resolves after the job was cancelled (#879)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const job: api.RecurringDiscoveryJobResponse = {
+        jobId: 'job-stale-poll',
+        accountId: 'test-account-uuid',
+        status: 'PROCESSING',
+        progressPercent: 40,
+        stage: 'EVALUATION',
+        createdAt: '2026-11-09T00:00:00Z',
+        updatedAt: '2026-11-09T00:01:00Z',
+      };
+      let resolveInFlightPoll!: (value: api.RecurringDiscoveryJobResponse) => void;
+      vi.mocked(api.triggerRecurringDiscovery).mockResolvedValueOnce(job);
+      vi.mocked(api.getRecurringDiscoveryJobStatus).mockImplementationOnce(
+        () => new Promise((resolve) => { resolveInFlightPoll = resolve; })
+      );
+      vi.mocked(api.cancelRecurringDiscoveryJob).mockResolvedValueOnce({
+        ...job,
+        status: 'CANCELLED',
+        stage: 'CANCELLED',
+      });
+
+      render(<WeaknessesList {...defaultProps} />);
+      fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
+      const cancelBtn = await screen.findByRole('button', { name: /Cancel Discovery/i });
+
+      // The first poll is now in flight and stays unresolved.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1600);
+      });
+      expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(cancelBtn);
+      await waitFor(() => expect(screen.queryByText(/Discovering Recurring Weaknesses/i)).not.toBeInTheDocument());
+
+      // The stale PROCESSING response lands after the cancel.
+      await act(async () => {
+        resolveInFlightPoll({ ...job, progressPercent: 60 });
+        await vi.advanceTimersByTimeAsync(3200);
+      });
+
+      expect(screen.queryByText(/Discovering Recurring Weaknesses/i)).not.toBeInTheDocument();
+      expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('dismisses account prompt modal when Escape key is pressed', () => {
     render(<WeaknessesList {...defaultProps} accountId={undefined} username={undefined} />);
 
