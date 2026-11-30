@@ -149,7 +149,7 @@ describe('Account Context and Import Games MVP Behavior', () => {
 
       render(<Home />);
 
-      expect(await screen.findByText('Guest Mode')).toBeInTheDocument();
+      expect(await screen.findByRole('link', { name: 'Sign In' })).toBeInTheDocument();
       expect(screen.queryByText(/Chess\.com Connected/i)).not.toBeInTheDocument();
       expect(screen.getAllByText(/hikaru/i).length).toBeGreaterThan(0);
 
@@ -267,10 +267,6 @@ describe('Account Context and Import Games MVP Behavior', () => {
       fireEvent.click(clearBtns[0]);
 
       expect(fromBtn).toHaveTextContent('Select month...');
-
-      // Verify container uses max-w-6xl (deliberate middle-ground desktop workspace)
-      const importContainer = screen.getByText(/import & analyze your game history/i).closest('.max-w-6xl');
-      expect(importContainer).toBeInTheDocument();
     });
 
     it('selecting a month produces the exact YYYY-MM payload sent to the import API', async () => {
@@ -632,14 +628,14 @@ describe('Account Context and Import Games MVP Behavior', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2000);
       });
-      fireEvent.click(screen.getByRole('button', { name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness)$/i }));
+      fireEvent.click(screen.getByRole('button', { name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i }));
       expect(screen.queryByText(/Stockfish Engine Analysis Active/i)).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: /^import games$/i }));
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2000);
       });
-      fireEvent.click(screen.getByRole('button', { name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness)$/i }));
+      fireEvent.click(screen.getByRole('button', { name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i }));
       expect(screen.getByText(/Stockfish Engine Analysis Active/i)).toBeInTheDocument();
       expect(screen.getByText(/Stockfish Engine Analysis Active/i)).toHaveTextContent('bannerplayer');
     });
@@ -687,7 +683,7 @@ describe('Account Context and Import Games MVP Behavior', () => {
         await vi.advanceTimersByTimeAsync(2000);
       });
 
-      fireEvent.click(screen.getByRole('button', { name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness)$/i }));
+      fireEvent.click(screen.getByRole('button', { name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i }));
       expect(screen.getByTestId('weakness-refresh-key')).toHaveTextContent('2');
     });
 
@@ -753,7 +749,7 @@ describe('Account Context and Import Games MVP Behavior', () => {
 
       render(<Home />);
 
-      const weaknessesTabBtn = screen.getByRole('button', { name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness)$/i });
+      const weaknessesTabBtn = screen.getByRole('button', { name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i });
       fireEvent.click(weaknessesTabBtn);
 
       expect(screen.getByText(/Recurring Opening Weaknesses Library/i)).toBeInTheDocument();
@@ -776,7 +772,7 @@ describe('Account Context and Import Games MVP Behavior', () => {
       });
 
       const weaknessesTabBtn = screen.getByRole('button', {
-        name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness)$/i,
+        name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i,
       });
       fireEvent.click(weaknessesTabBtn);
 

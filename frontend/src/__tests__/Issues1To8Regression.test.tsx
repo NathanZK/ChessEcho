@@ -208,7 +208,7 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
       render(<Home />);
     });
 
-    const weaknessesTabBtn = screen.getByRole('button', { name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness)$/i });
+    const weaknessesTabBtn = screen.getByRole('button', { name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i });
 
     await act(async () => {
       fireEvent.click(weaknessesTabBtn);

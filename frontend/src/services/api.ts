@@ -4,6 +4,7 @@ import { AnalyzedPly } from '../utils/gameAnalysisFilters';
 export type { AnalyzedPly };
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api';
+const SESSION_PROBE_TIMEOUT_MS = 8_000;
 
 /**
  * Non-persistent session state. Session material is never written to
@@ -165,8 +166,11 @@ export function login(email: string, password: string): Promise<AuthResult> {
  * unauthenticated (missing/expired/revoked), and any other outcome to an error.
  */
 export async function fetchCurrentSession(): Promise<SessionState> {
+  // A hung backend must not leave the session 'loading' forever: the header shows no way to sign in until it settles.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SESSION_PROBE_TIMEOUT_MS);
   try {
-    const response = await fetch(`${API_BASE_URL}/me`, { credentials: 'include' });
+    const response = await fetch(`${API_BASE_URL}/me`, { credentials: 'include', signal: controller.signal });
     if (response.ok) {
       const body = await response.json().catch(() => ({}));
       return { status: 'authenticated', userId: body?.userId, devPrincipal: body?.devPrincipal };
@@ -177,6 +181,8 @@ export async function fetchCurrentSession(): Promise<SessionState> {
     return { status: 'error' };
   } catch {
     return { status: 'error' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

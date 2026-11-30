@@ -14,9 +14,49 @@ test.describe('Journeys J08-J10: Authentication and Session Lifecycle', () => {
     const registerLink = page.getByRole('link', { name: /Register/i });
     await expect(signInLink).toBeVisible();
     await expect(registerLink).toBeVisible();
+    const viewportWidth = page.viewportSize()?.width ?? 0;
+    for (const link of [signInLink, registerLink]) {
+      const box = await link.boundingBox();
+      expect(box && box.x + box.width).toBeLessThanOrEqual(viewportWidth);
+    }
 
     // 4. Verify no error banners exist
     await expect(page.locator('main [role="alert"]')).toHaveCount(0);
+  });
+
+  test('J08: a backend that never answers still leaves a visible way to sign in or register', async ({ page }) => {
+    // A blackholed backend: the session probe hangs instead of being refused.
+    await page.route('**/api/me', () => undefined);
+    await page.route(/\/api\/(?!me$)/, (route) => route.abort('connectionrefused'));
+
+    await page.goto('/');
+
+    await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('link', { name: /Register/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Sign out/i })).toHaveCount(0);
+  });
+
+  test('J08: an unreachable backend still leaves a visible way to sign in or register', async ({ page }) => {
+    // The whole API refuses connections, as when the backend container has exited.
+    await page.route('**/api/**', (route) => route.abort('connectionrefused'));
+
+    await page.goto('/');
+
+    await expect(page.getByRole('link', { name: /Register/i })).toHaveAttribute('href', '/register');
+    await expect(page.getByRole('button', { name: /Sign out/i })).toHaveCount(0);
+    // toBeVisible() ignores overflow clipping, so also require both links to sit inside the viewport.
+    const viewportWidth = page.viewportSize()?.width ?? 0;
+    for (const name of [/Sign In/i, /Register/i]) {
+      const box = await page.getByRole('link', { name }).boundingBox();
+      expect(box && box.x + box.width).toBeLessThanOrEqual(viewportWidth);
+    }
+
+    await page.getByRole('link', { name: /Sign In/i }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    // /login bootstraps CSRF on load, so the outage is reported before the user submits anything.
+    await expect(page.locator('main [role="alert"]')).toContainText(/Unable to initialize secure session/i);
+    await page.getByLabel(/Email/i).fill('player@example.com');
+    await expect(page.getByLabel(/Email/i)).toHaveValue('player@example.com');
   });
 
   test('J09 & J10: registration flow with password visibility toggle redirects to authenticated session', async ({ page }) => {
@@ -47,7 +87,6 @@ test.describe('Journeys J08-J10: Authentication and Session Lifecycle', () => {
 
     // 5. Verify redirection to home and authenticated status
     await page.waitForURL('/');
-    await expect(page.getByText('Signed in to ChessProbe').first()).toBeVisible();
     await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible();
   });
 
@@ -71,7 +110,6 @@ test.describe('Journeys J08-J10: Authentication and Session Lifecycle', () => {
     await page.getByRole('button', { name: /Sign in/i }).click();
 
     await page.waitForURL('/');
-    await expect(page.getByText('Signed in to ChessProbe').first()).toBeVisible();
     const signOutButton = page.getByRole('button', { name: /Sign out/i });
     await expect(signOutButton).toBeVisible();
 
@@ -81,7 +119,6 @@ test.describe('Journeys J08-J10: Authentication and Session Lifecycle', () => {
     // 6. Verify session cleared and guest controls restored
     await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Register/i })).toBeVisible();
-    await expect(page.getByText('Signed in to ChessProbe')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Sign out/i })).toHaveCount(0);
   });
 
@@ -90,7 +127,7 @@ test.describe('Journeys J08-J10: Authentication and Session Lifecycle', () => {
     const mockHandle = await setupJourneyApiMocks(page, { authenticated: true });
 
     await page.goto('/');
-    await expect(page.getByText('Signed in to ChessProbe').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible();
 
     // 2. Simulate 401 session expiration
     mockHandle.setAuthenticated(false);
@@ -101,6 +138,6 @@ test.describe('Journeys J08-J10: Authentication and Session Lifecycle', () => {
     // 4. Verify clean transition to unauthenticated guest mode
     await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Register/i })).toBeVisible();
-    await expect(page.getByText('Signed in to ChessProbe')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Sign out/i })).toHaveCount(0);
   });
 });

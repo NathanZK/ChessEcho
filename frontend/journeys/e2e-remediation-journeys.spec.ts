@@ -35,8 +35,7 @@ test.describe('End-to-End Remediation Verification Suite (Issue #801)', () => {
 
     // Verify redirect to root and authenticated state
     await page.waitForURL('/');
-    await expect(page.getByText('Signed in to ChessProbe').first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible({ timeout: 15_000 });
 
     // Checkpoint 1: Registration Success Screenshot
     const screenshot1Path = path.join(SCREENSHOT_DIR, 'e2e-01-registration-success.png');
@@ -59,13 +58,12 @@ test.describe('End-to-End Remediation Verification Suite (Issue #801)', () => {
     await page.getByRole('button', { name: /Sign in/i }).click();
 
     await page.waitForURL('/');
-    await expect(page.getByText('Signed in to ChessProbe').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible({ timeout: 15_000 });
 
     // Hard reload to verify cookie/session persistence across refreshes
     console.log('[E2E] Executing hard reload');
     await page.reload();
-    await expect(page.getByText('Signed in to ChessProbe').first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible({ timeout: 15_000 });
 
     // Checkpoint 2: Login and Reload Persisted Screenshot
     const screenshot2Path = path.join(SCREENSHOT_DIR, 'e2e-02-login-and-reload-persisted.png');
@@ -306,7 +304,7 @@ test.describe('End-to-End Remediation Verification Suite (Issue #801)', () => {
     await page.getByLabel(/^Password/i).fill(testPassword);
     await page.getByRole('button', { name: /Create account/i }).click();
     await page.waitForURL('/');
-    await expect(page.getByText('Signed in to ChessProbe').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible({ timeout: 15_000 });
 
     console.log('[E2E-Failure] Navigating to Import Games tab');
     const importNavTab = page.getByRole('button', { name: /Import Games/i });
@@ -350,7 +348,38 @@ test.describe('End-to-End Remediation Verification Suite (Issue #801)', () => {
     await page.getByRole('button', { name: /Sign in/i }).click();
 
     await page.waitForURL('/');
-    await expect(page.getByText('Signed in to ChessProbe').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible({ timeout: 15_000 });
     console.log('[E2E-DirectLogin] Direct login in fresh browser context verified successfully');
+  });
+
+  test('fresh visitor sees sign-in and register entry points, and both screens survive a reload', async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.goto('/');
+    const signIn = page.getByRole('link', { name: /Sign In/i });
+    await expect(signIn).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('link', { name: /Register/i })).toBeVisible();
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'e2e-entry-01-landing.png'), fullPage: true });
+
+    await signIn.click();
+    await expect(page).toHaveURL(/\/login$/);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: /Sign in to ChessProbe/i })).toBeVisible();
+    await page.getByLabel(/Email/i).fill(testUserEmail);
+    await expect(page.getByLabel(/Email/i)).toHaveValue(testUserEmail);
+    await expect(page.locator('main [role="alert"]')).toHaveCount(0);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'e2e-entry-02-login.png'), fullPage: true });
+
+    await page.getByRole('link', { name: /Create an account/i }).click();
+    await expect(page).toHaveURL(/\/register$/);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: /Create your ChessProbe account/i })).toBeVisible();
+    await expect(page.locator('main [role="alert"]')).toHaveCount(0);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'e2e-entry-03-register.png'), fullPage: true });
+
+    // The real backend must reject a credential POST that omits the double-submit header.
+    const noCsrf = await page.request.post('http://localhost:8080/api/login', {
+      data: { email: testUserEmail, password: testPassword },
+    });
+    expect(noCsrf.status()).toBe(403);
   });
 });

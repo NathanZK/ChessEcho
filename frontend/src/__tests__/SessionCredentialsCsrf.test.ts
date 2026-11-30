@@ -64,6 +64,25 @@ describe('Session API credentials & CSRF contract (Issue #113)', () => {
     expect((init as RequestInit).credentials).toBe('include');
   });
 
+  it('fetchCurrentSession settles as an error when the backend never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      // A hung backend: the request only ends when its abort signal fires.
+      vi.mocked(global.fetch).mockImplementationOnce((_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('timed out', 'TimeoutError')));
+        })
+      );
+
+      const pending = fetchCurrentSession();
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      await expect(pending).resolves.toEqual({ status: 'error' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('fetchCurrentSession maps a 401 to an unauthenticated result', async () => {
     vi.mocked(global.fetch).mockResolvedValueOnce({
       ok: false,

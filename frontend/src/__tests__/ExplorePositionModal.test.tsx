@@ -32,7 +32,7 @@ describe('shared Explore a position entry', () => {
     expect(screen.getByRole('menuitem', { name: 'Explore a position' })).toBeInTheDocument();
 
     // Mobile menu trigger:
-    fireEvent.click(screen.getByRole('button', { name: /Mobile navigation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Navigation menu/i }));
     const mobileMenuItems = screen.getAllByRole('menuitem', { name: 'Explore a position' });
     expect(mobileMenuItems.length).toBeGreaterThanOrEqual(1);
   });

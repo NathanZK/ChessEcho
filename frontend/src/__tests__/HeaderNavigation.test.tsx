@@ -14,7 +14,7 @@ describe('Header Navigation Redesign (#808)', () => {
   it('renders primary desktop navigation with correct order: Weakness, Practice Puzzles, My Games, Import Games, Explore/Tools', () => {
     const { container } = render(<Header {...defaultProps} weaknessCount={3} />);
 
-    const nav = container.querySelector('nav.hidden.md\\:flex');
+    const nav = container.querySelector('nav.hidden.xl\\:flex');
     expect(nav).toBeInTheDocument();
 
     const buttons = nav?.querySelectorAll(':scope > button, :scope > div > button');
@@ -172,7 +172,7 @@ describe('Header Navigation Redesign (#808)', () => {
     const setActiveTab = vi.fn();
     render(<Header {...defaultProps} setActiveTab={setActiveTab} weaknessCount={5} />);
 
-    const mobileMenuTrigger = screen.getByRole('button', { name: /Mobile navigation/i });
+    const mobileMenuTrigger = screen.getByRole('button', { name: /Navigation menu/i });
     expect(mobileMenuTrigger).toBeInTheDocument();
 
     fireEvent.click(mobileMenuTrigger);

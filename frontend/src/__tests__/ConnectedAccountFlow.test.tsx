@@ -252,7 +252,7 @@ describe('connected Chess.com account flow', () => {
     ]);
 
     render(<Home />);
-    fireEvent.click(await screen.findByRole('button', { name: /^(Recurring Weaknesses|Weaknesses Library|Weakness)$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^(Recurring Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i }));
 
     const weaknessesList = await screen.findByTestId('weaknesses-list');
     expect(weaknessesList).toHaveAttribute('data-username', chessUsername);
@@ -476,7 +476,7 @@ describe('connected Chess.com account flow', () => {
         fireEvent.click(analysisOption);
       }
     } else {
-      fireEvent.click(await screen.findByRole('button', { name: /^(Recurring Weaknesses|Weaknesses Library|Weakness)$/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /^(Recurring Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i }));
       const analysisOption = screen.queryByRole('menuitem', { name: /Exact-Position Analysis/i });
       if (analysisOption) {
         fireEvent.click(analysisOption);
@@ -524,7 +524,6 @@ describe('connected Chess.com account flow', () => {
       expect(localStorage.getItem('chessecho_username')).toBeNull();
     });
     expect(screen.queryByText('Chess.com Connected')).not.toBeInTheDocument();
-    expect(screen.getByText('Signed in to ChessProbe')).toBeInTheDocument();
     expect(screen.getByText('No Chess.com account connected')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Sign In' })).not.toBeInTheDocument();
@@ -561,7 +560,7 @@ describe('connected Chess.com account flow', () => {
         fireEvent.click(analysisOption2);
       }
     } else {
-      fireEvent.click(screen.getByRole('button', { name: /^(Recurring Weaknesses|Weaknesses Library|Weakness)$/i }));
+      fireEvent.click(screen.getByRole('button', { name: /^(Recurring Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i }));
       const analysisOption2 = screen.queryByRole('menuitem', { name: /Exact-Position Analysis/i });
       if (analysisOption2) {
         fireEvent.click(analysisOption2);

@@ -265,7 +265,7 @@ describe('Targeted Mutation & Invariant Guards', () => {
         />
       );
 
-      const menuBtn = screen.getByRole('button', { name: /Mobile navigation menu/i });
+      const menuBtn = screen.getByRole('button', { name: /Navigation menu/i });
       fireEvent.click(menuBtn);
 
       const weaknessesItem = screen.getByRole('menuitem', { name: /Recurring Weaknesses|Weakness Library/i });
