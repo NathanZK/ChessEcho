@@ -5,14 +5,19 @@
 #
 # Routes Chess.com calls to the local test double (scripts/test-double/server.js,
 # which must already be listening on host port 8085) and replaces Stockfish with
-# the deterministic mock. Values are fixed rather than read from the environment
+# a deterministic double: the bundled engine capped at a small fixed depth on one
+# thread (scripts/test-double/bounded-stockfish.sh). Values are fixed rather than read from the environment
 # so a developer's local .env cannot leak into E2E runs.
 services:
+  postgres:
+    # Own names, so the stack can run beside a developer's own (docker-compose.yml names them chessprobe-*).
+    container_name: chessecho-e2e-postgres
   app:
+    container_name: chessecho-e2e-app
     volumes:
       - ./scripts/test-double:/app/scripts/test-double:ro
     environment:
-      STOCKFISH_PATH: /app/scripts/test-double/mock-stockfish.sh
+      STOCKFISH_PATH: /app/scripts/test-double/bounded-stockfish.sh
       STOCKFISH_REQUIRE_MOCK: "true"
       CHESS_PUBAPI_BASE_URL: http://host.docker.internal:8085
       CHESS_PUBAPI_USERNAME: e2e_agent

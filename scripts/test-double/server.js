@@ -6,10 +6,27 @@ const PORT = parseInt(process.env.TEST_DOUBLE_PORT || '8085', 10);
 const HOST = process.env.TEST_DOUBLE_HOST || '0.0.0.0';
 const DOCKER_HOST = process.env.DOCKER_CALLBACK_HOST || 'host.docker.internal';
 
-const fixturePath = path.join(__dirname, 'e2e-archive-v1.json');
+const fixturePath = path.join(__dirname, 'e2e-archive-v2.json');
 const fixtureData = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
 
 console.log(`[TEST-DOUBLE] Loaded fixture v${fixtureData.version} with ${fixtureData.games.length} games for account: ${fixtureData.account}`);
+
+// Dates are relative to today so the importer's default period (the last 3 months) always includes the games.
+const DAY_SECONDS = 24 * 60 * 60;
+const nowSeconds = Math.floor(Date.now() / 1000);
+const datedGames = fixtureData.games.map((game) => {
+  const endTime = nowSeconds - game.daysAgo * DAY_SECONDS;
+  const when = new Date(endTime * 1000);
+  const yyyy = String(when.getUTCFullYear());
+  const mm = String(when.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(when.getUTCDate()).padStart(2, '0');
+  const { daysAgo, ...rest } = game;
+  return {
+    month: `${yyyy}/${mm}`,
+    game: { ...rest, end_time: endTime, pgn: rest.pgn.replace(/\[Date "[^"]*"\]/, `[Date "${yyyy}.${mm}.${dd}"]`) },
+  };
+});
+const archiveMonths = [...new Set(datedGames.map((entry) => entry.month))].sort();
 
 const server = http.createServer((req, res) => {
   const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -23,7 +40,7 @@ const server = http.createServer((req, res) => {
 
   if (pathname === '/health') {
     res.writeHead(200);
-    res.end(JSON.stringify({ status: 'UP', fixtureVersion: fixtureData.version, gamesCount: fixtureData.games.length }));
+    res.end(JSON.stringify({ status: 'UP', fixtureVersion: fixtureData.version, gamesCount: fixtureData.games.length, months: archiveMonths }));
     return;
   }
 
@@ -38,17 +55,15 @@ const server = http.createServer((req, res) => {
       return;
     }
 
-    const archiveUrl = `http://${DOCKER_HOST}:${PORT}/pub/player/${username}/games/2024/01`;
-    console.log(`[TEST-DOUBLE] Serving archives for ${username}: ${archiveUrl}`);
+    const archives = archiveMonths.map((month) => `http://${DOCKER_HOST}:${PORT}/pub/player/${username}/games/${month}`);
+    console.log(`[TEST-DOUBLE] Serving ${archives.length} archives for ${username}`);
     res.writeHead(200);
-    res.end(JSON.stringify({
-      archives: [archiveUrl]
-    }));
+    res.end(JSON.stringify({ archives }));
     return;
   }
 
   // Matches /pub/player/{username}/games/2024/01 (or any year/month)
-  const monthlyMatch = pathname.match(/^\/pub\/player\/([^/]+)\/games\/\d{4}\/\d{2}$/i);
+  const monthlyMatch = pathname.match(/^\/pub\/player\/([^/]+)\/games\/(\d{4}\/\d{2})$/i);
   if (monthlyMatch) {
     const username = monthlyMatch[1];
     if (username.toLowerCase() === 'provider_fail_player') {
@@ -90,11 +105,10 @@ const server = http.createServer((req, res) => {
       return;
     }
 
-    console.log(`[TEST-DOUBLE] Serving ${fixtureData.games.length} monthly games for ${username}`);
+    const monthGames = datedGames.filter((entry) => entry.month === monthlyMatch[2]).map((entry) => entry.game);
+    console.log(`[TEST-DOUBLE] Serving ${monthGames.length} games of ${monthlyMatch[2]} for ${username}`);
     res.writeHead(200);
-    res.end(JSON.stringify({
-      games: fixtureData.games
-    }));
+    res.end(JSON.stringify({ games: monthGames }));
     return;
   }
 

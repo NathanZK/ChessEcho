@@ -1,0 +1,247 @@
+{
+  "version": "2.0.0",
+  "account": "e2e_player",
+  "seed": 20260101,
+  "games": [
+    {
+      "url": "https://www.chess.com/game/live/20000000001",
+      "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.01.01\"]\n[White \"e2e_player\"]\n[Black \"opponent_01\"]\n[Result \"0-1\"]\n[TimeControl \"180\"]\n[ECO \"C54\"]\n\n1. e4 {[%clk 0:02:59]} e5 {[%clk 0:02:59]} 2. Nf3 {[%clk 0:02:58]} Nc6 {[%clk 0:02:57]} 3. Bc4 {[%clk 0:02:57]} Bc5 {[%clk 0:02:46]} 4. c3 {[%clk 0:02:55]} Nf6 {[%clk 0:02:45]} 5. Ba6 {[%clk 0:02:52]} Nxe4 {[%clk 0:02:32]} 6. Rf1 {[%clk 0:02:51]} Kf8 {[%clk 0:02:31]} 7. Ng1 {[%clk 0:02:50]} Bxf2+ {[%clk 0:02:28]} 8. Rxf2 {[%clk 0:02:49]} Nxf2 {[%clk 0:02:25]} 9. Bd3 {[%clk 0:02:47]} Nxd3+ {[%clk 0:02:16]} 10. Kf1 {[%clk 0:02:44]} Nxb2 {[%clk 0:02:14]} 11. Ke2 {[%clk 0:02:42]} Qe8 {[%clk 0:02:12]} 12. Qa4 {[%clk 0:02:39]} Nxa4 {[%clk 0:02:10]} 0-1",
+      "time_control": "180",
+      "daysAgo": 3,
+      "rated": true,
+      "fen": "r1b1qk1r/pppp1ppp/2n5/4p3/n7/2P5/P2PK1PP/RNB3N1 w - - 0 13",
+      "time_class": "blitz",
+      "rules": "chess",
+      "white": {
+        "rating": 1500,
+        "result": "resigned",
+        "@id": "https://api.chess.com/pub/player/e2e_player",
+        "username": "e2e_player",
+        "uuid": "00000000-0000-0000-0000-000000000001"
+      },
+      "black": {
+        "rating": 1450,
+        "result": "win",
+        "@id": "https://api.chess.com/pub/player/opponent_01",
+        "username": "opponent_01",
+        "uuid": "00000000-0000-0000-0000-000000000002"
+      }
+    },
+    {
+      "url": "https://www.chess.com/game/live/20000000002",
+      "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.01.01\"]\n[White \"opponent_02\"]\n[Black \"e2e_player\"]\n[Result \"1-0\"]\n[TimeControl \"180\"]\n[ECO \"B50\"]\n\n1. e4 {[%clk 0:02:58]} c5 {[%clk 0:02:49]} 2. Nf3 {[%clk 0:02:55]} d6 {[%clk 0:02:48]} 3. d4 {[%clk 0:02:53]} cxd4 {[%clk 0:02:47]} 4. Nxd4 {[%clk 0:02:52]} Nf6 {[%clk 0:02:45]} 5. Nc3 {[%clk 0:02:51]} Bf5 {[%clk 0:02:42]} 6. Ndb5 {[%clk 0:02:49]} Bxe4 {[%clk 0:02:41]} 7. Bf4 {[%clk 0:02:46]} Bf3 {[%clk 0:02:39]} 8. Qd3 {[%clk 0:02:45]} Bxg2 {[%clk 0:02:37]} 9. Bxg2 {[%clk 0:02:44]} e5 {[%clk 0:02:34]} 10. Qxh7 {[%clk 0:02:43]} Kd7 {[%clk 0:02:33]} 11. Nxd6 {[%clk 0:02:42]} Nh5 {[%clk 0:02:23]} 12. Bxe5 {[%clk 0:02:34]} Rxh7 {[%clk 0:02:22]} 13. Bxg7 {[%clk 0:02:33]} Qc7 {[%clk 0:02:21]} 14. Ncb5 {[%clk 0:02:30]} 1-0",
+      "time_control": "180",
+      "daysAgo": 10,
+      "rated": true,
+      "fen": "rn3b2/ppqk1pBr/3N4/1N5n/8/8/PPP2PBP/R3K2R b KQ - 2 14",
+      "time_class": "blitz",
+      "rules": "chess",
+      "white": {
+        "rating": 1510,
+        "result": "win",
+        "@id": "https://api.chess.com/pub/player/opponent_02",
+        "username": "opponent_02",
+        "uuid": "00000000-0000-0000-0000-000000000003"
+      },
+      "black": {
+        "rating": 1460,
+        "result": "resigned",
+        "@id": "https://api.chess.com/pub/player/e2e_player",
+        "username": "e2e_player",
+        "uuid": "00000000-0000-0000-0000-000000000004"
+      }
+    },
+    {
+      "url": "https://www.chess.com/game/live/20000000003",
+      "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.01.01\"]\n[White \"e2e_player\"]\n[Black \"opponent_03\"]\n[Result \"0-1\"]\n[TimeControl \"180\"]\n[ECO \"C54\"]\n\n1. e4 {[%clk 0:02:58]} e5 {[%clk 0:02:57]} 2. Nf3 {[%clk 0:02:57]} Nc6 {[%clk 0:02:56]} 3. Bc4 {[%clk 0:02:55]} Bc5 {[%clk 0:02:53]} 4. c3 {[%clk 0:02:54]} Nf6 {[%clk 0:02:50]} 5. Ba6 {[%clk 0:02:53]} Bb6 {[%clk 0:02:48]} 6. Nh4 {[%clk 0:02:51]} Kf8 {[%clk 0:02:46]} 7. Bd3 {[%clk 0:02:48]} Ng8 {[%clk 0:02:43]} 8. Nf3 {[%clk 0:02:46]} Bc5 {[%clk 0:02:42]} 9. Ba6 {[%clk 0:02:45]} Bxf2+ {[%clk 0:02:28]} 10. Ke2 {[%clk 0:02:42]} Nh6 {[%clk 0:02:27]} 11. Kxf2 {[%clk 0:02:39]} f6 {[%clk 0:02:25]} 12. Kf1 {[%clk 0:02:29]} d5 {[%clk 0:02:24]} 13. Bxb7 {[%clk 0:02:28]} Ke7 {[%clk 0:02:23]} 14. exd5 {[%clk 0:02:26]} Kd6 {[%clk 0:02:22]} 0-1",
+      "time_control": "180",
+      "daysAgo": 18,
+      "rated": true,
+      "fen": "r1bq3r/pBp3pp/2nk1p1n/3Pp3/8/2P2N2/PP1P2PP/RNBQ1K1R w - - 1 15",
+      "time_class": "blitz",
+      "rules": "chess",
+      "white": {
+        "rating": 1520,
+        "result": "resigned",
+        "@id": "https://api.chess.com/pub/player/e2e_player",
+        "username": "e2e_player",
+        "uuid": "00000000-0000-0000-0000-000000000005"
+      },
+      "black": {
+        "rating": 1470,
+        "result": "win",
+        "@id": "https://api.chess.com/pub/player/opponent_03",
+        "username": "opponent_03",
+        "uuid": "00000000-0000-0000-0000-000000000006"
+      }
+    },
+    {
+      "url": "https://www.chess.com/game/live/20000000004",
+      "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.01.01\"]\n[White \"opponent_04\"]\n[Black \"e2e_player\"]\n[Result \"1-0\"]\n[TimeControl \"180\"]\n[ECO \"B50\"]\n\n1. e4 {[%clk 0:02:59]} c5 {[%clk 0:02:57]} 2. Nf3 {[%clk 0:02:57]} d6 {[%clk 0:02:54]} 3. d4 {[%clk 0:02:40]} cxd4 {[%clk 0:02:53]} 4. Nxd4 {[%clk 0:02:39]} Nf6 {[%clk 0:02:52]} 5. Nc3 {[%clk 0:02:37]} Bf5 {[%clk 0:02:50]} 6. Bb5+ {[%clk 0:02:35]} Bd7 {[%clk 0:02:48]} 7. Bc4 {[%clk 0:02:34]} Bc6 {[%clk 0:02:46]} 8. h3 {[%clk 0:02:31]} h5 {[%clk 0:02:45]} 9. Bxf7+ {[%clk 0:02:30]} Kxf7 {[%clk 0:02:43]} 10. Qxh5+ {[%clk 0:02:29]} Rxh5 {[%clk 0:02:40]} 11. Nf5 {[%clk 0:02:28]} g5 {[%clk 0:02:37]} 12. Bd2 {[%clk 0:02:27]} b6 {[%clk 0:02:35]} 13. a4 {[%clk 0:02:25]} Ke6 {[%clk 0:02:32]} 14. Nxd6 {[%clk 0:02:23]} b5 {[%clk 0:02:30]} 15. Ra3 {[%clk 0:02:20]} Rxh3 {[%clk 0:02:27]} 16. Ncxb5 {[%clk 0:02:19]} 1-0",
+      "time_control": "180",
+      "daysAgo": 26,
+      "rated": true,
+      "fen": "rn1q1b2/p3p3/2bNkn2/1N4p1/P3P3/R6r/1PPB1PP1/4K2R b K - 0 16",
+      "time_class": "blitz",
+      "rules": "chess",
+      "white": {
+        "rating": 1530,
+        "result": "win",
+        "@id": "https://api.chess.com/pub/player/opponent_04",
+        "username": "opponent_04",
+        "uuid": "00000000-0000-0000-0000-000000000007"
+      },
+      "black": {
+        "rating": 1480,
+        "result": "resigned",
+        "@id": "https://api.chess.com/pub/player/e2e_player",
+        "username": "e2e_player",
+        "uuid": "00000000-0000-0000-0000-000000000008"
+      }
+    },
+    {
+      "url": "https://www.chess.com/game/live/20000000005",
+      "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.01.01\"]\n[White \"e2e_player\"]\n[Black \"opponent_05\"]\n[Result \"0-1\"]\n[TimeControl \"180\"]\n[ECO \"C54\"]\n\n1. e4 {[%clk 0:02:58]} e5 {[%clk 0:02:57]} 2. Nf3 {[%clk 0:02:56]} Nc6 {[%clk 0:02:55]} 3. Bc4 {[%clk 0:02:54]} Bc5 {[%clk 0:02:53]} 4. c3 {[%clk 0:02:53]} Nf6 {[%clk 0:02:50]} 5. Ba6 {[%clk 0:02:51]} Ke7 {[%clk 0:02:48]} 6. Nxe5 {[%clk 0:02:49]} Ba3 {[%clk 0:02:37]} 7. Nxa3 {[%clk 0:02:46]} g6 {[%clk 0:02:34]} 8. Nxg6+ {[%clk 0:02:43]} fxg6 {[%clk 0:02:26]} 9. Rb1 {[%clk 0:02:41]} Ke6 {[%clk 0:02:23]} 10. Nc2 {[%clk 0:02:39]} Nh5 {[%clk 0:02:22]} 11. Ra1 {[%clk 0:02:37]} d5 {[%clk 0:02:21]} 12. h3 {[%clk 0:02:34]} Qg8 {[%clk 0:02:12]} 13. h4 {[%clk 0:02:32]} Qf7 {[%clk 0:02:10]} 14. Qe2 {[%clk 0:02:29]} bxa6 {[%clk 0:02:08]} 15. Qb5 {[%clk 0:02:28]} Bb7 {[%clk 0:02:06]} 16. Qf1 {[%clk 0:02:27]} Qxf2+ {[%clk 0:02:03]} 0-1",
+      "time_control": "180",
+      "daysAgo": 33,
+      "rated": true,
+      "fen": "r6r/pbp4p/p1n1k1p1/3p3n/4P2P/2P5/PPNP1qP1/R1B1KQ1R w K - 0 17",
+      "time_class": "blitz",
+      "rules": "chess",
+      "white": {
+        "rating": 1540,
+        "result": "resigned",
+        "@id": "https://api.chess.com/pub/player/e2e_player",
+        "username": "e2e_player",
+        "uuid": "00000000-0000-0000-0000-000000000009"
+      },
+      "black": {
+        "rating": 1490,
+        "result": "win",
+        "@id": "https://api.chess.com/pub/player/opponent_05",
+        "username": "opponent_05",
+        "uuid": "00000000-0000-0000-0000-000000000010"
+      }
+    },
+    {
+      "url": "https://www.chess.com/game/live/20000000006",
+      "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.01.01\"]\n[White \"opponent_06\"]\n[Black \"e2e_player\"]\n[Result \"1-0\"]\n[TimeControl \"180\"]\n[ECO \"B50\"]\n\n1. e4 {[%clk 0:02:58]} c5 {[%clk 0:02:57]} 2. Nf3 {[%clk 0:02:56]} d6 {[%clk 0:02:55]} 3. d4 {[%clk 0:02:53]} cxd4 {[%clk 0:02:52]} 4. Nxd4 {[%clk 0:02:50]} Nf6 {[%clk 0:02:51]} 5. Nc3 {[%clk 0:02:47]} Bf5 {[%clk 0:02:48]} 6. Bb5+ {[%clk 0:02:45]} Nc6 {[%clk 0:02:47]} 7. Nb3 {[%clk 0:02:42]} a5 {[%clk 0:02:44]} 8. f4 {[%clk 0:02:41]} Rg8 {[%clk 0:02:43]} 9. exf5 {[%clk 0:02:39]} Nd7 {[%clk 0:02:34]} 10. Be3 {[%clk 0:02:36]} Ra6 {[%clk 0:02:33]} 11. Bc4 {[%clk 0:02:35]} Rb6 {[%clk 0:02:32]} 12. Bxf7+ {[%clk 0:02:32]} Kxf7 {[%clk 0:02:30]} 13. Bxb6 {[%clk 0:02:31]} 1-0",
+      "time_control": "180",
+      "daysAgo": 41,
+      "rated": true,
+      "fen": "3q1br1/1p1npkpp/1Bnp4/p4P2/5P2/1NN5/PPP3PP/R2QK2R b KQ - 0 13",
+      "time_class": "blitz",
+      "rules": "chess",
+      "white": {
+        "rating": 1500,
+        "result": "win",
+        "@id": "https://api.chess.com/pub/player/opponent_06",
+        "username": "opponent_06",
+        "uuid": "00000000-0000-0000-0000-000000000011"
+      },
+      "black": {
+        "rating": 1450,
+        "result": "resigned",
+        "@id": "https://api.chess.com/pub/player/e2e_player",
+        "username": "e2e_player",
+        "uuid": "00000000-0000-0000-0000-000000000012"
+      }
+    },
+    {
+      "url": "https://www.chess.com/game/live/20000000007",
+      "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.01.01\"]\n[White \"e2e_player\"]\n[Black \"opponent_07\"]\n[Result \"0-1\"]\n[TimeControl \"180\"]\n[ECO \"C54\"]\n\n1. e4 {[%clk 0:02:59]} e5 {[%clk 0:02:59]} 2. Nf3 {[%clk 0:02:58]} Nc6 {[%clk 0:02:58]} 3. Bc4 {[%clk 0:02:55]} Bc5 {[%clk 0:02:55]} 4. c3 {[%clk 0:02:53]} Nf6 {[%clk 0:02:52]} 5. Ba6 {[%clk 0:02:50]} Nxe4 {[%clk 0:02:51]} 6. h4 {[%clk 0:02:49]} Nxf2 {[%clk 0:02:50]} 7. b3 {[%clk 0:02:48]} Be7 {[%clk 0:02:49]} 8. Bb2 {[%clk 0:02:45]} Nxd1 {[%clk 0:02:48]} 9. Kxd1 {[%clk 0:02:43]} Na5 {[%clk 0:02:47]} 10. Bxb7 {[%clk 0:02:42]} Nxb7 {[%clk 0:02:46]} 11. Nxe5 {[%clk 0:02:41]} Bxh4 {[%clk 0:02:43]} 12. Ke2 {[%clk 0:02:38]} f5 {[%clk 0:02:41]} 13. Kd1 {[%clk 0:02:36]} Kf8 {[%clk 0:02:39]} 0-1",
+      "time_control": "180",
+      "daysAgo": 49,
+      "rated": true,
+      "fen": "r1bq1k1r/pnpp2pp/8/4Np2/7b/1PP5/PB1P2P1/RN1K3R w - - 2 14",
+      "time_class": "blitz",
+      "rules": "chess",
+      "white": {
+        "rating": 1510,
+        "result": "resigned",
+        "@id": "https://api.chess.com/pub/player/e2e_player",
+        "username": "e2e_player",
+        "uuid": "00000000-0000-0000-0000-000000000013"
+      },
+      "black": {
+        "rating": 1460,
+        "result": "win",
+        "@id": "https://api.chess.com/pub/player/opponent_07",
+        "username": "opponent_07",
+        "uuid": "00000000-0000-0000-0000-000000000014"
+      }
+    },
+    {
+      "url": "https://www.chess.com/game/live/20000000008",
+      "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.01.01\"]\n[White \"opponent_08\"]\n[Black \"e2e_player\"]\n[Result \"1-0\"]\n[TimeControl \"180\"]\n[ECO \"B50\"]\n\n1. e4 {[%clk 0:02:57]} c5 {[%clk 0:02:48]} 2. Nf3 {[%clk 0:02:55]} d6 {[%clk 0:02:46]} 3. d4 {[%clk 0:02:54]} cxd4 {[%clk 0:02:44]} 4. Nxd4 {[%clk 0:02:52]} Nf6 {[%clk 0:02:43]} 5. Nc3 {[%clk 0:02:51]} Bf5 {[%clk 0:02:41]} 6. Bb5+ {[%clk 0:02:50]} Nbd7 {[%clk 0:02:40]} 7. f3 {[%clk 0:02:47]} g5 {[%clk 0:02:39]} 8. Bxg5 {[%clk 0:02:44]} Nh5 {[%clk 0:02:37]} 9. Kf2 {[%clk 0:02:43]} Rg8 {[%clk 0:02:34]} 10. Bc1 {[%clk 0:02:40]} Rc8 {[%clk 0:02:23]} 11. Nxf5 {[%clk 0:02:38]} Rxg2+ {[%clk 0:02:20]} 12. Kxg2 {[%clk 0:02:37]} Rxc3 {[%clk 0:02:18]} 13. Bxd7+ {[%clk 0:02:35]} Qxd7 {[%clk 0:02:17]} 14. Ne3 {[%clk 0:02:34]} Rxc2+ {[%clk 0:02:04]} 15. Qxc2 {[%clk 0:02:33]} 1-0",
+      "time_control": "180",
+      "daysAgo": 56,
+      "rated": true,
+      "fen": "4kb2/pp1qpp1p/3p4/7n/4P3/4NP2/PPQ3KP/R1B4R b - - 0 15",
+      "time_class": "blitz",
+      "rules": "chess",
+      "white": {
+        "rating": 1520,
+        "result": "win",
+        "@id": "https://api.chess.com/pub/player/opponent_08",
+        "username": "opponent_08",
+        "uuid": "00000000-0000-0000-0000-000000000015"
+      },
+      "black": {
+        "rating": 1470,
+        "result": "resigned",
+        "@id": "https://api.chess.com/pub/player/e2e_player",
+        "username": "e2e_player",
+        "uuid": "00000000-0000-0000-0000-000000000016"
+      }
+    },
+    {
+      "url": "https://www.chess.com/game/live/20000000009",
+      "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.01.01\"]\n[White \"e2e_player\"]\n[Black \"opponent_09\"]\n[Result \"0-1\"]\n[TimeControl \"180\"]\n[ECO \"C54\"]\n\n1. e4 {[%clk 0:02:58]} e5 {[%clk 0:02:57]} 2. Nf3 {[%clk 0:02:55]} Nc6 {[%clk 0:02:55]} 3. Bc4 {[%clk 0:02:53]} Bc5 {[%clk 0:02:54]} 4. c3 {[%clk 0:02:50]} Nf6 {[%clk 0:02:51]} 5. Ba6 {[%clk 0:02:49]} Nxe4 {[%clk 0:02:50]} 6. Bxb7 {[%clk 0:02:46]} Nd6 {[%clk 0:02:48]} 7. O-O {[%clk 0:02:29]} Bxb7 {[%clk 0:02:45]} 8. Qe1 {[%clk 0:02:17]} Nc8 {[%clk 0:02:42]} 9. h3 {[%clk 0:02:14]} Na5 {[%clk 0:02:31]} 10. Qxe5+ {[%clk 0:02:11]} Kf8 {[%clk 0:02:30]} 11. Qxg7+ {[%clk 0:02:09]} Ke8 {[%clk 0:02:29]} 12. Qxf7+ {[%clk 0:02:07]} Kxf7 {[%clk 0:02:26]} 13. g4 {[%clk 0:02:06]} Kf6 {[%clk 0:02:24]} 14. h4 {[%clk 0:02:05]} Rb8 {[%clk 0:02:23]} 15. h5 {[%clk 0:02:02]} Bc6 {[%clk 0:02:21]} 0-1",
+      "time_control": "180",
+      "daysAgo": 64,
+      "rated": true,
+      "fen": "1rnq3r/p1pp3p/2b2k2/n1b4P/6P1/2P2N2/PP1P1P2/RNB2RK1 w - - 1 16",
+      "time_class": "blitz",
+      "rules": "chess",
+      "white": {
+        "rating": 1530,
+        "result": "resigned",
+        "@id": "https://api.chess.com/pub/player/e2e_player",
+        "username": "e2e_player",
+        "uuid": "00000000-0000-0000-0000-000000000017"
+      },
+      "black": {
+        "rating": 1480,
+        "result": "win",
+        "@id": "https://api.chess.com/pub/player/opponent_09",
+        "username": "opponent_09",
+        "uuid": "00000000-0000-0000-0000-000000000018"
+      }
+    },
+    {
+      "url": "https://www.chess.com/game/live/20000000010",
+      "pgn": "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[Date \"2026.01.01\"]\n[White \"opponent_10\"]\n[Black \"e2e_player\"]\n[Result \"1-0\"]\n[TimeControl \"180\"]\n[ECO \"B50\"]\n\n1. e4 {[%clk 0:02:59]} c5 {[%clk 0:02:59]} 2. Nf3 {[%clk 0:02:57]} d6 {[%clk 0:02:57]} 3. d4 {[%clk 0:02:54]} cxd4 {[%clk 0:02:55]} 4. Nxd4 {[%clk 0:02:53]} Nf6 {[%clk 0:02:53]} 5. Nc3 {[%clk 0:02:51]} Bf5 {[%clk 0:02:50]} 6. Bh6 {[%clk 0:02:50]} Nxe4 {[%clk 0:02:49]} 7. Nxf5 {[%clk 0:02:47]} Qc7 {[%clk 0:02:47]} 8. Nd4 {[%clk 0:02:46]} Ng3 {[%clk 0:02:46]} 9. hxg3 {[%clk 0:02:43]} Qd8 {[%clk 0:02:44]} 10. Nd5 {[%clk 0:02:42]} b5 {[%clk 0:02:41]} 11. Rh3 {[%clk 0:02:40]} Qb6 {[%clk 0:02:38]} 12. Nb3 {[%clk 0:02:32]} Qd8 {[%clk 0:02:37]} 13. Bxg7 {[%clk 0:02:29]} e5 {[%clk 0:02:36]} 14. Nb4 {[%clk 0:02:15]} Qc8 {[%clk 0:02:35]} 15. Bxh8 {[%clk 0:02:13]} h6 {[%clk 0:02:32]} 16. Qe2 {[%clk 0:02:10]} Qxh3 {[%clk 0:02:30]} 17. Nd3 {[%clk 0:02:09]} 1-0",
+      "time_control": "180",
+      "daysAgo": 72,
+      "rated": true,
+      "fen": "rn2kb1B/p4p2/3p3p/1p2p3/8/1N1N2Pq/PPP1QPP1/R3KB2 b Qq - 1 17",
+      "time_class": "blitz",
+      "rules": "chess",
+      "white": {
+        "rating": 1540,
+        "result": "win",
+        "@id": "https://api.chess.com/pub/player/opponent_10",
+        "username": "opponent_10",
+        "uuid": "00000000-0000-0000-0000-000000000019"
+      },
+      "black": {
+        "rating": 1490,
+        "result": "resigned",
+        "@id": "https://api.chess.com/pub/player/e2e_player",
+        "username": "e2e_player",
+        "uuid": "00000000-0000-0000-0000-000000000020"
+      }
+    }
+  ]
+}

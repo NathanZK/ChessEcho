@@ -1,49 +1,41 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
 
-describe('Playwright Configuration', () => {
-  const originalEnv = { ...process.env };
+/*
+ * The real-backend run is exactly the happy path of the four header tabs (issue #911, finding F176, whole-app
+ * review E5). Real mode runs whatever is tagged "@real" (frontend/playwright.config.ts), so the scope is only a
+ * tag. This pins it: one "@real" describe in each of j01, j02, j04 and j05, each with one test, and none anywhere
+ * else. A fifth tagged test, or a failure path in the real run, must be a deliberate change to this file.
+ */
 
-  beforeEach(() => {
-    vi.resetModules();
-    process.env = { ...originalEnv };
+const JOURNEYS = path.resolve(__dirname, '../../journeys');
+
+function specFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const full = path.join(dir, name);
+    if (statSync(full).isDirectory()) return specFiles(full);
+    return name.endsWith('.spec.ts') ? [full] : [];
+  });
+}
+
+describe('the real-backend run is the four-tab happy path and nothing else', () => {
+  const tagged = specFiles(JOURNEYS)
+    .map((file) => ({ file: path.relative(JOURNEYS, file), text: readFileSync(file, 'utf8') }))
+    .filter(({ text }) => text.includes('@real'));
+
+  it('is tagged in exactly j01, j02, j04 and j05', () => {
+    expect(tagged.map((t) => t.file.split('-')[0]).sort()).toEqual(['j01', 'j02', 'j04', 'j05']);
   });
 
-  afterEach(() => {
-    process.env = originalEnv;
-  });
-
-  it('configures retries: 0 in standard CI runs and confines retries: 2 to nightly diagnostic runs', async () => {
-    process.env.CI = 'true';
-    delete process.env.PLAYWRIGHT_NIGHTLY;
-
-    const { default: configCI } = await import('../../playwright.config');
-    expect(configCI.retries).toBe(0);
-
-    vi.resetModules();
-    process.env.CI = 'true';
-    process.env.PLAYWRIGHT_NIGHTLY = '1';
-
-    const { default: configNightly } = await import('../../playwright.config');
-    expect(configNightly.retries).toBe(2);
-  });
-
-  it('configures failure artifact capture with trace: retain-on-failure', async () => {
-    const { default: config } = await import('../../playwright.config');
-    expect(config.use?.trace).toBe('retain-on-failure');
-  });
-
-  it('configures webServer to run production server in CI and dev server locally', async () => {
-    process.env.CI = 'true';
-    const { default: configCI } = await import('../../playwright.config');
-    const webServerCI = Array.isArray(configCI.webServer) ? configCI.webServer[0] : configCI.webServer;
-    expect(webServerCI?.command).toBe('npx next start -p 3000');
-    expect(webServerCI?.reuseExistingServer).toBe(false);
-
-    vi.resetModules();
-    delete process.env.CI;
-    const { default: configLocal } = await import('../../playwright.config');
-    const webServerLocal = Array.isArray(configLocal.webServer) ? configLocal.webServer[0] : configLocal.webServer;
-    expect(webServerLocal?.command).toBe('npm run dev');
-    expect(webServerLocal?.reuseExistingServer).toBe(true);
+  it('has one @real describe and one test in each', () => {
+    for (const { file, text } of tagged) {
+      const describes = [...text.matchAll(/test\.describe\('[^']*@real'/g)];
+      expect(describes, `${file} @real describes`).toHaveLength(1);
+      const from = describes[0].index!;
+      const next = text.indexOf('\ntest.describe(', from + 1);
+      const block = text.slice(from, next < 0 ? undefined : next);
+      expect([...block.matchAll(/\n  test\(/g)], `${file} @real tests`).toHaveLength(1);
+    }
   });
 });

@@ -1,0 +1,170 @@
+{
+  "app/login/page.tsx": {
+    "font-mono": 6,
+    "own card markup": 1
+  },
+  "app/register/page.tsx": {
+    "font-mono": 7,
+    "arbitrary text size": 1,
+    "own card markup": 1
+  },
+  "components/AccountConnectionPromptModal.tsx": {
+    "font-mono": 2
+  },
+  "components/AccountMenu.tsx": {
+    "font-mono": 1
+  },
+  "components/ChessBoardArea.tsx": {
+    "source branch": 1
+  },
+  "components/ClusterEvidenceModal.tsx": {
+    "font-mono": 12,
+    "arbitrary text size": 3,
+    "severity name": 5
+  },
+  "components/EvalBar.tsx": {
+    "font-mono": 1,
+    "arbitrary text size": 3
+  },
+  "components/EvidencePositionCard.tsx": {
+    "font-mono": 4,
+    "arbitrary text size": 5,
+    "severity name": 2,
+    "own board import": 1
+  },
+  "components/ExplorePositionModal.tsx": {
+    "font-mono": 2,
+    "own position input": 2
+  },
+  "components/GameAnalysisFilterBar.tsx": {
+    "arbitrary text size": 1,
+    "severity name": 3
+  },
+  "components/GameAnalysisMoveDetail.tsx": {
+    "arbitrary text size": 8,
+    "own board import": 1
+  },
+  "components/GameAnalysisPliesList.tsx": {
+    "arbitrary text size": 3
+  },
+  "components/GameAnalysisView.tsx": {
+    "font-mono": 3,
+    "own page width": 3
+  },
+  "components/GameCard.tsx": {
+    "font-mono": 3,
+    "arbitrary text size": 3,
+    "own board import": 1
+  },
+  "components/Header.tsx": {
+    "font-mono": 3,
+    "arbitrary text size": 2
+  },
+  "components/HeaderAccountStatus.tsx": {
+    "font-mono": 7,
+    "arbitrary text size": 2
+  },
+  "components/HistoricalGamesModal.tsx": {
+    "arbitrary text size": 1
+  },
+  "components/ImportGamesView.tsx": {
+    "font-mono": 45,
+    "arbitrary text size": 11,
+    "own card markup": 2
+  },
+  "components/LineExplorationWorkbench.tsx": {
+    "font-mono": 7,
+    "arbitrary text size": 28,
+    "severity name": 1
+  },
+  "components/LongDecisionCard.tsx": {
+    "font-mono": 14,
+    "arbitrary text size": 3,
+    "severity name": 3,
+    "own board import": 1
+  },
+  "components/LongDecisionsView.tsx": {
+    "font-mono": 16,
+    "arbitrary text size": 1,
+    "severity name": 3,
+    "own card markup": 2,
+    "own page width": 1
+  },
+  "components/MonthPicker.tsx": {
+    "font-mono": 6,
+    "arbitrary text size": 2
+  },
+  "components/NotationExchangeUI.tsx": {
+    "font-mono": 1,
+    "arbitrary text size": 2
+  },
+  "components/PositionProgressChart.tsx": {
+    "font-mono": 3
+  },
+  "components/PositionProgressView.tsx": {
+    "font-mono": 26,
+    "arbitrary text size": 10,
+    "own card markup": 1
+  },
+  "components/PracticePuzzlesView.tsx": {
+    "font-mono": 24,
+    "arbitrary text size": 7,
+    "severity name": 3,
+    "own board import": 1,
+    "own card markup": 3,
+    "source branch": 16,
+    "own page width": 3
+  },
+  "components/PuzzleFeedbackPanel.tsx": {
+    "font-mono": 8,
+    "arbitrary text size": 26,
+    "severity name": 1,
+    "source branch": 19
+  },
+  "components/SimilarPositionCard.tsx": {
+    "font-mono": 12,
+    "arbitrary text size": 10,
+    "own board import": 1
+  },
+  "components/SimilarPositionsView.tsx": {
+    "font-mono": 18,
+    "own card markup": 2,
+    "own position input": 1,
+    "own page width": 1
+  },
+  "components/StructuralAlphaControl.tsx": {
+    "font-mono": 2,
+    "arbitrary text size": 2
+  },
+  "components/WeaknessLibraryView.tsx": {
+    "font-mono": 23,
+    "arbitrary text size": 4,
+    "severity name": 2,
+    "own board import": 1,
+    "own card markup": 2,
+    "own page width": 1
+  },
+  "components/WeaknessesList.tsx": {
+    "font-mono": 35,
+    "arbitrary text size": 27,
+    "severity name": 4,
+    "own board import": 1,
+    "own card markup": 2,
+    "own page width": 1
+  },
+  "hooks/useBlindfoldSession.ts": {
+    "severity name": 1
+  },
+  "types/puzzle.ts": {
+    "source branch": 3
+  },
+  "utils/browserStores.ts": {
+    "severity name": 3
+  },
+  "utils/decisionTimingComparison.ts": {
+    "severity name": 1
+  },
+  "utils/gameAnalysisFilters.ts": {
+    "severity name": 6
+  }
+}

@@ -1,24 +1,31 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const isNightly = !!process.env.PLAYWRIGHT_NIGHTLY;
 const isCI = !!process.env.CI;
-const isE2E = !!process.env.PLAYWRIGHT_RUN_E2E;
-
-const defaultIgnored = ['**/performance/heapTelemetry.spec.ts'];
+// JOURNEY_BACKEND=real runs the same journeys against the real backend (see journeys/support/journeyEnv.ts).
+const isE2E = process.env.JOURNEY_BACKEND === 'real';
 
 export default defineConfig({
   testDir: './journeys',
   testMatch: /.*\.spec\.ts$/,
-  testIgnore: isE2E ? [] : [...defaultIgnored, '**/e2e-*.spec.ts'],
-  fullyParallel: true,
+  // Real mode runs only the happy paths, one at a time: they share one database.
+  grep: isE2E ? /@real/ : undefined,
+  fullyParallel: !isE2E,
   forbidOnly: isCI,
-  retries: isNightly ? 2 : 0,
-  workers: isCI ? 1 : undefined,
+  retries: 0,
+  // Real mode waits for imports, analysis and cluster builds that run in the backend.
+  timeout: isE2E ? 420_000 : 30_000,
+  // The mocked journeys are isolated (each installs its own mocks), so CI runs four at a time: about 370 tests,
+  // many of them expected failures that wait for unbuilt UI, take about 8 minutes on four workers and far longer on
+  // one. Real mode shares one database, so it runs one at a time.
+  workers: isE2E ? 1 : isCI ? 4 : undefined,
   reporter: 'list',
   outputDir: './test-results',
   use: {
     baseURL: 'http://localhost:3000',
     trace: 'retain-on-failure',
+    // Waits fail with an error before the test timeout, so a test.fail() test that waits for unbuilt UI counts as expected.
+    // Mocked journeys answer in milliseconds, so an expected failure (unbuilt UI) need not wait 10 s to fail.
+    actionTimeout: isE2E ? 10_000 : 5_000,
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
   },

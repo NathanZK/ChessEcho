@@ -158,7 +158,7 @@ make app-up-local   # starts the application from the already-built local image
 
 > **Note:** The published image is built for **`linux/arm64` (Apple Silicon)** only. On other architectures, use `make up-local`.
 
-The containerized backend calls the real Chess.com PubAPI and uses the Stockfish binary bundled in the image. Set `CHESS_PUBAPI_USERNAME` and `CHESS_PUBAPI_CONTACT` (see the PubAPI note above) in a `.env` file at the repository root; Docker Compose reads it automatically. The Chess.com test double and mock Stockfish in `scripts/test-double/` are used only by the full-stack E2E job, through `docker-compose.e2e.yml`.
+The containerized backend calls the real Chess.com PubAPI and uses the Stockfish binary bundled in the image. Set `CHESS_PUBAPI_USERNAME` and `CHESS_PUBAPI_CONTACT` (see the PubAPI note above) in a `.env` file at the repository root; Docker Compose reads it automatically. The Chess.com test double (a generated 10-game archive) and the depth-capped Stockfish wrapper in `scripts/test-double/` are used only by the full-stack E2E job, through `docker-compose.e2e.yml`; `npm run test:e2e:docker` runs the same happy-path journeys as the mocked suite against that stack (`JOURNEY_BACKEND=real`).
 
 To inspect container logs:
 
@@ -474,6 +474,7 @@ Backend tests use H2 in-memory and require neither PostgreSQL nor Stockfish. The
 cd frontend
 npm run test           # vitest run (unit and component suites)
 npm run test:journeys  # deterministic Playwright user journeys
+npm run test:e2e:docker  # real-backend journeys against the Docker stack
 npx tsc --noEmit       # type-check
 npm run lint           # eslint
 npm run build          # production build

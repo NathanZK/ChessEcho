@@ -106,7 +106,7 @@ from the shared header shell, with move history preserved.
 - Similar-position research and additional sources are out of scope.
 
 ## Acceptance criteria
-1. **Shared entry point:** Header exposes "Explore a position" modal at mobile (narrow) and desktop layouts without requiring an active puzzle or account.
+1. **Shared entry point:** Header exposes "Explore a position" modal at desktop widths without requiring an active puzzle or account.
 2. **FEN handoff:** Valid FEN entry transitions to Line Exploration at that exact position with exploration controls active.
 3. **PGN selection & history:** Valid single-game PGN parses main line into selectable positions labeled by move number and side (including initial position); selecting a ply seeds Line Exploration at that position with full SAN history preserved in the chess state.
 4. **Input validation:** Malformed FEN and malformed/multi-game/variation PGNs display actionable user-facing errors without modifying board or session state.
@@ -116,7 +116,7 @@ from the shared header shell, with move history preserved.
 
 ## Validation
 - Frontend: `npm run lint`, `npx tsc --noEmit`, `npm run test`, and `npm run build`.
-- Review evidence: per repository conventions, attach running-app visual evidence showing the mobile/desktop entry point, valid FEN handoff, and PGN ply selection in Line Exploration.
+- Review evidence: per repository conventions, attach running-app visual evidence showing the entry point, valid FEN handoff, and PGN ply selection in Line Exploration.
 ```
 
 ### Traceability and Semantic Preservation Matrix
@@ -135,7 +135,7 @@ from the shared header shell, with move history preserved.
 | Constraint: 1-game PGN main line, move + side labels | `## Repository constraints` (Constraint 5) | **Preserved** | Exact PGN parsing scope retained. |
 | Constraint: FEN starts without prior history | `## Repository constraints` (Constraint 5) | **Preserved** | FEN history rule retained. |
 | Constraint: Suppress puzzle chrome & outcome recording | `## Repository constraints` (Constraint 6) | **Preserved** | Scope restriction retained. |
-| AC1: Shared entry at mobile & desktop widths | `## Acceptance criteria` (AC1) | **Preserved** | Narrow mobile + desktop responsive check retained. |
+| AC1: Shared entry at desktop widths | `## Acceptance criteria` (AC1) | **Preserved** | Desktop-width check retained (ChessProbe is desktop-only). |
 | AC2: FEN entry lands on exact position in exploration | `## Acceptance criteria` (AC2) | **Preserved** | Handoff behavior retained. |
 | AC3: PGN selection with move number/side & SAN history | `## Acceptance criteria` (AC3) | **Preserved** | Labeled plies and internal history retained. |
 | AC4: Invalid FEN and PGN error handling | `## Acceptance criteria` (AC4) | **Preserved** | Actionable error display without board alteration retained. |

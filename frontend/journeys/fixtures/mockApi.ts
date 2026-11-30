@@ -1,12 +1,7 @@
 import type { Page } from '@playwright/test';
 import { Chess } from 'chess.js';
 
-export type NetworkFaultType =
-  | 'server_error_500'
-  | 'server_error_504'
-  | 'aborted'
-  | 'malformed_json'
-  | 'empty_body';
+export type NetworkFaultType = 'server_error_500' | 'malformed_json';
 
 export interface RouteFaultConfig {
   fault?: NetworkFaultType;
@@ -16,7 +11,6 @@ export interface RouteFaultConfig {
 
 export interface MockOptions {
   authenticated?: boolean;
-  user?: { userId: string; email: string };
   accounts?: Array<{ id: string; platform: string; username: string }>;
   weaknesses?: Array<Record<string, unknown>>;
   puzzles?: Array<Record<string, unknown>>;
@@ -31,6 +25,27 @@ export interface MockOptions {
   discoveryJob?: Record<string, unknown>;
   evaluateMoveFault?: RouteFaultConfig;
   continuationFault?: RouteFaultConfig;
+  /** Moves (SAN) the evaluate-move mock treats as best, in addition to each puzzle's target. */
+  extraBestMoves?: string[];
+  /** Scripted `ContinuationResponse` per FEN; positions without a script use the generated candidates. */
+  continuationByFen?: Record<string, Record<string, unknown>>;
+  /** Attempt counts per puzzle id; puzzles not listed start at zero. */
+  attemptCountsByPuzzle?: Record<string, { solvedCount: number; failedCount: number }>;
+  /**
+   * Cluster summaries for a recurring-weakness request, given its query parameters. Lets journeys model
+   * the read-time filtering #886 adds; falls back to `recurringWeaknesses` filtered by cluster type.
+   */
+  recurringWeaknessResolver?: (query: URLSearchParams) => Array<Record<string, unknown>> | undefined;
+  /** Member positions per cluster id; clusters not listed return `clusterPositions`. */
+  clusterPositionsByCluster?: Record<string, Array<Record<string, unknown>>>;
+  /** Faults or delays (via `gate`) for routes that journeys need in loading and error states. */
+  routeFaults?: {
+    recurringWeaknesses?: RouteFaultConfig;
+    clusterPositions?: RouteFaultConfig;
+    puzzles?: RouteFaultConfig;
+    attemptCount?: RouteFaultConfig;
+    puzzleEvents?: RouteFaultConfig;
+  };
 }
 
 export const DEFAULT_MOCK_ACCOUNT = {
@@ -178,7 +193,7 @@ export const DEFAULT_MOCK_RECURRING_WEAKNESS = {
   unevaluatedOccurrences: 0,
   evalLossDistribution: { '0.8-1.5': 6, '1.5-3.0': 4 },
   evalLossPercentages: { '0.8-1.5': 60, '1.5-3.0': 40 },
-  timingProfile: { FAST: 2, NORMAL: 9, SLOW: 7 },
+  timingProfile: { NO_CONCERN: 2, MINOR: 9, SIGNIFICANT: 5, CRITICAL: 2 },
   formatBreakdown: { RAPID: 10, BLITZ: 8 },
 };
 
@@ -233,78 +248,6 @@ export const BLACK_TO_MOVE_MOCK_PUZZLE = {
   evalCp: -25,
 };
 
-export const TACTICAL_SACRIFICE_MOCK_PUZZLE = {
-  puzzleId: 'puzzle-tactics-1',
-  source: 'weakness',
-  fen: 'r1bq1rk1/ppp2ppp/2np4/2b1p1N1/2B1P1n1/2NP4/PPP2PPP/R1BQ1RK1 w - - 0 8',
-  playerColor: 'WHITE',
-  targetMove: 'Bxf7+',
-  mistakeMove: 'a3',
-  blunderMove: 'd4',
-  solutionLine: ['Bxf7+'],
-  openingTitle: 'Tactical Bishop Sacrifice',
-  acceptableMoves: [
-    { move: 'h3', evalLoss: 0.1 },
-  ],
-  movesPlayed: [
-    { move: 'd4', timesPlayed: 1, averageLoss: 1.8 },
-  ],
-  priority: 2.0,
-  timesReached: 3,
-  mistakeCount: 1,
-  mistakeRate: 33.3,
-  gameUrls: [],
-  evalCp: 180,
-};
-
-export const MULTI_MOVE_CONTINUATION_MOCK_PUZZLE = {
-  puzzleId: 'puzzle-continuation-1',
-  source: 'weakness',
-  fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R b KQkq - 0 5',
-  playerColor: 'BLACK',
-  targetMove: 'O-O',
-  mistakeMove: 'a6',
-  blunderMove: 'h6',
-  solutionLine: ['O-O'],
-  openingTitle: 'Giuoco Piano Multi-Move Sequence',
-  acceptableMoves: [
-    { move: 'd6', evalLoss: 0.04 },
-  ],
-  movesPlayed: [
-    { move: 'h6', timesPlayed: 2, averageLoss: 1.2 },
-  ],
-  priority: 1.2,
-  timesReached: 4,
-  mistakeCount: 1,
-  mistakeRate: 25.0,
-  gameUrls: [],
-  evalCp: 15,
-};
-
-export const ENDGAME_MOCK_PUZZLE = {
-  puzzleId: 'puzzle-endgame-1',
-  source: 'weakness',
-  fen: '8/8/4k3/8/4K3/3P4/8/8 w - - 0 1',
-  playerColor: 'WHITE',
-  targetMove: 'Kd4',
-  mistakeMove: 'Ke3',
-  blunderMove: 'Kf4',
-  solutionLine: ['Kd4'],
-  openingTitle: 'King and Pawn Endgame',
-  acceptableMoves: [
-    { move: 'd4', evalLoss: 0.0 },
-  ],
-  movesPlayed: [
-    { move: 'Kf4', timesPlayed: 1, averageLoss: 3.5 },
-  ],
-  priority: 2.5,
-  timesReached: 2,
-  mistakeCount: 1,
-  mistakeRate: 50.0,
-  gameUrls: [],
-  evalCp: 300,
-};
-
 export const DYNAMIC_EVAL_MOCK_PUZZLE = {
   puzzleId: 'puzzle-eval-1',
   source: 'weakness',
@@ -331,15 +274,6 @@ export const WEAKNESS_BACKED_MOCK_PUZZLE = {
   source: 'weakness',
   openingTitle: 'Weakness Drill / Scotch Game',
 };
-
-export const MOCK_PUZZLES = [
-  DEFAULT_MOCK_PUZZLE,
-  BLACK_TO_MOVE_MOCK_PUZZLE,
-  TACTICAL_SACRIFICE_MOCK_PUZZLE,
-  MULTI_MOVE_CONTINUATION_MOCK_PUZZLE,
-  ENDGAME_MOCK_PUZZLE,
-  WEAKNESS_BACKED_MOCK_PUZZLE,
-];
 
 export interface JourneyMockHandle {
   setAuthenticated: (val: boolean) => void;
@@ -375,28 +309,11 @@ async function applyRouteFault(
           body: JSON.stringify({ error: 'Internal Server Error' }),
         });
         return true;
-      case 'server_error_504':
-        await route.fulfill({
-          status: 504,
-          contentType: 'application/json',
-          body: JSON.stringify({ error: 'Gateway Timeout' }),
-        });
-        return true;
-      case 'aborted':
-        await route.abort('failed');
-        return true;
       case 'malformed_json':
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
           body: '<<<NOT_JSON>>>',
-        });
-        return true;
-      case 'empty_body':
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: '',
         });
         return true;
     }
@@ -418,7 +335,6 @@ export interface JourneyRouteLike {
     body?: string;
     json?: unknown;
   }) => Promise<void>;
-  abort: (errorCode?: string) => Promise<void>;
 }
 
 export interface JourneyRoutablePage {
@@ -437,7 +353,6 @@ export async function setupJourneyApiMocks(
 ): Promise<JourneyMockHandle> {
   const {
     authenticated = false,
-    user = { userId: 'user-1', email: 'player@example.com' },
     accounts = authenticated ? [DEFAULT_MOCK_ACCOUNT] : [],
     weaknesses = [DEFAULT_MOCK_WEAKNESS],
     puzzles = [DEFAULT_MOCK_PUZZLE],
@@ -452,9 +367,23 @@ export async function setupJourneyApiMocks(
     discoveryJob,
     evaluateMoveFault,
     continuationFault,
+    extraBestMoves = [],
+    continuationByFen = {},
+    attemptCountsByPuzzle = {},
+    recurringWeaknessResolver,
+    clusterPositionsByCluster = {},
+    routeFaults = {},
   } = options;
+  const currentRouteFaults = {
+    recurringWeaknesses: routeFaults.recurringWeaknesses ? { ...routeFaults.recurringWeaknesses } : undefined,
+    clusterPositions: routeFaults.clusterPositions ? { ...routeFaults.clusterPositions } : undefined,
+    puzzles: routeFaults.puzzles ? { ...routeFaults.puzzles } : undefined,
+    attemptCount: routeFaults.attemptCount ? { ...routeFaults.attemptCount } : undefined,
+    puzzleEvents: routeFaults.puzzleEvents ? { ...routeFaults.puzzleEvents } : undefined,
+  };
 
   let currentAuthenticated = authenticated;
+  const user = { userId: 'user-1', email: 'player@example.com' };
   let currentUser = { ...user };
   const currentAccounts = [...accounts];
   let currentEvaluateMoveFault = evaluateMoveFault ? { ...evaluateMoveFault } : undefined;
@@ -486,7 +415,10 @@ export async function setupJourneyApiMocks(
     return true;
   };
 
-  let attemptCount = { solvedCount: 0, failedCount: 0 };
+  const attemptCounts: Record<string, { solvedCount: number; failedCount: number }> = Object.fromEntries(
+    Object.entries(attemptCountsByPuzzle).map(([id, c]) => [id, { ...c }])
+  );
+  const countsFor = (id: string) => (attemptCounts[id] ??= { solvedCount: 0, failedCount: 0 });
 
   await page.route('**/api/me', async (route) => {
     if (currentAuthenticated) {
@@ -505,6 +437,15 @@ export async function setupJourneyApiMocks(
   });
 
   await page.route('**/api/accounts', async (route) => {
+    if ((route.request() as { method?: () => string }).method?.() === 'POST' && currentAuthenticated) {
+      // Same shape as the real backend: 201 with the new account, 200 when it is already connected.
+      const body = (route.request().postDataJSON() ?? {}) as { platform?: string; username?: string };
+      const existing = currentAccounts.find((a) => a.username.toLowerCase() === (body.username ?? '').toLowerCase());
+      const account = existing ?? { id: `mock-account-${currentAccounts.length + 1}`, platform: body.platform ?? 'CHESS_COM', username: body.username ?? '' };
+      if (!existing) currentAccounts.push(account);
+      await route.fulfill({ status: existing ? 200 : 201, contentType: 'application/json', body: JSON.stringify(account) });
+      return;
+    }
     if (!currentAuthenticated) {
       await route.fulfill({
         status: 200,
@@ -693,7 +634,8 @@ export async function setupJourneyApiMocks(
       move.toLowerCase() === 'd4' ||
       move.toLowerCase() === 'd6' ||
       move.toLowerCase() === 'bxf7+' ||
-      move.toLowerCase() === 'kd4';
+      move.toLowerCase() === 'kd4' ||
+      extraBestMoves.some((m) => m.toLowerCase() === move.toLowerCase());
 
     await route.fulfill({
       status: 200,
@@ -718,42 +660,71 @@ export async function setupJourneyApiMocks(
     }
     const url = new URL(route.request().url());
     const fen = url.searchParams.get('fen') || '';
-    let legalMove = 'd4';
-    if (fen) {
-      try {
-        const chess = new Chess(fen);
-        const legalMoves = chess.moves();
-        if (legalMoves.length > 0) {
-          legalMove = legalMoves.includes('exd4')
-            ? 'exd4'
-            : legalMoves.includes('Nf6')
-            ? 'Nf6'
-            : legalMoves.includes('Bc5')
-            ? 'Bc5'
-            : legalMoves[0];
+    const scripted = continuationByFen[fen];
+    if (scripted) {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(scripted) });
+      return;
+    }
+    // Mirrors ContinuationResponse: up to three ranked ENGINE candidates in UCI, each with its resulting FEN.
+    const preferred = ['d4', 'exd4', 'Nf6', 'Bc5'];
+    const candidates: Array<Record<string, unknown>> = [];
+    try {
+      const legal = new Chess(fen).moves({ verbose: true });
+      const ranked = [
+        ...preferred.flatMap((san) => legal.filter((m) => m.san === san)),
+        ...legal.filter((m) => !preferred.includes(m.san)),
+      ].slice(0, 3);
+      const evals = [45, 20, -10];
+      // Forcing-line lengths differ per candidate so "moves left" can be walked: best is already quiet.
+      const forcingPlies = [0, 2, 1];
+      ranked.forEach((m, i) => {
+        const line = new Chess(m.after);
+        const uci: string[] = [];
+        const san: string[] = [];
+        for (let p = 0; p < (forcingPlies[i] ?? 0); p++) {
+          const next = line.moves({ verbose: true });
+          const pick = next.find((x) => x.san.includes('x') || x.san.includes('+')) ?? next[0];
+          if (!pick) break;
+          line.move(pick.san);
+          uci.push(`${pick.from}${pick.to}${pick.promotion ?? ''}`);
+          san.push(pick.san);
         }
-      } catch {
-        // fallback
-      }
+        candidates.push({
+          move: `${m.from}${m.to}${m.promotion ?? ''}`,
+          resultingFen: m.after,
+          providerType: 'ENGINE',
+          evalCp: evals[i] ?? evals[evals.length - 1],
+          evalLoss: (evals[0] - (evals[i] ?? evals[evals.length - 1])) / 100,
+          continuationMoves: uci,
+          continuationSanMoves: san,
+          terminalFen: line.fen(),
+          pliesResolved: san.length,
+          isTerminal: line.isGameOver(),
+          terminationReason: line.isGameOver() ? 'TERMINAL' : 'QUIET_STOP',
+        });
+      });
+    } catch {
+      // Invalid FEN: the real endpoint returns no candidates.
     }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        source: 'ENGINE',
-        continuationMove: legalMove,
-        candidates: [{ move: legalMove, evalCp: 45, pv: [legalMove] }],
-        explanation: 'Engine continuation',
-        evalCp: 45,
+        fen,
+        requestedMode: url.searchParams.get('mode') || 'ENGINE',
+        effectiveProvider: 'ENGINE',
+        candidates,
       }),
     });
   });
 
   await page.route('**/api/puzzles/*/attempt-count*', async (route) => {
+    if (await applyRouteFault(route, currentRouteFaults.attemptCount)) return;
+    const puzzleId = decodeURIComponent(new URL(route.request().url()).pathname.split('/').slice(-2)[0]);
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(attemptCount),
+      body: JSON.stringify(countsFor(puzzleId)),
     });
   });
 
@@ -766,14 +737,16 @@ export async function setupJourneyApiMocks(
   });
 
   await page.route('**/api/puzzles/events', async (route) => {
+    if (await applyRouteFault(route, currentRouteFaults.puzzleEvents)) return;
     let submissionId: string | undefined;
     try {
-      const data = route.request().postDataJSON() as { submissionId?: string; eventType?: string };
+      const data = route.request().postDataJSON() as { submissionId?: string; eventType?: string; positionId?: string };
       submissionId = data?.submissionId;
+      const counts = countsFor(data?.positionId ?? '');
       if (data?.eventType === 'SOLVED') {
-        attemptCount = { solvedCount: attemptCount.solvedCount + 1, failedCount: attemptCount.failedCount };
+        counts.solvedCount += 1;
       } else if (data?.eventType === 'FAILED') {
-        attemptCount = { solvedCount: attemptCount.solvedCount, failedCount: attemptCount.failedCount + 1 };
+        counts.failedCount += 1;
       }
     } catch {
       // ignore
@@ -787,6 +760,7 @@ export async function setupJourneyApiMocks(
 
   // Match only the puzzle list endpoint, ignoring sub-resources like evaluate-move or attempt
   await page.route(/\/api\/puzzles(\?.*)?$/, async (route) => {
+    if (await applyRouteFault(route, currentRouteFaults.puzzles)) return;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -901,25 +875,30 @@ export async function setupJourneyApiMocks(
   });
 
   await page.route('**/api/weaknesses/recurring/*/positions*', async (route) => {
+    if (await applyRouteFault(route, currentRouteFaults.clusterPositions)) return;
+    const clusterId = decodeURIComponent(new URL(route.request().url()).pathname.split('/').slice(-2)[0]);
+    const memberPositions = clusterPositionsByCluster[clusterId] ?? clusterPositions;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
         page: 0,
         size: 100,
-        totalElements: clusterPositions.length,
+        totalElements: memberPositions.length,
         totalPages: 1,
         hasNext: false,
-        positions: clusterPositions,
+        positions: memberPositions,
       }),
     });
   });
 
   await page.route('**/api/weaknesses/recurring*', async (route) => {
+    if (await applyRouteFault(route, currentRouteFaults.recurringWeaknesses)) return;
     const url = new URL(route.request().url());
     const clusterType = url.searchParams.get('clusterType');
-    let results = recurringWeaknesses;
-    if (clusterType) {
+    const resolved = recurringWeaknessResolver?.(url.searchParams);
+    let results = resolved ?? recurringWeaknesses;
+    if (clusterType && !resolved) {
       results = recurringWeaknesses.filter(
         (w) => (w as { clusterType?: string }).clusterType === clusterType
       );
@@ -943,5 +922,45 @@ export async function setupJourneyApiMocks(
     setContinuationFault: (fault?: RouteFaultConfig) => {
       currentContinuationFault = fault ? { ...fault } : undefined;
     },
+  };
+}
+
+/** One scripted continuation candidate: its move and the forcing line that follows it, both in SAN. */
+export interface ScriptedCandidate {
+  san: string;
+  evalCp: number;
+  evalLoss: number;
+  forcing?: string[];
+}
+
+/**
+ * Builds a `ContinuationResponse` for [fen] as the engine provider returns it: candidate moves in UCI with
+ * their resulting FEN, and each forcing line in both UCI and SAN. Use with `continuationByFen`.
+ */
+export function buildContinuationResponse(fen: string, candidates: ScriptedCandidate[]): Record<string, unknown> {
+  const toUci = (m: { from: string; to: string; promotion?: string }) => `${m.from}${m.to}${m.promotion ?? ''}`;
+  return {
+    fen,
+    requestedMode: 'ENGINE',
+    effectiveProvider: 'ENGINE',
+    candidates: candidates.map(({ san, evalCp, evalLoss, forcing = [] }) => {
+      const game = new Chess(fen);
+      const first = game.move(san);
+      const resultingFen = game.fen();
+      const forcingUci = forcing.map((s) => toUci(game.move(s)));
+      return {
+        move: toUci(first),
+        resultingFen,
+        providerType: 'ENGINE',
+        evalCp,
+        evalLoss,
+        continuationMoves: forcingUci,
+        continuationSanMoves: forcing,
+        terminalFen: game.fen(),
+        pliesResolved: forcing.length,
+        isTerminal: game.isGameOver(),
+        terminationReason: game.isGameOver() ? 'TERMINAL' : 'QUIET_STOP',
+      };
+    }),
   };
 }

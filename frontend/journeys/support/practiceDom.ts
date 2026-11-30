@@ -1,10 +1,7 @@
 import type { Page } from '@playwright/test';
 import { Chess } from 'chess.js';
 
-/**
- * Small, model-independent DOM helpers shared by deterministic practice journeys.
- * These are the only pieces of the retired practice model that had reuse value.
- */
+/** DOM helpers for playing moves on the practice board in journey specs. */
 
 export function deriveMoveSquares(fen: string, san: string): { from: string; to: string } {
   const chess = new Chess(fen);
