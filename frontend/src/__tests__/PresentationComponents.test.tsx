@@ -26,7 +26,7 @@ describe('Presentation Components', () => {
       );
 
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('ChessProbe');
-      expect(screen.getByText('Signed in to ChessProbe')).toBeInTheDocument();
+      expect(screen.getByText('No Chess.com account connected')).toBeInTheDocument();
     });
   });
   describe('PositionCard', () => {

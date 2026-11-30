@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import { User } from 'lucide-react';
 import type { AccountSummary } from '../services/api';
 import type { HeaderAccountStatus as HeaderAccountStatusType, HeaderSessionStatus } from './Header';
 
@@ -9,61 +8,37 @@ export interface HeaderAccountStatusProps {
   sessionStatus?: HeaderSessionStatus;
   accountStatus: HeaderAccountStatusType;
   connectedAccount?: AccountSummary;
-  username?: string;
   onDisconnect?: () => void;
 }
 
 interface ConnectedViewProps {
-  sessionStatus?: HeaderSessionStatus;
   accountUsername?: string;
-  showConnected: boolean;
-  showGuestSelection: boolean;
   onDisconnect?: () => void;
 }
 
-const ConnectedView: React.FC<ConnectedViewProps> = ({
-  sessionStatus,
-  accountUsername,
-  showConnected,
-  showGuestSelection,
-  onDisconnect,
-}) => (
-  <div
-    className={`items-center space-x-2 ${
-      sessionStatus === 'authenticated' ? 'hidden md:flex' : 'flex'
-    }`}
-  >
-    <div className="flex items-center space-x-2 px-3 py-1 bg-surface-container border border-outline-variant rounded text-xs font-mono text-on-surface-variant">
+/** Signed in with a connected Chess.com account. */
+const ConnectedView: React.FC<ConnectedViewProps> = ({ accountUsername, onDisconnect }) => (
+  <div className="items-center space-x-2 hidden md:flex">
+    {/* Username stacked over its connection label so the header fits the full desktop nav at 1280px. */}
+    <div className="flex flex-col justify-center px-3 py-0.5 bg-surface-container border border-outline-variant rounded text-xs font-mono text-on-surface-variant leading-tight">
       <div className="flex items-center space-x-2">
         <span className="w-2 h-2 rounded-full bg-secondary" />
-        <span className="text-on-surface font-semibold">{accountUsername}</span>
+        {/* Chess.com usernames run to 25 characters; cap them so the account area keeps its width budget. */}
+        <span className="max-w-[9rem] truncate text-on-surface font-semibold" title={accountUsername}>
+          {accountUsername}
+        </span>
       </div>
-      <span className="text-outline hidden sm:inline">·</span>
-      <span className="text-secondary text-[11px]">{showConnected ? 'Chess.com Connected' : 'Guest Mode'}</span>
+      <span className="text-secondary text-[11px]">Chess.com Connected</span>
     </div>
-    {sessionStatus === 'authenticated' && (
-      <div className="hidden xl:flex items-center px-2.5 py-1 bg-surface-container-high border border-outline-variant rounded text-xs font-mono text-on-surface">
-        <User className="w-3.5 h-3.5 mr-1 text-primary" />
-        <span>Signed in to ChessProbe</span>
-      </div>
-    )}
     {onDisconnect && (
       <button
         type="button"
         onClick={onDisconnect}
-        title={sessionStatus === 'authenticated' ? 'Sign out' : 'Disconnect Account'}
+        title="Sign out"
         className="px-2.5 py-1 bg-surface-container-high hover:bg-surface-bright text-xs font-mono rounded text-on-surface border border-outline-variant transition cursor-pointer"
       >
-        {sessionStatus === 'authenticated' ? 'Sign out' : 'Disconnect'}
+        Sign out
       </button>
-    )}
-    {showGuestSelection && (
-      <a
-        href="/login"
-        className="px-3 py-1 bg-primary-container hover:bg-primary text-on-primary-container text-xs font-mono font-bold rounded transition cursor-pointer text-center"
-      >
-        Sign In
-      </a>
     )}
   </div>
 );
@@ -85,10 +60,8 @@ const UnconnectedView: React.FC<UnconnectedViewProps> = ({
     }`}
   >
     {sessionStatus === 'authenticated' ? (
-      <div className="flex items-center space-x-2 px-3 py-1 bg-surface-container border border-outline-variant rounded text-xs font-mono text-on-surface-variant">
-        <span className="text-on-surface font-semibold">Signed in to ChessProbe</span>
-        <span className="text-outline">·</span>
-        <span className="text-outline">{accountConnectionLabel}</span>
+      <div className="max-w-[11rem] px-3 py-0.5 bg-surface-container border border-outline-variant rounded text-[11px] leading-tight font-mono text-outline">
+        {accountConnectionLabel}
       </div>
     ) : sessionStatus === 'unauthenticated' ? (
       <span className="text-outline text-xs font-mono hidden sm:inline">
@@ -105,7 +78,8 @@ const UnconnectedView: React.FC<UnconnectedViewProps> = ({
         Sign out
       </button>
     )}
-    {sessionStatus === 'unauthenticated' && (
+    {/* An unknown session (backend unreachable) must still offer a way in; /login surfaces the failure itself. */}
+    {(sessionStatus === 'unauthenticated' || sessionStatus === 'error') && (
       <div className="flex items-center space-x-2">
         <a
           href="/login"
@@ -141,23 +115,12 @@ export const HeaderAccountStatus: React.FC<HeaderAccountStatusProps> = ({
   sessionStatus,
   accountStatus,
   connectedAccount,
-  username,
   onDisconnect,
 }) => {
-  const showConnected = sessionStatus === 'authenticated' && !!connectedAccount;
-  const showGuestSelection = sessionStatus === 'unauthenticated' && !!username;
-  const showAccount = showConnected || showGuestSelection;
-
-  if (showAccount) {
-    return (
-      <ConnectedView
-        sessionStatus={sessionStatus}
-        accountUsername={showConnected ? connectedAccount?.username : username}
-        showConnected={showConnected}
-        showGuestSelection={showGuestSelection}
-        onDisconnect={onDisconnect}
-      />
-    );
+  // A signed-out visitor with a stored guest username gets the plain signed-out header: the full desktop nav
+  // leaves no room for a guest pill beside Sign In and Register at 1280px.
+  if (sessionStatus === 'authenticated' && connectedAccount) {
+    return <ConnectedView accountUsername={connectedAccount.username} onDisconnect={onDisconnect} />;
   }
 
   return (

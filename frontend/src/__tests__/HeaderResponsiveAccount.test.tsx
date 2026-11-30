@@ -76,7 +76,7 @@ describe('Header Responsive Account Integration (#659)', () => {
     expect(mobileTrigger).toHaveClass('w-9', 'h-9'); // 36px x 36px <= 40px
   });
 
-  it('supports unauthenticated guest with selected username', () => {
+  it('offers sign-in and registration to an unauthenticated visitor with a stored guest username', () => {
     render(
       <Header
         activeTab="weaknesses"
@@ -89,8 +89,22 @@ describe('Header Responsive Account Integration (#659)', () => {
     );
 
     expect(screen.queryByRole('button', { name: /Account menu/i })).not.toBeInTheDocument();
-    expect(screen.getByText('guest_player')).toBeInTheDocument();
-    expect(screen.getByText('Guest Mode')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/login');
+    expect(screen.getByRole('link', { name: 'Register' })).toHaveAttribute('href', '/register');
+  });
+
+  it('keeps sign-in and register entry points visible when the session cannot be determined', () => {
+    render(
+      <Header
+        activeTab="weaknesses"
+        setActiveTab={vi.fn()}
+        sessionStatus="error"
+        accountStatus="loading"
+      />
+    );
+
+    expect(screen.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/login');
+    expect(screen.getByRole('link', { name: 'Register' })).toHaveAttribute('href', '/register');
+    expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
   });
 });

@@ -17,11 +17,11 @@ test.describe('Responsive Viewport Geometry Harness', () => {
     await expect(page.getByText('Select Cluster Discovery Mode')).toBeVisible();
 
     // 1. Verify desktop navigation links are hidden on mobile
-    const desktopNav = page.locator('header nav.hidden.md\\:flex');
+    const desktopNav = page.locator('header nav.hidden.xl\\:flex');
     await expect(desktopNav).toBeHidden();
 
     // 2. Locate and open mobile navigation menu drawer
-    const mobileMenuTrigger = page.getByRole('button', { name: /Mobile navigation menu/i });
+    const mobileMenuTrigger = page.getByRole('button', { name: /Navigation menu/i });
     await expect(mobileMenuTrigger).toBeVisible();
     await mobileMenuTrigger.click();
 
@@ -31,7 +31,7 @@ test.describe('Responsive Viewport Geometry Harness', () => {
 
     const practicePuzzlesItem = mobileMenu.getByRole('menuitem', { name: /Practice Puzzles/i });
     const importGamesItem = mobileMenu.getByRole('menuitem', { name: /Import Games/i });
-    const recurringWeaknessesItem = mobileMenu.getByRole('menuitem', { name: /Recurring Weaknesses/i });
+    const recurringWeaknessesItem = mobileMenu.getByRole('menuitem', { name: /Weakness Library/i });
 
     await expect(practicePuzzlesItem).toBeVisible();
     await expect(importGamesItem).toBeVisible();

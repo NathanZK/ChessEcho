@@ -26,8 +26,6 @@ test.describe('Multi-Tab Authentication Synchronization (ADD-15 / ADR-04)', () =
     // 4. Verify both pages mount in authenticated state showing connected account
     await expect(pageA.getByRole('button', { name: /Sign out/i })).toBeVisible();
     await expect(pageB.getByRole('button', { name: /Sign out/i })).toBeVisible();
-    await expect(pageA.getByText('Signed in to ChessProbe').first()).toBeVisible();
-    await expect(pageB.getByText('Signed in to ChessProbe').first()).toBeVisible();
 
     // Ensure mock backend now treats subsequent requests as unauthenticated once logout occurs
     mockHandleA.setAuthenticated(false);
@@ -46,7 +44,6 @@ test.describe('Multi-Tab Authentication Synchronization (ADD-15 / ADR-04)', () =
     await expect(pageB.getByRole('link', { name: /Sign In/i })).toBeVisible();
     await expect(pageB.getByRole('link', { name: /Register/i })).toBeVisible();
     await expect(pageB.getByRole('button', { name: /Sign out/i })).toHaveCount(0);
-    await expect(pageB.getByText('Signed in to ChessProbe')).toHaveCount(0);
 
     // Cleanup pages
     await pageA.close();

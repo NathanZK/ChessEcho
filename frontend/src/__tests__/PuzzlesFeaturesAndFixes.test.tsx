@@ -624,7 +624,7 @@ describe('Puzzles Tab Features and Fixes', () => {
           fireEvent.click(analysisItem);
         }
       } else {
-        const weaknessesTabBtn = screen.getByRole('button', { name: /^(Recurring Weaknesses|Weaknesses Library|Weakness)$/i });
+        const weaknessesTabBtn = screen.getByRole('button', { name: /^(Recurring Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i });
         fireEvent.click(weaknessesTabBtn);
       }
 
@@ -730,7 +730,7 @@ describe('Puzzles Tab Features and Fixes', () => {
 
       expectWideTopHeader();
 
-      fireEvent.click(screen.getByRole('button', { name: /^(Recurring Weaknesses|Weaknesses Library|Weakness)$/i }));
+      fireEvent.click(screen.getByRole('button', { name: /^(Recurring Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i }));
       await waitFor(() => {
         expect(screen.getByRole('heading', { name: /Recurring Weakness Library/i })).toBeInTheDocument();
         expect(window.location.hash).toBe('#weaknesses');

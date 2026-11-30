@@ -376,7 +376,8 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
   };
 
   return (
-    <div className="max-w-6xl 2xl:max-w-[1536px] w-full mx-auto px-4 lg:px-8 space-y-6 py-4 text-on-surface">
+    // Fills the window width; my-auto centres it vertically without pushing overflow above the top of <main>.
+    <div className="w-full my-auto px-4 lg:px-8 space-y-6 py-2 text-on-surface">
       {/* Breadcrumb & Engine Status Row */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 border-b border-outline-variant pb-3">
         <div aria-label="Breadcrumb" className="flex items-center space-x-2 text-xs font-mono text-on-surface-variant">
@@ -577,53 +578,56 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
             </div>
           </div>
 
-          {/* Player Color Selection */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold font-mono text-on-surface-variant">
-              Player Color
-            </label>
-            <div className="grid grid-cols-3 gap-2 bg-surface-container-lowest p-1 rounded-xl border border-outline-variant">
-              {(['BOTH', 'WHITE', 'BLACK'] as const).map((color) => (
-                <button
-                  type="button"
-                  key={color}
-                  aria-label={color}
-                  onClick={() => setPlayerColor(color)}
-                  className={`py-2 text-xs font-bold rounded-lg uppercase tracking-wider transition cursor-pointer font-mono flex items-center justify-center gap-1.5 ${
-                    playerColor === color
-                      ? 'bg-primary-container text-on-primary-container shadow-sm'
-                      : 'text-on-surface-variant hover:text-on-surface'
-                  }`}
-                >
-                  {color === 'BOTH' && <span className="material-symbols-outlined text-sm" aria-hidden="true">contrast</span>}
-                  {color === 'WHITE' && <span className="w-2.5 h-2.5 rounded-full bg-white border border-gray-400" aria-hidden="true" />}
-                  {color === 'BLACK' && <span className="w-2.5 h-2.5 rounded-full bg-gray-900 border border-gray-600" aria-hidden="true" />}
-                  <span>{color}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Advanced Date Range Controls */}
-          <div className="pt-2 border-t border-outline-variant space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2 text-xs font-bold font-mono text-on-surface">
-                <span className="material-symbols-outlined text-primary text-sm" aria-hidden="true">calendar_month</span>
-                <span>Advanced Date Range</span>
+          {/* Player Color beside Date Range once the panel is wide enough, to save height. */}
+          <div className="grid gap-5 xl:grid-cols-2 xl:items-start">
+            {/* Player Color Selection */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold font-mono text-on-surface-variant">
+                Player Color
+              </label>
+              <div className="grid grid-cols-3 gap-2 bg-surface-container-lowest p-1 rounded-xl border border-outline-variant">
+                {(['BOTH', 'WHITE', 'BLACK'] as const).map((color) => (
+                  <button
+                    type="button"
+                    key={color}
+                    aria-label={color}
+                    onClick={() => setPlayerColor(color)}
+                    className={`py-2 text-xs font-bold rounded-lg uppercase tracking-wider transition cursor-pointer font-mono flex items-center justify-center gap-1.5 ${
+                      playerColor === color
+                        ? 'bg-primary-container text-on-primary-container shadow-sm'
+                        : 'text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    {color === 'BOTH' && <span className="material-symbols-outlined text-sm" aria-hidden="true">contrast</span>}
+                    {color === 'WHITE' && <span className="w-2.5 h-2.5 rounded-full bg-white border border-gray-400" aria-hidden="true" />}
+                    {color === 'BLACK' && <span className="w-2.5 h-2.5 rounded-full bg-gray-900 border border-gray-600" aria-hidden="true" />}
+                    <span>{color}</span>
+                  </button>
+                ))}
               </div>
-              <span className="text-[11px] font-mono text-on-surface-variant">Optional date bounds</span>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <MonthPicker
-                label="From month"
-                value={fromDate}
-                onChange={setFromDate}
-              />
-              <MonthPicker
-                label="To month"
-                value={toDate}
-                onChange={setToDate}
-              />
+
+            {/* Advanced Date Range Controls */}
+            <div className="pt-2 border-t border-outline-variant space-y-3 xl:pt-0 xl:border-t-0">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-2 text-xs font-bold font-mono text-on-surface">
+                  <span className="material-symbols-outlined text-primary text-sm" aria-hidden="true">calendar_month</span>
+                  <span>Advanced Date Range</span>
+                </div>
+                <span className="text-[11px] font-mono text-on-surface-variant">Optional date bounds</span>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <MonthPicker
+                  label="From month"
+                  value={fromDate}
+                  onChange={setFromDate}
+                />
+                <MonthPicker
+                  label="To month"
+                  value={toDate}
+                  onChange={setToDate}
+                />
+              </div>
             </div>
           </div>
 

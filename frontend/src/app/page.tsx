@@ -364,9 +364,9 @@ export default function Home() {
         className={`flex-1 min-w-0 flex flex-col ${
           showingPositionProgress ? 'min-h-0' : ''
         } ${
-          activeTab === 'import'
-            ? 'justify-center overflow-hidden py-2'
-            : 'justify-start overflow-y-auto py-2'
+          // Import centres itself with auto margins (ImportGamesView), which never push content above the top the
+          // way justify-center does; a window too short for it scrolls instead of clipping.
+          activeTab === 'import' ? 'overflow-y-auto py-2' : 'justify-start overflow-y-auto py-2'
         }`}
       >
         {/* TAB 1: PRACTICE PUZZLES */}

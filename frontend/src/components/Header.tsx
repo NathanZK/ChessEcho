@@ -97,11 +97,11 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* Primary Navigation Tabs */}
-          <nav className="hidden md:flex space-x-6 h-full items-center text-xs font-mono">
-            {/* Primary Tab 1: Weakness */}
+          <nav className="hidden xl:flex space-x-6 h-full items-center text-xs font-mono">
+            {/* Primary Tab 1: Weakness Library */}
             <button
               type="button"
-              aria-label="Weakness"
+              aria-label="Weakness Library"
               onClick={() => setActiveTab('weaknesses')}
               className={`transition cursor-pointer whitespace-nowrap flex items-center gap-1.5 pb-1 ${
                 isWeaknessActive
@@ -110,7 +110,7 @@ export const Header: React.FC<HeaderProps> = ({
               }`}
             >
               <Target className="w-3.5 h-3.5 shrink-0" />
-              <span>Weakness</span>
+              <span>Weakness Library</span>
               {weaknessCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-primary/20 text-primary border border-primary/30">
                   {weaknessCount}
@@ -252,11 +252,11 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right: Actions & Account Status */}
         <div className="flex items-center space-x-3 shrink-0">
-          {/* Mobile Navigation Menu Trigger */}
-          <div className="relative md:hidden" ref={mobileToolsDropdownRef}>
+          {/* Compact navigation below 1280px, where the full nav and account controls no longer fit together */}
+          <div className="relative xl:hidden" ref={mobileToolsDropdownRef}>
             <button
               type="button"
-              aria-label="Mobile navigation menu"
+              aria-label="Navigation menu"
               aria-haspopup="true"
               aria-expanded={isMobileToolsOpen}
               onClick={() => setIsMobileToolsOpen((prev) => !prev)}
@@ -276,7 +276,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   role="menuitem"
-                  aria-label="Recurring Weaknesses - Weakness Library"
+                  aria-label="Weakness Library"
                   onClick={() => {
                     setIsMobileToolsOpen(false);
                     setActiveTab('weaknesses');
@@ -289,7 +289,7 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   <span className="flex items-center gap-2">
                     <Target className="w-3.5 h-3.5 shrink-0 text-primary" />
-                    <span>Recurring Weaknesses</span>
+                    <span>Weakness Library</span>
                   </span>
                   {weaknessCount > 0 && (
                     <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-primary/20 text-primary border border-primary/30">
@@ -429,7 +429,6 @@ export const Header: React.FC<HeaderProps> = ({
             sessionStatus={sessionStatus}
             accountStatus={accountStatus}
             connectedAccount={connectedAccount}
-            username={username}
             onDisconnect={onDisconnect}
           />
         </div>
