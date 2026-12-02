@@ -1,0 +1,105 @@
+name: Full-Stack E2E
+
+# The real-backend walks (JOURNEY_BACKEND=real). They take about ten minutes, so they run on request and
+# weekly, not on every pull request. The same journeys run mocked on every pull request (journey-tests.yml).
+'on':
+  workflow_dispatch:
+  schedule:
+    - cron: '0 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  fullstack-e2e:
+    name: Full-Stack E2E (Docker & Test Double)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Frontend Dependencies
+        run: cd frontend && npm ci
+
+      - name: Get Playwright version
+        id: playwright-version
+        run: echo "version=$(node -e "console.log(require('./frontend/node_modules/@playwright/test/package.json').version)")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browser binaries
+        uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright-version.outputs.version }}
+
+      - name: Install Playwright browsers and dependencies
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: cd frontend && npx playwright install --with-deps chromium
+
+      - name: Install Playwright system dependencies on cache hit
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: cd frontend && npx playwright install-deps chromium
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build backend image with layer cache
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          tags: chessprobe-backend:e2e
+          load: true
+          cache-from: type=gha,scope=backend-e2e-amd64
+          cache-to: type=gha,scope=backend-e2e-amd64,mode=max
+
+      - name: Check the Chess.com test double archive matches its generator
+        run: |
+          node scripts/test-double/generate-e2e-archive.js
+          git diff --exit-code scripts/test-double/e2e-archive-v2.json
+
+      - name: Start Mock Chess.com HTTP Provider
+        run: |
+          node scripts/test-double/server.js &
+          echo "MOCK_PID=$!" >> $GITHUB_ENV
+          timeout 15s bash -c 'until curl -s http://localhost:8085/health > /dev/null; do sleep 0.5; done'
+
+      - name: Start Isolated Docker Backend & PostgreSQL
+        env:
+          # Run the image built above from this commit, never the published one.
+          CHESSPROBE_IMAGE: chessprobe-backend:e2e
+        run: |
+          docker compose -p chessecho-e2e -f docker-compose.yml -f docker-compose.e2e.yml up -d postgres app
+          timeout 60s bash -c 'until curl -s http://localhost:8080/api/me > /dev/null; do sleep 1; done'
+
+      - name: Build Frontend Application
+        run: cd frontend && npm run build
+
+      - name: Run Docker-backed Full-Stack E2E Suite
+        # The same happy-path journeys as the mocked run, against the real backend (JOURNEY_BACKEND=real).
+        run: cd frontend && time npm run test:e2e:docker
+
+      - name: Upload E2E Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fullstack-e2e-artifacts
+          path: |
+            frontend/journeys/artifacts/
+            frontend/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Dump Docker Logs on Failure
+        if: failure()
+        run: docker compose -p chessecho-e2e logs
+
+      - name: Safe Isolated Teardown
+        if: always()
+        run: |
+          docker compose -p chessecho-e2e down -v
+          [ -n "$MOCK_PID" ] && kill $MOCK_PID || true

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
-import { setupJourneyApiMocks, DEFAULT_MOCK_ACCOUNT } from '../fixtures/mockApi';
+import { setupJourneyApiMocks, DEFAULT_MOCK_ACCOUNT } from './fixtures/mockApi';
 
-test.describe('Multi-Tab Authentication Synchronization (ADD-15 / ADR-04)', () => {
+test.describe('Journey J12: Multi-Tab Sign-Out Synchronization', () => {
   test('logging out in Tab A terminates authenticated session and purges cached data in Tab B without page reload', async ({
     context,
   }) => {

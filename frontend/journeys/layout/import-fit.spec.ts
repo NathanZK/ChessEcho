@@ -56,13 +56,12 @@ test.describe('Import view never hides content off-screen', () => {
     expect(overflow, 'main needs no scrolling').toBeLessThanOrEqual(0);
   });
 
-  test('fills the window width on a 1920x1080 display', async ({ page }) => {
+  test('stays inside the shared page container on a 1920x1080 display', async ({ page }) => {
+    test.fail(true, 'Not built: shared page container, 1536 px at most and centred (F27); Import used to fill the window');
     await openImport(page, 1920, 1080);
-    const card = (title: string) =>
-      page.getByText(title, { exact: true }).locator('xpath=ancestor::div[contains(@class, "rounded-2xl")][1]');
-    const [config, monitor] = [await card('Import Configuration').boundingBox(), await card('Live Job Status Monitor').boundingBox()];
-    // Only the page gutters (lg:px-8) may remain at the edges.
-    expect(config && config.x, 'config panel starts at the left gutter').toBeLessThanOrEqual(40);
-    expect(monitor && monitor.x + monitor.width, 'monitor panel ends at the right gutter').toBeGreaterThanOrEqual(1920 - 40);
+    const container = await page.locator('[data-testid="page-container"]').boundingBox();
+    // 1920 - 1536 leaves 192 px on each side.
+    expect(container && container.width, 'container is at most 1536 px wide').toBeLessThanOrEqual(1538);
+    expect(container && container.x, 'container is centred, not stretched to the window edge').toBeGreaterThanOrEqual(190);
   });
 });

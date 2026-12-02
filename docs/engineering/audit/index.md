@@ -864,7 +864,7 @@ Following the merge of remediation pull requests [#760](https://github.com/Natha
 | [#756](https://github.com/NathanZK/ChessEcho/issues/756) | [#760](https://github.com/NathanZK/ChessEcho/pull/760) | `5cd7472` / `fd334ba` | 2026-11-09 21:56:54 +0300 | Clustering snapshot dispatch, dynamic/structural clustering lifecycle, cache invalidation | **Verified & Hardened**: Snapshot resolution safely isolates total failures from legitimate empty results; terminal states are immutable. |
 | [#757](https://github.com/NathanZK/ChessEcho/issues/757) | [#761](https://github.com/NathanZK/ChessEcho/pull/761) | `34b07eb` / `6e45c38` | 2026-11-09 23:29:12 +0300 | Dual structural/dynamic weakness discovery, evidence modal, aggregate metadata | **Verified & Hardened**: Evidence pagination query orders by `po.game.playedAt DESC NULLS LAST, po.plyNumber ASC, po.id ASC` for total determinism; partial success reports `warningMessage`. |
 | [#758](https://github.com/NathanZK/ChessEcho/issues/758) | [#762](https://github.com/NathanZK/ChessEcho/pull/762) | `3e813ae` / `c02efcd` | 2026-11-10 01:59:16 +0300 | Thematic cluster playlist generation, practice bridge, concealed mistakes | **Verified & Hardened**: Client pre-fetches all pages for clusters $> 100$ positions; answers remain concealed during initial solve. |
-| [#669](https://github.com/NathanZK/ChessEcho/issues/669) | [#763](https://github.com/NathanZK/ChessEcho/pull/763), [#764](https://github.com/NathanZK/ChessEcho/pull/764) | `e19ac57` / `fd5c897` | 2026-11-10 00:17:08 +0300 | Individual game analysis, move detail, independent threshold/timing filters, historical similarity | **Verified & Hardened**: Canonical Playwright journeys J01–J04, recurring weakness discovery, and game analysis exercise genuine routing and return-context preservation. |
+| [#669](https://github.com/NathanZK/ChessEcho/issues/669) | [#763](https://github.com/NathanZK/ChessEcho/pull/763), [#764](https://github.com/NathanZK/ChessEcho/pull/764) | `e19ac57` / `fd5c897` | 2026-11-10 00:17:08 +0300 | Individual game analysis, move detail, independent threshold/timing filters, historical similarity | **Verified & Hardened**: Canonical Playwright journeys J01 and J06–J08, recurring weakness discovery, and game analysis exercise genuine routing and return-context preservation. |
 
 ### 4.2 Verified Hardening Invariants
 
@@ -886,9 +886,9 @@ Following the merge of remediation pull requests [#760](https://github.com/Natha
 5. **Canonical User Journey Verification**:
    - Playwright test suite expanded with end-to-end browser coverage for:
      - `j01-weaknesses-practice.spec.ts`: Weaknesses Library $\to$ Solve Puzzle $\to$ Line Exploration $\to$ Return to Weaknesses.
-     - `j02-decision-timing-practice.spec.ts`: Decision Timing $\to$ Line Exploration $\to$ Return to Decision Timing.
-     - `j03-similar-positions-practice.spec.ts`: Similar Positions Search $\to$ Line Exploration $\to$ Return to Similar Positions (preserved state).
-     - `j04-explore-position-practice.spec.ts`: Tools Menu $\to$ Explore Position Modal $\to$ Line Exploration $\to$ Return.
+     - `j06-decision-timing-practice.spec.ts`: Decision Timing $\to$ Line Exploration $\to$ Return to Decision Timing.
+     - `j07-similar-positions-practice.spec.ts`: Similar Positions Search $\to$ Line Exploration $\to$ Return to Similar Positions (preserved state).
+     - `j08-explore-position-practice.spec.ts`: Tools Menu $\to$ Explore Position Modal $\to$ Line Exploration $\to$ Return.
      - `recurring-weakness-discovery.spec.ts`: Trigger Discovery $\to$ Progress Tracking $\to$ Thematic Cluster Cards $\to$ Practice Weakness $\to$ Return.
      - `individual-game-analysis.spec.ts`: My Games $\to$ Analyze Game $\to$ Practice Mistake (concealed answer) $\to$ Return to Game Analysis.
 
@@ -902,7 +902,7 @@ Verification followed the 4-tier evidence hierarchy (Command Success $\to$ Artif
   - Backend: `./gradlew test` (comprehensive execution across repository slices, service concurrency models, and DTO mappings).
   - Frontend: `npm run test` (88 Vitest test suites, 843 tests passing in JSDOM).
 - **Real-Browser Journey Testing**:
-  - Playwright: `npm run test:journeys` executing against headless Chromium DOM with deterministic route-level mocking; 28 tests passing across J01–J04, recurring weakness discovery, and game analysis.
+  - Playwright: `npm run test:journeys` executing against headless Chromium DOM with deterministic route-level mocking; 28 tests passing across J01 and J06–J08, recurring weakness discovery, and game analysis.
 
 ### 4.4 Technical Debt & Hardening Backlog References
 

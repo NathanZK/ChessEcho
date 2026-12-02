@@ -119,6 +119,6 @@ convention:
   - **Access control**: authenticated job status is initiator-only; personal state is scoped per user. See `docs/architecture/identity-and-session.md` and `docs/architecture/backend-architecture.md`.
   - **Tests**: backend tests under `src/test/kotlin/com/chessprobe/{controller,service,repository,integration,...}`; integration tests use Testcontainers PostgreSQL.
   - **Mutation testing**: opt-in PIT audits per `docs/engineering/mutation-testing.md`; verified audit records indexed in `docs/engineering/audit/index.md`.
-  - **CI**: `.github/workflows/ci.yml` runs backend ktlint, Detekt, and tests (Java 21) and frontend lint, typecheck, Vitest, and build (Node 20). `.github/workflows/journey-tests.yml` executes journey tests with `retries: 0` against pre-built Next.js production server (`npx next start -p 3000`); scheduled nightly runs allow `retries: 2` (`PLAYWRIGHT_NIGHTLY=1`).
+  - **CI**: `.github/workflows/ci.yml` runs backend ktlint, Detekt, and tests (Java 21) and frontend lint, typecheck, Vitest, and build (Node 20). `.github/workflows/journey-tests.yml` executes journey tests with `retries: 0` against the pre-built Next.js production server (`npx next start -p 3000`).
   - **Persistence**: follow the pre-deployment baseline-first migration convention in `docs/engineering/repository-conventions.md`.
   - **Workflow**: keep changes issue-focused and target pull requests at `main`; follow the repository conventions in `AGENTS.md`.
