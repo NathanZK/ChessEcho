@@ -42,7 +42,6 @@ test.describe('Tabs share one page container', () => {
   test.use({ viewport: VIEWPORT });
 
   test('every tab renders inside one container in the same place', async ({ page }) => {
-    test.fail(true, 'Not built: one shared page container in app/page.tsx (F27, F71)');
     await setupJourneyApiMocks(page, { authenticated: true, puzzles: [DEFAULT_MOCK_PUZZLE] });
     const boxes: Record<string, Awaited<ReturnType<typeof measure>>> = {};
     for (const tab of TABS) boxes[tab] = await measure(page, tab);
@@ -59,7 +58,6 @@ test.describe('Tabs share one page container', () => {
   });
 
   test('the container is at most 1536 px wide with 32 px of side padding', async ({ page }) => {
-    test.fail(true, 'Not built: one shared page container in app/page.tsx (F27, F71)');
     await setupJourneyApiMocks(page, { authenticated: true });
     const { container } = await measure(page, 'weaknesses');
     const padding = await page

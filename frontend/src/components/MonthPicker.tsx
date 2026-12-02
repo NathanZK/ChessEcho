@@ -181,7 +181,7 @@ export const MonthPicker: React.FC<MonthPickerProps> = ({
 
   return (
     <div className="space-y-1">
-      <span className="text-[11px] font-semibold text-on-surface-variant font-mono">{label}</span>
+      <span className="text-caption font-semibold text-on-surface-variant">{label}</span>
       <div>
         <button
           ref={triggerRef}
@@ -190,11 +190,11 @@ export const MonthPicker: React.FC<MonthPickerProps> = ({
           aria-expanded={isOpen}
           aria-label={label}
           aria-haspopup="dialog"
-          className="w-full px-3 py-2 bg-surface-container-lowest border border-outline-variant hover:border-outline focus:border-primary rounded-xl text-xs font-medium text-on-surface flex items-center justify-between transition cursor-pointer"
+          className="w-full px-3 py-2 bg-surface-container-lowest border border-outline-variant hover:border-outline focus:border-primary rounded-xl text-caption font-medium text-on-surface flex items-center justify-between transition cursor-pointer"
         >
           <div className="flex items-center space-x-2 truncate">
             <Calendar className="w-3.5 h-3.5 text-primary shrink-0" />
-            <span className={displayLabel ? 'text-on-surface font-semibold font-mono' : 'text-on-surface-variant font-normal font-sans'}>
+            <span className={displayLabel ? 'text-on-surface font-semibold' : 'text-on-surface-variant font-normal font-sans'}>
               {displayLabel || 'Select month...'}
             </span>
           </div>
@@ -238,7 +238,7 @@ export const MonthPicker: React.FC<MonthPickerProps> = ({
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <span className="text-xs font-bold font-mono text-on-surface tracking-wider">
+              <span className="text-caption font-bold text-on-surface tracking-wider">
                 {navYear}
               </span>
               <button
@@ -262,10 +262,10 @@ export const MonthPicker: React.FC<MonthPickerProps> = ({
                     key={shortName}
                     type="button"
                     onClick={() => handleSelectMonth(idx)}
-                    className={`py-2 text-xs font-bold rounded-xl transition cursor-pointer ${
+                    className={`py-2 text-caption font-bold rounded-xl transition cursor-pointer ${
                       isSelected
-                        ? 'bg-primary-container text-on-primary-container font-mono shadow-sm shadow-black/20'
-                        : 'bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface border border-outline-variant/60 font-mono'
+                        ? 'bg-primary-container text-on-primary-container shadow-sm shadow-black/20'
+                        : 'bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface border border-outline-variant/60'
                     }`}
                   >
                     {shortName}
@@ -283,7 +283,7 @@ export const MonthPicker: React.FC<MonthPickerProps> = ({
                     onChange('');
                     setIsOpen(false);
                   }}
-                  className="text-[11px] font-semibold font-mono text-error hover:underline transition cursor-pointer"
+                  className="text-caption font-semibold text-error hover:underline transition cursor-pointer"
                 >
                   Clear date
                 </button>

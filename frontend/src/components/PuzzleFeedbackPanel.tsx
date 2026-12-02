@@ -36,6 +36,7 @@ import {
   formatTimerMs,
 } from '@/utils/formatters';
 import { evaluateDecisionTimingComparison } from '@/utils/decisionTimingComparison';
+import { decisionSeverityLabel } from '@/utils/severityNames';
 
 export {
   formatDecimal,
@@ -206,7 +207,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
         type="button"
         data-testid="retry-puzzle-button"
         onClick={onRetryPuzzle}
-        className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer"
+        className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer"
       >
         <RotateCcw className="w-3.5 h-3.5 text-slate-300" />
         <span>Try again</span>
@@ -253,14 +254,14 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
           <button
             type="button"
             onClick={onTogglePuzzleSettings}
-            className="w-full flex items-center justify-between text-xs font-bold text-slate-400 hover:text-emerald-400 transition cursor-pointer"
+            className="w-full flex items-center justify-between text-caption font-bold text-slate-400 hover:text-emerald-400 transition cursor-pointer"
             aria-expanded={showPuzzleSettings}
           >
             <div className="flex items-center gap-1.5">
               <Settings2 className="w-3.5 h-3.5" />
               <span>Puzzle Settings</span>
             </div>
-            <span className="text-[10px] font-normal text-slate-500">
+            <span className="text-caption font-normal text-slate-500">
               {showPuzzleSettings ? 'Hide ▲' : 'Show ▼'}
             </span>
           </button>
@@ -269,7 +270,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
             <div className="mt-3 space-y-3">
               {/* Color Filter */}
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                <span className="text-caption font-bold text-slate-400 uppercase tracking-wider">
                   Color
                 </span>
                 <div className="flex bg-slate-950 p-0.5 rounded-xl border border-slate-800">
@@ -278,7 +279,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                       key={color}
                       type="button"
                       onClick={() => onColorFilterChange(color)}
-                      className={`px-2.5 py-0.5 text-[11px] font-bold rounded-lg transition cursor-pointer ${
+                      className={`px-2.5 py-0.5 text-caption font-bold rounded-lg transition cursor-pointer ${
                         puzzleColorFilter === color
                           ? 'bg-emerald-600 text-white shadow-sm'
                           : 'text-slate-400 hover:text-slate-200'
@@ -292,7 +293,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
 
               {/* Min Mistakes + Apply */}
               <div className="flex items-center gap-2 bg-slate-950 px-3 py-2 rounded-xl border border-slate-800">
-                <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 flex-1">
+                <label className="flex items-center gap-1.5 text-caption font-semibold text-slate-300 flex-1">
                   <span>Min Mistakes:</span>
                   <input
                     type="number"
@@ -301,13 +302,13 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                     value={minMistakeCount}
                     onChange={(e) => onMinMistakeCountChange(Number(e.target.value))}
                     aria-label="Min Mistakes"
-                    className="w-14 bg-slate-900 border border-slate-800 rounded px-1.5 py-0.5 text-emerald-400 font-mono text-[11px] outline-none focus:border-emerald-500"
+                    className="w-14 bg-slate-900 border border-slate-800 rounded px-1.5 py-0.5 text-emerald-400 text-caption outline-none focus:border-emerald-500"
                   />
                 </label>
                 <button
                   type="button"
                   onClick={onApplySettings}
-                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-md transition cursor-pointer"
+                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-caption font-bold rounded-md transition cursor-pointer"
                 >
                   Apply
                 </button>
@@ -316,7 +317,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
               {/* Timed Training */}
               <div className="flex flex-col gap-2 bg-slate-950 px-3 py-2 rounded-xl border border-slate-800">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  <span className="text-caption font-bold text-slate-400 uppercase tracking-wider">
                     Timed Training
                   </span>
                   <div className="flex bg-slate-900 p-0.5 rounded-xl border border-slate-800">
@@ -331,7 +332,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                         key={option.label}
                         type="button"
                         onClick={() => onTimerModeChange?.(option.key)}
-                        className={`px-2 py-0.5 text-[11px] font-bold rounded-lg transition cursor-pointer ${
+                        className={`px-2 py-0.5 text-caption font-bold rounded-lg transition cursor-pointer ${
                           timerMode === option.key
                             ? 'bg-emerald-600 text-white shadow-sm'
                             : 'text-slate-400 hover:text-slate-200'
@@ -343,13 +344,13 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                   </div>
                 </div>
                 {timerMode === 'COUNTDOWN' && (
-                  <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-300">
+                  <label className="flex items-center gap-1.5 text-caption font-semibold text-slate-300">
                     <span>Allowed time:</span>
                     <select
                       value={timerAllowedMs}
                       onChange={(e) => onTimerAllowedMsChange?.(Number(e.target.value))}
                       aria-label="Countdown allowed time"
-                      className="bg-slate-900 border border-slate-800 rounded px-1.5 py-0.5 text-emerald-400 font-mono text-[11px] outline-none focus:border-emerald-500"
+                      className="bg-slate-900 border border-slate-800 rounded px-1.5 py-0.5 text-emerald-400 text-caption outline-none focus:border-emerald-500"
                     >
                       <option value={15000}>15s</option>
                       <option value={30000}>30s</option>
@@ -359,7 +360,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                   </label>
                 )}
                 {timerSubmissionError && (
-                  <span className="text-[11px] font-semibold text-red-400">
+                  <span className="text-caption font-semibold text-red-400">
                     {timerSubmissionError}
                   </span>
                 )}
@@ -373,17 +374,17 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
         <div className="border-b border-slate-800 pb-2.5 flex items-center justify-between gap-2">
           <div className="space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-bold text-amber-400 uppercase tracking-wider">
+              <span className="text-caption font-bold text-amber-400 uppercase tracking-wider">
                 Decision Timing
               </span>
               {puzzle.longDecisionContext?.timeControl && (
-                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                <span className="text-caption font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
                   {puzzle.longDecisionContext.timeControl}
                 </span>
               )}
               {puzzle.longDecisionContext?.severity && (
                 <span
-                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                  className={`text-caption font-bold px-1.5 py-0.5 rounded border ${
                     puzzle.longDecisionContext.severity === 'CRITICAL'
                       ? 'bg-rose-950/70 border-rose-800 text-rose-300'
                       : puzzle.longDecisionContext.severity === 'SIGNIFICANT'
@@ -391,27 +392,27 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                       : 'bg-emerald-950/70 border-emerald-800 text-emerald-300'
                   }`}
                 >
-                  {puzzle.longDecisionContext.severity}
+                  {decisionSeverityLabel(puzzle.longDecisionContext.severity)}
                 </span>
               )}
             </div>
             {isEvaluatedFeedback(feedback) && puzzle.longDecisionContext ? (
-              <div className="text-sm font-semibold text-white flex items-center gap-2 flex-wrap">
+              <div className="text-body font-semibold text-white flex items-center gap-2 flex-wrap">
                 <span>
                   Played:{' '}
-                  <span className="font-bold text-emerald-300 font-mono">
+                  <span data-mono className="font-bold text-emerald-300">
                     {puzzle.longDecisionContext?.movePlayed || '—'}
                   </span>
                 </span>
                 {puzzle.longDecisionContext?.decisionTimeMs != null && (
-                  <span className="text-xs text-slate-400 font-normal">
+                  <span className="text-caption text-slate-400 font-normal">
                     ({formatTimerMs(puzzle.longDecisionContext.decisionTimeMs)})
                   </span>
                 )}
               </div>
             ) : (
-              <p className="text-xs text-slate-400">
-                Critical game moment — find the best continuation under clock pressure.
+              <p className="text-caption text-slate-400">
+                Key game moment — find the best continuation under clock pressure.
               </p>
             )}
           </div>
@@ -421,7 +422,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                 href={puzzle.longDecisionContext.gameUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="text-xs font-semibold text-slate-400 hover:text-emerald-400 flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                className="text-caption font-semibold text-slate-400 hover:text-emerald-400 flex items-center gap-1.5 transition cursor-pointer shrink-0"
               >
                 <span>Open game</span>
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -432,7 +433,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                 type="button"
                 onClick={onExitExploration}
                 title="Exit Exploration"
-                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer shrink-0"
+                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer shrink-0"
               >
                 <LogOut className="w-3.5 h-3.5 text-slate-400" />
                 <span>Exit</span>
@@ -443,10 +444,10 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
       ) : isSimilarPosition ? (
         <div className="border-b border-slate-800 pb-2.5 flex items-center justify-between gap-2">
           <div>
-            <span className="text-xs font-bold text-indigo-400 uppercase tracking-wider">
+            <span className="text-caption font-bold text-indigo-400 uppercase tracking-wider">
               Similar Position Exploration
             </span>
-            <h2 className="text-base font-bold text-white mt-0.5">
+            <h2 className="text-emphasis font-bold text-white mt-0.5">
               Matching Structure Practice
             </h2>
           </div>
@@ -455,7 +456,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
               type="button"
               onClick={onExitExploration}
               title="Exit Exploration"
-              className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer shrink-0"
+              className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer shrink-0"
             >
               <LogOut className="w-3.5 h-3.5 text-slate-400" />
               <span>Exit</span>
@@ -465,10 +466,10 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
       ) : isSuppliedPosition ? (
         <div className="border-b border-slate-800 pb-2.5 flex items-center justify-between gap-2">
           <div>
-            <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
+            <span className="text-caption font-bold text-emerald-400 uppercase tracking-wider">
               Supplied Position Exploration
             </span>
-            <h2 className="text-base font-bold text-white mt-0.5">
+            <h2 className="text-emphasis font-bold text-white mt-0.5">
               Custom Position
             </h2>
           </div>
@@ -477,7 +478,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
               type="button"
               onClick={onExitExploration}
               title="Exit Exploration"
-              className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer shrink-0"
+              className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer shrink-0"
             >
               <LogOut className="w-3.5 h-3.5 text-slate-400" />
               <span>Exit</span>
@@ -487,10 +488,10 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
       ) : (
         <div className="border-b border-slate-800 pb-2.5 flex items-center justify-between gap-2">
           <div>
-            <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
+            <span className="text-caption font-bold text-emerald-400 uppercase tracking-wider">
               Target Opening Weakness
             </span>
-            <h2 className="text-base font-bold text-white mt-0.5">
+            <h2 className="text-emphasis font-bold text-white mt-0.5">
               {puzzle.openingTitle}
             </h2>
           </div>
@@ -498,7 +499,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
             <button
               type="button"
               onClick={() => setShowGameModal(true)}
-              className="text-xs font-semibold text-slate-400 hover:text-emerald-400 flex items-center gap-1.5 transition cursor-pointer shrink-0"
+              className="text-caption font-semibold text-slate-400 hover:text-emerald-400 flex items-center gap-1.5 transition cursor-pointer shrink-0"
             >
               <span>View Games ({puzzle.gameUrls.length})</span>
               <ExternalLink className="w-3.5 h-3.5" />
@@ -509,8 +510,8 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
 
       {/* Timed Training live badge */}
       {Boolean(timerMode) && (
-        <div
-          className={`flex items-center justify-center gap-1.5 py-1.5 rounded-xl border text-sm font-mono font-bold ${
+        <div data-mono
+          className={`flex items-center justify-center gap-1.5 py-1.5 rounded-xl border text-body font-bold ${
             timerExpired
               ? 'bg-red-950/60 border-red-800 text-red-400'
               : 'bg-slate-950 border-slate-800 text-emerald-400'
@@ -519,18 +520,18 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
           <Timer className="w-3.5 h-3.5" />
           <span>{formatTimerMs(timerElapsedMs)}</span>
           {timerMode === 'COUNTDOWN' && (
-            <span className="text-slate-500 font-sans font-normal text-[11px]">
+            <span className="text-slate-500 font-sans font-normal text-caption">
               / {formatTimerMs(timerAllowedMs)}
             </span>
           )}
-          {timerExpired && <span className="ml-1 text-[11px]">Time&apos;s up</span>}
+          {timerExpired && <span className="ml-1 text-caption">Time&apos;s up</span>}
         </div>
       )}
 
       {/* Dynamic Feedback / Success Card */}
       {!isExplorationActive && (
         feedback.status === 'EVALUATING' ? (
-          <div className="p-3.5 bg-slate-950/80 border border-indigo-500/40 rounded-2xl space-y-2 text-xs text-indigo-300 animate-pulse">
+          <div className="p-3.5 bg-slate-950/80 border border-indigo-500/40 rounded-2xl space-y-2 text-caption text-indigo-300 animate-pulse">
             <div className="flex items-center space-x-2 font-bold text-indigo-200">
               <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
               <span>Evaluating move...</span>
@@ -540,7 +541,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
             </p>
           </div>
         ) : feedback.status === 'EVALUATION_ERROR' ? (
-          <div className="p-3.5 bg-rose-950/40 border border-rose-500/50 rounded-2xl space-y-2 text-xs text-rose-300">
+          <div className="p-3.5 bg-rose-950/40 border border-rose-500/50 rounded-2xl space-y-2 text-caption text-rose-300">
             <div className="flex items-center space-x-2 font-bold text-rose-200">
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
               <span>Move Evaluation Failed</span>
@@ -568,10 +569,10 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
               <Trophy className="w-4 h-4 text-emerald-400 animate-bounce" />
             </div>
             <div>
-              <h4 className="font-bold text-sm text-emerald-200">
+              <h4 className="font-bold text-body text-emerald-200">
                 {feedback.lastMove === puzzle.targetMove ? 'Puzzle Solved! 🎉' : 'Good Move! 👍'}
               </h4>
-              <p className="text-xs text-emerald-300/90">
+              <p className="text-caption text-emerald-300/90">
                 {feedback.lastMove === puzzle.targetMove ? (
                   <>
                     <span className="font-bold text-white">{feedback.lastMove}</span> is the best move!
@@ -587,7 +588,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
 
           <p
             data-testid="puzzle-locked-notice"
-            className="text-xs text-emerald-200/80 bg-slate-950/50 border border-emerald-500/20 rounded-xl px-3 py-2"
+            className="text-caption text-emerald-200/80 bg-slate-950/50 border border-emerald-500/20 rounded-xl px-3 py-2"
           >
             Decision complete. This puzzle is a single move, so the board is locked.
             {onEnterExploration
@@ -608,14 +609,14 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
             });
             if (!comparison) return null;
             return (
-              <div className="bg-slate-950/70 border border-amber-500/30 rounded-xl p-3 space-y-2 text-xs text-amber-300">
+              <div className="bg-slate-950/70 border border-amber-500/30 rounded-xl p-3 space-y-2 text-caption text-amber-300">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center space-x-2 font-bold text-amber-200">
                     <Clock className="w-4 h-4 text-amber-400 shrink-0" />
                     <span>{comparison.title}</span>
                   </div>
                   {comparison.originalQuality && (
-                    <span className="text-[10px] font-semibold bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/20">
+                    <span className="text-caption font-semibold bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/20">
                       Game: {puzzle.longDecisionContext.movePlayed} ({comparison.originalQuality.toLowerCase()})
                     </span>
                   )}
@@ -624,7 +625,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                   {comparison.message}
                 </p>
                 {comparison.durationComparison && (
-                  <p className="text-slate-400 text-[11px] font-mono border-t border-slate-800/80 pt-1.5">
+                  <p data-mono className="text-slate-400 text-caption border-t border-slate-800/80 pt-1.5">
                     {comparison.durationComparison}
                   </p>
                 )}
@@ -634,13 +635,13 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
 
           {/* Historical Mistakes List Displayed Even on Correct Move */}
           {puzzle.movesPlayed && puzzle.movesPlayed.length > 0 && (
-            <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 space-y-2 text-xs text-amber-300">
+            <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 space-y-2 text-caption text-amber-300">
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-2 font-bold text-amber-200">
                   <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
                   <span>Your Decisions in Source Games</span>
                 </div>
-                <span className="text-[10px] font-semibold bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/20">
+                <span className="text-caption font-semibold bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/20">
                   {puzzle.mistakeCount} total errors
                 </span>
               </div>
@@ -655,15 +656,15 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                     key={idx}
                     className="flex items-center justify-between bg-slate-950/50 hover:bg-slate-950/80 px-2.5 py-1 rounded-lg border border-amber-500/20 transition"
                   >
-                    <div className="flex items-center space-x-2 font-mono">
-                      <span className="font-bold text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20">
+                    <div className="flex items-center space-x-2">
+                      <span data-mono className="font-bold text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20">
                         {mistake.move}
                       </span>
-                      <span className="text-slate-400 text-[11px]">
+                      <span className="text-slate-400 text-caption">
                         ({mistake.timesPlayed} {mistake.timesPlayed === 1 ? 'game' : 'games'})
                       </span>
                     </div>
-                    <div className="text-amber-400/90 font-mono text-[11px] font-semibold">
+                    <div data-mono className="text-amber-400/90 text-caption font-semibold">
                       -{formatPawnLoss(mistake.averageLoss)} pawns
                     </div>
                   </div>
@@ -678,14 +679,14 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onEnterExploration()}
-                  className="flex-1 py-2.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold text-xs rounded-xl transition border border-amber-500/30 flex items-center justify-center space-x-1.5 cursor-pointer shadow-sm"
+                  className="flex-1 py-2.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold text-caption rounded-xl transition border border-amber-500/30 flex items-center justify-center space-x-1.5 cursor-pointer shadow-sm"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-amber-400" />
                   <span>Continue Exploration →</span>
                 </button>
               )}
               {renderBlindfoldEntry(
-                'flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer',
+                'flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer',
                 'w-3.5 h-3.5 text-slate-300',
               )}
             </div>
@@ -695,7 +696,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
               {onPreviousPuzzle && (
                 <button
                   onClick={onPreviousPuzzle}
-                  className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer"
+                  className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span>Prev Puzzle</span>
@@ -703,10 +704,10 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
               )}
               <button
                 onClick={onNextPuzzle}
-                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl transition shadow-lg shadow-emerald-900/50 flex items-center justify-center space-x-1.5 group cursor-pointer"
+                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-caption rounded-xl transition shadow-lg shadow-emerald-900/50 flex items-center justify-center space-x-1.5 group cursor-pointer"
               >
                 <span>Next Puzzle</span>
-                <span className="text-[10px] font-normal text-emerald-200 bg-emerald-700/60 px-1.5 py-0.5 rounded">
+                <span className="text-caption font-normal text-emerald-200 bg-emerald-700/60 px-1.5 py-0.5 rounded">
                   Enter ↵
                 </span>
                 <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition" />
@@ -719,7 +720,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                   type="button"
                   onClick={onExitExploration}
                   title="Exit Exploration"
-                  className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer"
+                  className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5 text-slate-400" />
                   <span>{returnDestinationLabel ? `Return to ${returnDestinationLabel}` : 'Exit'}</span>
@@ -733,8 +734,8 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
           <div className="flex items-start space-x-3 p-3.5 bg-amber-500/15 border border-amber-500/40 rounded-xl text-amber-300 animate-in fade-in duration-200">
             <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <h4 className="font-bold text-sm text-amber-200">Recurring Weakness Detected!</h4>
-              <p className="text-xs mt-0.5 text-amber-300/90">
+              <h4 className="font-bold text-body text-amber-200">Recurring Weakness Detected!</h4>
+              <p className="text-caption mt-0.5 text-amber-300/90">
                 You played <span className="font-bold text-white">{feedback.lastMove}</span> in{' '}
                 <span className="font-bold text-white">
                   {feedback.historicalInfo?.timesPlayed}{' '}
@@ -757,14 +758,14 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onEnterExploration(undefined, feedback.lastMove)}
-                  className="flex-1 py-2 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold text-xs rounded-xl transition border border-amber-500/30 flex items-center justify-center space-x-1.5 cursor-pointer"
+                  className="flex-1 py-2 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold text-caption rounded-xl transition border border-amber-500/30 flex items-center justify-center space-x-1.5 cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-amber-400" />
                   <span>Explore this decision</span>
                 </button>
               )}
               {renderBlindfoldEntry(
-                'flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer',
+                'flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer',
                 'w-3.5 h-3.5 text-slate-300',
               )}
             </div>
@@ -775,13 +776,13 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
           <div className="flex items-start space-x-3 p-3.5 bg-rose-500/15 border border-rose-500/40 rounded-xl text-rose-300 animate-in fade-in duration-200">
             <XCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
             <div>
-              <h4 className="font-bold text-sm text-rose-200">Not the Recommended Move</h4>
-              <p className="text-xs mt-0.5 text-rose-300/90">
+              <h4 className="font-bold text-body text-rose-200">Not the Recommended Move</h4>
+              <p className="text-caption mt-0.5 text-rose-300/90">
                 <span className="font-bold text-white">{feedback.lastMove}</span> is not the recommended move.
                 {typeof feedback.evalLoss === 'number' &&
                   ` It loses ${formatPawnLoss(feedback.evalLoss)} pawns compared with the best move.`}
               </p>
-              <p className="text-xs mt-1 text-rose-200/80">{RETRY_GUIDANCE}</p>
+              <p className="text-caption mt-1 text-rose-200/80">{RETRY_GUIDANCE}</p>
             </div>
           </div>
 
@@ -798,14 +799,14 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
             });
             if (!comparison) return null;
             return (
-              <div className="bg-slate-950/70 border border-amber-500/30 rounded-xl p-3 space-y-2 text-xs text-amber-300 mt-2">
+              <div className="bg-slate-950/70 border border-amber-500/30 rounded-xl p-3 space-y-2 text-caption text-amber-300 mt-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center space-x-2 font-bold text-amber-200">
                     <Clock className="w-4 h-4 text-amber-400 shrink-0" />
                     <span>{comparison.title}</span>
                   </div>
                   {comparison.originalQuality && (
-                    <span className="text-[10px] font-semibold bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/20">
+                    <span className="text-caption font-semibold bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/20">
                       Game: {puzzle.longDecisionContext.movePlayed} ({comparison.originalQuality.toLowerCase()})
                     </span>
                   )}
@@ -814,7 +815,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                   {comparison.message}
                 </p>
                 {comparison.durationComparison && (
-                  <p className="text-slate-400 text-[11px] font-mono border-t border-slate-800/80 pt-1.5">
+                  <p data-mono className="text-slate-400 text-caption border-t border-slate-800/80 pt-1.5">
                     {comparison.durationComparison}
                   </p>
                 )}
@@ -833,7 +834,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onEnterExploration(undefined, feedback.lastMove)}
-                    className="flex-1 py-2 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold text-xs rounded-xl transition border border-rose-500/30 flex items-center justify-center space-x-1.5 cursor-pointer"
+                    className="flex-1 py-2 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold text-caption rounded-xl transition border border-rose-500/30 flex items-center justify-center space-x-1.5 cursor-pointer"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-rose-400" />
                     <span>Explore this decision</span>
@@ -844,14 +845,14 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                     type="button"
                     onClick={onExitExploration}
                     title="Exit Exploration"
-                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer"
+                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer"
                   >
                     <LogOut className="w-3.5 h-3.5 text-slate-400" />
                     <span>Exit</span>
                   </button>
                 )}
                 {renderBlindfoldEntry(
-                  'flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer',
+                  'flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer',
                   'w-3.5 h-3.5 text-slate-300'
                 )}
               </div>
@@ -862,7 +863,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
         <div className="flex items-center space-x-3 p-3 bg-slate-950/60 border border-slate-800/80 rounded-xl text-slate-400">
           <HelpCircle className="w-4 h-4 text-slate-400 shrink-0" />
           <div>
-            <p className="text-xs">
+            <p className="text-caption">
               {isLongDecision
                 ? `Find ${promptColor} best move. Can you improve upon your game decision under timing pressure?`
                 : isSimilarPosition
@@ -871,7 +872,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                 ? `Find ${promptColor} best move in this position.`
                 : `Find ${promptColor} best move or an acceptable alternative to fix your opening habit.`}
             </p>
-            <p className="text-[11px] text-slate-500 mt-0.5">One move completes this puzzle.</p>
+            <p className="text-caption text-slate-500 mt-0.5">One move completes this puzzle.</p>
           </div>
         </div>
       ))}
@@ -915,7 +916,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
       )}
 
       {attemptCountState.status !== 'hidden' && weaknessBacked && (
-        <section aria-label="Your puzzle attempts" aria-live="polite" className="rounded-xl border border-slate-700 bg-slate-950 p-3 text-sm">
+        <section aria-label="Your puzzle attempts" aria-live="polite" className="rounded-xl border border-slate-700 bg-slate-950 p-3 text-body">
           {attemptCountState.status === 'loaded' ? (
             <div className="flex flex-wrap gap-x-6 gap-y-1 font-semibold">
               <p className="text-amber-300">Failed: {attemptCountState.failedCount}</p>
@@ -926,15 +927,15 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
           ) : (
             <div className="flex items-center justify-between gap-2">
               <p className="text-amber-300">Your attempt counts are unavailable.</p>
-              <button type="button" onClick={onReloadAttemptCount} className="text-xs font-semibold text-emerald-300 underline">
+              <button type="button" onClick={onReloadAttemptCount} className="text-caption font-semibold text-emerald-300 underline">
                 Retry counts
               </button>
             </div>
           )}
-          <p className="mt-1 text-xs text-slate-500">Your submitted answers to this puzzle.</p>
-          {attemptRecording && <p className="mt-2 text-xs text-slate-400">Recording your answer...</p>}
+          <p className="mt-1 text-caption text-slate-500">Your submitted answers to this puzzle.</p>
+          {attemptRecording && <p className="mt-2 text-caption text-slate-400">Recording your answer...</p>}
           {pendingAttempts.map((attempt, index) => (
-            <div key={attempt.id} className="mt-2 flex items-center justify-between gap-2 text-xs">
+            <div key={attempt.id} className="mt-2 flex items-center justify-between gap-2 text-caption">
               <p className="text-amber-300">{attempt.retryable
                 ? 'Could not confirm this answer was recorded.'
                 : 'This answer could not be recorded. Reload to check your saved counts.'}</p>
@@ -952,16 +953,16 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
       {/* Stats Pill Badges */}
       {weaknessBacked && <div className="grid grid-cols-2 gap-2 py-0.5">
         <div className="bg-slate-950 p-2 rounded-xl border border-slate-800 text-center">
-          <div className="text-[11px] font-semibold text-slate-400">Mistake Rate</div>
-          <div className="text-xs font-bold text-amber-400 mt-0.5 flex items-center justify-center gap-1">
+          <div className="text-caption font-semibold text-slate-400">Mistake Rate</div>
+          <div className="text-caption font-bold text-amber-400 mt-0.5 flex items-center justify-center gap-1">
             <Flame className="w-3.5 h-3.5 text-amber-500" />
             {formatDecimal(puzzle.mistakeRate, 1)}%
           </div>
         </div>
 
         <div className="bg-slate-950 p-2 rounded-xl border border-slate-800 text-center">
-          <div className="text-[11px] font-semibold text-slate-400">Times Reached</div>
-          <div className="text-xs font-bold text-slate-200 mt-0.5">
+          <div className="text-caption font-semibold text-slate-400">Times Reached</div>
+          <div className="text-caption font-bold text-slate-200 mt-0.5">
             {puzzle.timesReached} games
           </div>
         </div>

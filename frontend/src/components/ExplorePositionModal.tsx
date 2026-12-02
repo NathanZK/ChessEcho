@@ -103,16 +103,16 @@ export const ExplorePositionModal: React.FC<ExplorePositionModalProps> = ({
       >
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
-            <h2 id="explore-position-title" className="text-xl font-bold text-white">
+            <h2 id="explore-position-title" className="text-section font-bold text-white">
               Explore a position
             </h2>
-            <p className="mt-1 text-sm text-slate-400">
+            <p className="mt-1 text-body text-slate-400">
               Provide a FEN or choose a position from a PGN game.
             </p>
           </div>
           <button
             aria-label="Close dialog"
-            className="rounded-lg px-2 py-1 text-xl leading-none text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg px-2 py-1 text-section leading-none text-slate-400 hover:bg-slate-800 hover:text-white"
             onClick={onClose}
             type="button"
           >
@@ -124,7 +124,7 @@ export const ExplorePositionModal: React.FC<ExplorePositionModalProps> = ({
           {(['fen', 'pgn'] as const).map((mode) => (
             <button
               aria-selected={inputMode === mode}
-              className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
+              className={`rounded-lg px-4 py-2 text-body font-semibold transition ${
                 inputMode === mode
                   ? 'bg-emerald-600 text-white'
                   : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
@@ -141,12 +141,12 @@ export const ExplorePositionModal: React.FC<ExplorePositionModalProps> = ({
 
         {inputMode === 'fen' ? (
           <form className="space-y-4" onSubmit={handleFenSubmit}>
-            <label className="block text-sm font-medium text-slate-200" htmlFor="position-fen">
+            <label className="block text-body font-medium text-slate-200" htmlFor="position-fen">
               FEN
             </label>
-            <textarea
+            <textarea data-mono
               autoFocus
-              className="min-h-24 w-full resize-y rounded-xl border border-slate-700 bg-slate-950 p-3 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+              className="min-h-24 w-full resize-y rounded-xl border border-slate-700 bg-slate-950 p-3 text-body text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
               id="position-fen"
               onChange={(event) => {
                 setFenInput(event.target.value);
@@ -155,10 +155,10 @@ export const ExplorePositionModal: React.FC<ExplorePositionModalProps> = ({
               placeholder="Paste a FEN position"
               value={fenInput}
             />
-            {error && <p className="text-sm text-rose-300" role="alert">{error}</p>}
+            {error && <p className="text-body text-rose-300" role="alert">{error}</p>}
             <div className="flex justify-end">
               <button
-                className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-500"
+                className="rounded-xl bg-emerald-600 px-5 py-2.5 text-body font-bold text-white transition hover:bg-emerald-500"
                 type="submit"
               >
                 Continue from FEN
@@ -167,11 +167,11 @@ export const ExplorePositionModal: React.FC<ExplorePositionModalProps> = ({
           </form>
         ) : (
           <form className="space-y-4" onSubmit={handlePgnFormSubmit}>
-            <label className="block text-sm font-medium text-slate-200" htmlFor="position-pgn">
+            <label className="block text-body font-medium text-slate-200" htmlFor="position-pgn">
               PGN
             </label>
-            <textarea
-              className="min-h-36 w-full resize-y rounded-xl border border-slate-700 bg-slate-950 p-3 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+            <textarea data-mono
+              className="min-h-36 w-full resize-y rounded-xl border border-slate-700 bg-slate-950 p-3 text-body text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
               id="position-pgn"
               onChange={(event) => {
                 setPgnInput(event.target.value);
@@ -182,17 +182,17 @@ export const ExplorePositionModal: React.FC<ExplorePositionModalProps> = ({
               placeholder="Paste one game's PGN"
               value={pgnInput}
             />
-            {error && <p className="text-sm text-rose-300" role="alert">{error}</p>}
+            {error && <p className="text-body text-rose-300" role="alert">{error}</p>}
             {plies.length > 0 && (
               <div>
                 <label
-                  className="mb-1.5 block text-sm font-medium text-slate-200"
+                  className="mb-1.5 block text-body font-medium text-slate-200"
                   htmlFor="position-pgn-ply"
                 >
                   Choose a position
                 </label>
                 <select
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-sm text-slate-100 focus:border-emerald-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-body text-slate-100 focus:border-emerald-500 focus:outline-none"
                   id="position-pgn-ply"
                   onChange={(event) => setSelectedPly(event.target.value)}
                   value={selectedPly}
@@ -207,7 +207,7 @@ export const ExplorePositionModal: React.FC<ExplorePositionModalProps> = ({
             )}
             <div className="flex justify-end gap-2">
               <button
-                className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-500"
+                className="rounded-xl bg-emerald-600 px-5 py-2.5 text-body font-bold text-white transition hover:bg-emerald-500"
                 type="submit"
               >
                 {plies.length === 0 ? 'Load PGN' : 'Continue from this position'}

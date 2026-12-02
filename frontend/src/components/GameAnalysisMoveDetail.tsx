@@ -9,7 +9,8 @@ import type {
   GameAnalysisResponse,
   SimilarPositionResult,
 } from '../services/api';
-import { formatEvaluation } from '../utils/gameAnalysisFilters';
+import { DEFAULT_EVAL_LOSS_THRESHOLD, formatEvaluation } from '../utils/gameAnalysisFilters';
+import { decisionSeverityLabel } from '../utils/severityNames';
 
 export type SimilarPositionMatch = SimilarPositionResult;
 
@@ -51,14 +52,14 @@ const SimilarPositionCard: React.FC<SimilarPositionCardProps> = ({
       <div className="w-28 h-28 shrink-0 rounded overflow-hidden border border-outline-variant">
         <ChessBoardView fen={match.fen} boardOrientation={boardOrientation} />
       </div>
-      <div className="flex-1 min-w-0 text-xs">
+      <div className="flex-1 min-w-0 text-caption">
         <div className="flex items-center justify-between gap-2 mb-1">
           <span className="font-bold text-on-surface truncate">
             {occ?.opponentUsername ? `vs. ${occ.opponentUsername}` : 'Historical Position'}
           </span>
           <span className="font-semibold text-primary">Score: {match.score.toFixed(2)}</span>
         </div>
-        <div className="text-[11px] text-on-surface-variant space-y-0.5">
+        <div className="text-caption text-on-surface-variant space-y-0.5">
           {moveNumber !== null && <div>Move {moveNumber}</div>}
           {occ && (
             <div>
@@ -69,7 +70,7 @@ const SimilarPositionCard: React.FC<SimilarPositionCardProps> = ({
           )}
         </div>
         {isAlsoOtherMode && (
-          <span className="inline-block mt-1 px-1.5 py-0.5 text-[10px] bg-secondary-container text-on-secondary-container rounded font-medium">
+          <span className="inline-block mt-1 px-1.5 py-0.5 text-caption bg-secondary-container text-on-secondary-container rounded font-medium">
             Structural & Dynamic
           </span>
         )}
@@ -78,7 +79,7 @@ const SimilarPositionCard: React.FC<SimilarPositionCardProps> = ({
         <button
           type="button"
           onClick={() => onPractice(match)}
-          className="px-3 py-1.5 bg-primary text-on-primary font-semibold rounded text-xs hover:bg-primary/90 transition cursor-pointer"
+          className="px-3 py-1.5 bg-primary text-on-primary font-semibold rounded text-caption hover:bg-primary/90 transition cursor-pointer"
         >
           Practice
         </button>
@@ -110,7 +111,7 @@ const SimilaritySectionBody: React.FC<SimilaritySectionBodyProps> = ({
 }) => {
   if (isLoading) {
     return (
-      <div className="py-4 text-center text-xs text-on-surface-variant flex items-center justify-center gap-2">
+      <div className="py-4 text-center text-caption text-on-surface-variant flex items-center justify-center gap-2">
         <Loader2 className="w-4 h-4 animate-spin text-primary" />
         <span>Searching {mode.toLowerCase()} similar positions...</span>
       </div>
@@ -118,7 +119,7 @@ const SimilaritySectionBody: React.FC<SimilaritySectionBodyProps> = ({
   }
   if (error) {
     return (
-      <div className="py-2 text-center text-xs text-error">
+      <div className="py-2 text-center text-caption text-error">
         <span>{error}</span>
         <button
           type="button"
@@ -132,7 +133,7 @@ const SimilaritySectionBody: React.FC<SimilaritySectionBodyProps> = ({
   }
   if (results && results.length === 0) {
     return (
-      <div className="py-3 text-center text-xs text-on-surface-variant">
+      <div className="py-3 text-center text-caption text-on-surface-variant">
         No {mode.toLowerCase()} similar positions found in your other games.
       </div>
     );
@@ -190,7 +191,7 @@ const SimilaritySection: React.FC<SimilaritySectionProps> = ({
         type="button"
         aria-label={`${title} / ${searchLabel}${countLabel}`}
         onClick={onToggle}
-        className="w-full flex items-center justify-between p-3 bg-surface-container hover:bg-surface-container-high transition text-xs font-semibold text-on-surface cursor-pointer"
+        className="w-full flex items-center justify-between p-3 bg-surface-container hover:bg-surface-container-high transition text-caption font-semibold text-on-surface cursor-pointer"
       >
         <span className="flex items-center gap-2">
           {isExpanded ? (
@@ -201,7 +202,7 @@ const SimilaritySection: React.FC<SimilaritySectionProps> = ({
           <span>{title}</span>
         </span>
         {results && (
-          <span className="px-2 py-0.5 rounded-full bg-primary/20 text-primary font-bold text-[11px]">
+          <span className="px-2 py-0.5 rounded-full bg-primary/20 text-primary font-bold text-caption">
             {results.length}
           </span>
         )}
@@ -227,7 +228,7 @@ const SimilaritySection: React.FC<SimilaritySectionProps> = ({
 
 const MoveHeaderAndMetrics: React.FC<{ activePly: AnalyzedPly; evalLossThreshold?: number }> = ({
   activePly,
-  evalLossThreshold = 0.8,
+  evalLossThreshold = DEFAULT_EVAL_LOSS_THRESHOLD,
 }) => {
   const isMistake =
     activePly.evalLoss !== null &&
@@ -238,22 +239,22 @@ const MoveHeaderAndMetrics: React.FC<{ activePly: AnalyzedPly; evalLossThreshold
     <>
       <div className="flex items-start justify-between pb-3 border-b border-outline-variant mb-4">
         <div>
-          <h3 className="text-base font-bold text-on-surface flex items-center gap-2">
+          <h3 className="text-emphasis font-bold text-on-surface flex items-center gap-2">
             <span>Ply {activePly.plyNumber}:</span>
             <span className="text-primary">{activePly.movePlayed}</span>
           </h3>
-          <span className="text-xs text-on-surface-variant">Played by {activePly.playerColor}</span>
+          <span className="text-caption text-on-surface-variant">Played by {activePly.playerColor}</span>
         </div>
 
         <div className="text-right">
-          <span className="text-xs text-on-surface-variant block">
+          <span className="text-caption text-on-surface-variant block">
             {isMistake ? 'Eval Loss:' : 'Move Note:'}
           </span>
-          <span className={`text-sm font-bold ${isMistake ? 'text-error' : 'text-primary'}`}>
+          <span className={`text-body font-bold ${isMistake ? 'text-error' : 'text-primary'}`}>
             {isMistake
               ? `${activePly.evalLoss !== null && activePly.evalLoss !== undefined ? activePly.evalLoss.toFixed(2) : '0.00'} pawns`
               : activePly.decisionSeverity
-                ? `Timing Observation (${activePly.decisionSeverity})`
+                ? `Timing Observation (${decisionSeverityLabel(activePly.decisionSeverity)})`
                 : 'Good Move'}
           </span>
         </div>
@@ -261,27 +262,27 @@ const MoveHeaderAndMetrics: React.FC<{ activePly: AnalyzedPly; evalLossThreshold
 
       <div className="grid grid-cols-3 gap-3 mb-4">
         <div className="p-2.5 bg-surface-container rounded border border-outline-variant">
-          <span className="text-[10px] text-on-surface-variant block uppercase">Position Eval</span>
-          <span className="text-sm font-bold text-on-surface">
+          <span className="text-caption text-on-surface-variant block uppercase">Position Eval</span>
+          <span className="text-body font-bold text-on-surface">
             {formatEvaluation(activePly.evalCp)}
           </span>
         </div>
         <div className="p-2.5 bg-surface-container rounded border border-outline-variant">
-          <span className="text-[10px] text-on-surface-variant block uppercase">Best Engine Move</span>
-          <span className="text-sm font-bold text-primary">
+          <span className="text-caption text-on-surface-variant block uppercase">Best Engine Move</span>
+          <span className="text-body font-bold text-primary">
             {activePly.bestMove || '-'} ({formatEvaluation(activePly.bestEvalCp)})
           </span>
         </div>
         <div className="p-2.5 bg-surface-container rounded border border-outline-variant">
-          <span className="text-[10px] text-on-surface-variant block uppercase">Decision Time</span>
-          <span className="text-sm font-bold text-on-surface">
+          <span className="text-caption text-on-surface-variant block uppercase">Decision Time</span>
+          <span className="text-body font-bold text-on-surface">
             {activePly.decisionTimeMs ? `${(activePly.decisionTimeMs / 1000).toFixed(1)}s` : '-'}
           </span>
         </div>
       </div>
 
       <div className="flex flex-col items-center justify-center p-3 mb-4 bg-surface-container rounded-lg border border-outline-variant">
-        <span className="text-[10px] text-on-surface-variant uppercase font-semibold mb-2 self-start">
+        <span className="text-caption text-on-surface-variant uppercase font-semibold mb-2 self-start">
           Pre-Move Position
         </span>
         <div className="w-56 h-56 sm:w-64 sm:h-64">
@@ -295,7 +296,7 @@ const MoveHeaderAndMetrics: React.FC<{ activePly: AnalyzedPly; evalLossThreshold
 export const GameAnalysisMoveDetail: React.FC<GameAnalysisMoveDetailProps> = ({
   activePly,
   analysis,
-  evalLossThreshold = 0.8,
+  evalLossThreshold = DEFAULT_EVAL_LOSS_THRESHOLD,
   accountId,
   guestUsername,
   onPracticeMistake,
@@ -314,9 +315,9 @@ export const GameAnalysisMoveDetail: React.FC<GameAnalysisMoveDetailProps> = ({
 
   if (!activePly) {
     return (
-      <div className="lg:col-span-7 bg-surface-container-high border border-outline-variant rounded-lg p-5 flex flex-col justify-center items-center h-64 text-center text-on-surface-variant text-xs">
+      <div className="lg:col-span-7 bg-surface-container-high border border-outline-variant rounded-lg p-5 flex flex-col justify-center items-center h-64 text-center text-on-surface-variant text-caption">
         <span>No qualifying move selected.</span>
-        <span className="text-[11px] mt-1 text-on-surface-variant/70">
+        <span className="text-caption mt-1 text-on-surface-variant/70">
           Adjust the evaluation loss or timing filters to inspect moves.
         </span>
       </div>
@@ -369,7 +370,7 @@ export const GameAnalysisMoveDetail: React.FC<GameAnalysisMoveDetailProps> = ({
           <button
             type="button"
             onClick={() => onPracticeMistake(activePly, analysis)}
-            className="px-4 py-2 bg-primary text-on-primary font-bold rounded hover:bg-primary/90 transition flex items-center gap-2 cursor-pointer shadow-sm text-xs"
+            className="px-4 py-2 bg-primary text-on-primary font-bold rounded hover:bg-primary/90 transition flex items-center gap-2 cursor-pointer shadow-sm text-caption"
           >
             <Swords className="w-4 h-4" />
             <span>{isMistake ? 'Practice this mistake' : 'Practice this position'}</span>

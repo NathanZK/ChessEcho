@@ -71,9 +71,7 @@ export async function walkMyGames(page: Page): Promise<void> {
   await pending('every game is a shared board card (F85, F109)', async () => {
     await expect(page.locator('[data-testid="board-card"]')).toHaveCount(games.content.length, { timeout: 3_000 });
   });
-  await pending('no engine name on My Games (F46)', async () => {
-    await expect(page.getByText(/Stockfish/i)).toHaveCount(0, { timeout: 3_000 });
-  });
+  await expect(page.getByText(/Stockfish/i)).toHaveCount(0);
 
   // 2. Analyse the first game: the analysis is populated and has at least one mistake, which the page shows.
   const analysed = observe<GameAnalysis>(page, /\/api\/games\/[^/]+\/analyze$/, 'POST');
@@ -128,9 +126,7 @@ export async function walkPractice(page: Page): Promise<void> {
   await pending('the puzzle is labelled with its weakness type and rank (J02 step 1; backend #888)', async () => {
     await expect(page.getByText(/(Structural|Dynamic) weakness \d+/)).toBeVisible({ timeout: 3_000 });
   });
-  await pending('no engine name or depth while solving (J02 step 1)', async () => {
-    await expect(page.getByText(/Stockfish|depth \d+/i)).toHaveCount(0, { timeout: 3_000 });
-  });
+  await expect(page.getByText(/Stockfish|depth \d+/i)).toHaveCount(0);
   const solvedBefore = (await before).data.solvedCount;
 
   // 2. Play the target move: the backend accepts it and its solved count goes up by one.

@@ -13,12 +13,12 @@ export const StructuralAlphaControl: React.FC<StructuralAlphaControlProps> = ({
 }) => {
   return (
     <div className="rounded-xl border border-outline-variant bg-surface-container-low p-3.5 space-y-2">
-      <div className="flex items-center justify-between text-xs font-mono">
+      <div className="flex items-center justify-between text-caption">
         <label htmlFor="alpha-slider" className="font-semibold text-on-surface flex items-center gap-1.5">
-          <span className="material-symbols-outlined text-primary text-sm" aria-hidden="true">tune</span>
+          <span className="material-symbols-outlined text-primary text-body" aria-hidden="true">tune</span>
           <span>Structural Weighting (&alpha; = {alpha.toFixed(2)})</span>
         </label>
-        <span className="text-on-surface-variant text-[11px]">
+        <span className="text-on-surface-variant text-caption">
           {alpha >= 0.8
             ? 'Pawn Structure Focus'
             : alpha <= 0.2
@@ -38,7 +38,7 @@ export const StructuralAlphaControl: React.FC<StructuralAlphaControlProps> = ({
         disabled={isLoading}
         className="w-full accent-primary cursor-pointer disabled:opacity-50"
       />
-      <div className="flex justify-between text-[11px] font-mono text-on-surface-variant">
+      <div className="flex justify-between text-caption text-on-surface-variant">
         <span>Piece Placement (0.0)</span>
         <span>Balanced (0.6)</span>
         <span>Pawn Structure (1.0)</span>

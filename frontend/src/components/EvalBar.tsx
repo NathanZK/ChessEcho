@@ -21,7 +21,7 @@ export const EvalBar: React.FC<EvalBarProps> = ({ evalCp = 0, isExploring = fals
       {/* Line Exploration Lock Indicator Badge */}
       {isExploring && (
         <div className="absolute top-2 inset-x-0 flex justify-center z-10 pointer-events-none">
-          <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-emerald-950/90 text-emerald-400 border border-emerald-500/40 shadow text-center leading-none">
+          <span className="text-caption font-bold px-1 py-0.5 rounded bg-emerald-950/90 text-emerald-400 border border-emerald-500/40 shadow text-center leading-none">
             🔒 EXPL
           </span>
         </div>
@@ -30,7 +30,7 @@ export const EvalBar: React.FC<EvalBarProps> = ({ evalCp = 0, isExploring = fals
       {/* Unknown Eval Badge — move has no engine data, bar is frozen */}
       {isUnknown && (
         <div className="absolute top-2 inset-x-0 flex justify-center z-10 pointer-events-none">
-          <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-slate-800/90 text-slate-400 border border-slate-600/40 shadow text-center leading-none">
+          <span className="text-caption font-bold px-1 py-0.5 rounded bg-slate-800/90 text-slate-400 border border-slate-600/40 shadow text-center leading-none">
             ? N/A
           </span>
         </div>
@@ -50,7 +50,7 @@ export const EvalBar: React.FC<EvalBarProps> = ({ evalCp = 0, isExploring = fals
 
       {/* Evaluation Text Pill Overlay */}
       <div className="absolute inset-x-0 bottom-2 flex justify-center pointer-events-none">
-        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border shadow-md font-mono ${
+        <span data-mono className={`text-caption font-bold px-1.5 py-0.5 rounded-md border shadow-md ${
           isUnknown
             ? 'bg-slate-800/90 text-slate-500 border-slate-600'
             : 'bg-slate-900/90 text-slate-100 border-slate-700'

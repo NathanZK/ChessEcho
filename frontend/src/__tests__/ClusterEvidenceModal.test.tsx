@@ -204,7 +204,7 @@ describe('ClusterEvidenceModal Component (#758)', () => {
       expect(screen.getByText('Bb5')).toBeInTheDocument();
       expect(screen.getByText(/0.85 pawns/i)).toBeInTheDocument();
       expect(screen.getByText('3.2s')).toBeInTheDocument();
-      expect(screen.getByText('NO_CONCERN')).toBeInTheDocument();
+      expect(screen.getByText('No concern')).toBeInTheDocument();
       expect(screen.getByText('Move 3 (ply 5)')).toBeInTheDocument();
     });
 

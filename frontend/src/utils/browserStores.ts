@@ -1,5 +1,7 @@
 import { AccountSummary, JobStatusResponse } from '../services/api';
 import { soundService } from '../services/soundService';
+import type { DecisionSeverityCategory } from './severityNames';
+import { DEFAULT_EVAL_LOSS_THRESHOLD } from './gameAnalysisFilters';
 
 type Listener = () => void;
 
@@ -266,7 +268,7 @@ export interface PuzzleSettings {
 
 const DEFAULT_PUZZLE_SETTINGS: PuzzleSettings = {
   colorFilter: 'BOTH',
-  minEvalLoss: 0.8,
+  minEvalLoss: DEFAULT_EVAL_LOSS_THRESHOLD,
   minMistakeCount: 3,
   soundEnabled: true,
 };
@@ -299,7 +301,7 @@ export interface GameAnalysisReturnSnapshot {
   gameId: string;
   plyNumber: number;
   evalLossThreshold: number;
-  timingFilters: ('All' | 'Minor' | 'Significant' | 'Critical' | 'None')[];
+  timingFilters: DecisionSeverityCategory[];
   expandedSections?: {
     structural?: boolean;
     dynamic?: boolean;

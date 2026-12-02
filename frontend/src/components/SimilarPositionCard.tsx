@@ -37,7 +37,7 @@ function getResultBadge(result?: string | null) {
 const OccurrenceDetails: React.FC<{ occurrence?: SimilarPositionOccurrenceDto }> = ({ occurrence }) => {
   if (!occurrence) {
     return (
-      <div className="p-4 bg-surface-container-lowest rounded-xl border border-outline-variant text-xs font-mono text-on-surface-variant italic">
+      <div className="p-4 bg-surface-container-lowest rounded-xl border border-outline-variant text-caption text-on-surface-variant italic">
         Structure matched in personal archive • Occurrence details not indexed
       </div>
     );
@@ -52,47 +52,47 @@ const OccurrenceDetails: React.FC<{ occurrence?: SimilarPositionOccurrenceDto }>
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         <div className="space-y-0.5">
-          <span className="text-[10px] font-mono text-on-surface-variant block uppercase tracking-wider">
+          <span className="text-caption text-on-surface-variant block uppercase tracking-wider">
             Played move
           </span>
-          <span className="font-mono font-bold text-sm bg-surface-container-lowest px-2.5 py-1 rounded-md text-on-surface border border-outline-variant inline-block">
+          <span data-mono className="font-bold text-body bg-surface-container-lowest px-2.5 py-1 rounded-md text-on-surface border border-outline-variant inline-block">
             {occurrence.playedMove}
           </span>
         </div>
         {badge && (
           <div className="space-y-0.5">
-            <span className="text-[10px] font-mono text-on-surface-variant block uppercase tracking-wider">
+            <span className="text-caption text-on-surface-variant block uppercase tracking-wider">
               Result
             </span>
-            <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-mono font-bold ${badge.className}`}>
-              <span className="material-symbols-outlined text-xs" aria-hidden="true">{badge.icon}</span>
+            <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-caption font-bold ${badge.className}`}>
+              <span className="material-symbols-outlined text-caption" aria-hidden="true">{badge.icon}</span>
               {badge.label}
             </span>
           </div>
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-2 text-xs font-mono bg-surface-container-lowest p-3 rounded-xl border border-outline-variant">
+      <div className="grid grid-cols-2 gap-2 text-caption bg-surface-container-lowest p-3 rounded-xl border border-outline-variant">
         <div className="truncate">
-          <span className="text-on-surface-variant text-[10px] block">Opponent</span>
+          <span className="text-on-surface-variant text-caption block">Opponent</span>
           <span className="text-on-surface font-semibold truncate block">
             {occurrence.opponentUsername || 'Anonymous'}
           </span>
         </div>
         <div>
-          <span className="text-on-surface-variant text-[10px] block">Time Control</span>
+          <span className="text-on-surface-variant text-caption block">Time Control</span>
           <span className="text-on-surface font-semibold">
             {occurrence.timeControl || 'Unknown'}
           </span>
         </div>
         <div>
-          <span className="text-on-surface-variant text-[10px] block">Move Location</span>
+          <span className="text-on-surface-variant text-caption block">Move Location</span>
           <span className="text-on-surface font-semibold">
             Ply {occurrence.plyNumber} • {occurrence.playerColor}
           </span>
         </div>
         <div>
-          <span className="text-on-surface-variant text-[10px] block">Date Played</span>
+          <span className="text-on-surface-variant text-caption block">Date Played</span>
           <span className="text-on-surface font-semibold">{playedDate}</span>
         </div>
       </div>
@@ -109,20 +109,20 @@ export const SimilarPositionCard: React.FC<SimilarPositionCardProps> = ({ result
       {/* Card Header */}
       <div className="flex items-center justify-between border-b border-outline-variant pb-3">
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold font-mono uppercase tracking-wider text-primary">
+          <span className="inline-flex items-center gap-1.5 text-caption font-bold uppercase tracking-wider text-primary">
             <span className="w-2 h-2 rounded-full bg-primary" />
             Similar Position
           </span>
-          <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-surface-container border border-outline-variant text-on-surface">
+          <span className="px-2 py-0.5 rounded text-caption font-bold bg-surface-container border border-outline-variant text-on-surface">
             {occurrence?.playerColor ?? 'WHITE'}
           </span>
         </div>
         <button
           type="button"
           onClick={() => onExplore(result.fen)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-primary/10 border border-primary/30 px-3 py-1.5 text-xs font-semibold font-mono text-primary hover:bg-primary/20 transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary/10 border border-primary/30 px-3 py-1.5 text-caption font-semibold text-primary hover:bg-primary/20 transition cursor-pointer"
         >
-          <span className="material-symbols-outlined text-sm" aria-hidden="true">explore</span>
+          <span className="material-symbols-outlined text-body" aria-hidden="true">explore</span>
           <span>Explore this position</span>
         </button>
       </div>
@@ -139,7 +139,7 @@ export const SimilarPositionCard: React.FC<SimilarPositionCardProps> = ({ result
               frameClassName="w-full h-full"
             />
           </div>
-          <div className="flex items-center justify-between text-[10px] font-mono text-on-surface-variant px-1">
+          <div className="flex items-center justify-between text-caption text-on-surface-variant px-1">
             <span>Orientation: {occurrence?.playerColor ?? 'White'}</span>
             <span>Ply {occurrence?.plyNumber ?? '-'}</span>
           </div>
@@ -151,8 +151,8 @@ export const SimilarPositionCard: React.FC<SimilarPositionCardProps> = ({ result
       </div>
 
       {/* Card Footer */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pt-3 border-t border-outline-variant text-xs">
-        <div className="font-mono text-on-surface-variant text-[11px] truncate">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pt-3 border-t border-outline-variant text-caption">
+        <div className="text-on-surface-variant text-caption truncate">
           {gameId && <span>Game ID: #{gameId}</span>}
         </div>
         <div>
@@ -163,7 +163,7 @@ export const SimilarPositionCard: React.FC<SimilarPositionCardProps> = ({ result
               platform="chesscom"
             />
           ) : (
-            <span className="text-on-surface-variant/50 font-mono text-[11px] italic">
+            <span className="text-on-surface-variant/50 text-caption italic">
               Chess.com link unavailable
             </span>
           )}

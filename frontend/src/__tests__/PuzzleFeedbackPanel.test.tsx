@@ -634,7 +634,7 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
 
       expect(screen.getByText('Decision Timing')).toBeInTheDocument();
       expect(screen.getByText('RAPID')).toBeInTheDocument();
-      expect(screen.getByText('CRITICAL')).toBeInTheDocument();
+      expect(screen.getByText('Critical')).toBeInTheDocument();
       // Pre-attempt secrecy: movePlayed and decisionTimeMs must NOT be rendered
       expect(screen.queryByText('e5')).not.toBeInTheDocument();
       expect(screen.queryByText('(0:45)')).not.toBeInTheDocument();
@@ -742,7 +742,7 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
       expect(screen.queryByText('Played:')).not.toBeInTheDocument();
       expect(screen.queryByText('a3')).not.toBeInTheDocument();
       expect(screen.queryByText('(0:45)')).not.toBeInTheDocument();
-      expect(screen.getByText('Critical game moment — find the best continuation under clock pressure.')).toBeInTheDocument();
+      expect(screen.getByText('Key game moment — find the best continuation under clock pressure.')).toBeInTheDocument();
 
       // 2. EVALUATING: strictly hidden
       rerender(

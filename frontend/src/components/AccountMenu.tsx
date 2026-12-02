@@ -98,7 +98,7 @@ export const AccountMenu: React.FC<AccountMenuProps> = ({
           role="menu"
           aria-orientation="vertical"
           tabIndex={-1}
-          className="absolute right-0 top-full mt-2 w-64 bg-surface-container-high border border-outline-variant rounded-lg shadow-xl p-3 z-50 flex flex-col space-y-2.5 text-xs font-mono"
+          className="absolute right-0 top-full mt-2 w-64 bg-surface-container-high border border-outline-variant rounded-lg shadow-xl p-3 z-50 flex flex-col space-y-2.5 text-caption"
         >
           <div className="flex flex-col space-y-1 pb-2 border-b border-outline-variant">
             <span className="text-on-surface font-semibold">

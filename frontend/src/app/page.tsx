@@ -2,6 +2,7 @@
 
 import React, { useState, useSyncExternalStore } from 'react';
 import { Header, TabType } from '@/components/Header';
+import { PageContainer } from '@/components/PageContainer';
 import type { PositionExplorationStart } from '@/components/ExplorePositionModal';
 import {
   PracticePuzzlesView,
@@ -38,6 +39,7 @@ import {
   buildSimilarPositionPracticePuzzle,
 } from '@/utils/gameAnalysisPuzzle';
 import type { DecisionSeverityCategory } from '@/utils/gameAnalysisFilters';
+import { DEFAULT_EVAL_LOSS_THRESHOLD } from '@/utils/gameAnalysisFilters';
 
 export default function Home() {
   const activeTab = useSyncExternalStore(
@@ -155,7 +157,7 @@ export default function Home() {
     puzzleSettingsStore.getServerSnapshot
   );
   const [appliedSettings, setAppliedSettings] = useState(puzzleSettingsStore.getServerSnapshot);
-  const [minEvalLoss, setMinEvalLoss] = useState<number>(0.8);
+  const [minEvalLoss, setMinEvalLoss] = useState<number>(DEFAULT_EVAL_LOSS_THRESHOLD);
   const [minMistakeCount, setMinMistakeCount] = useState<number>(3);
   const [puzzleColorFilter, setPuzzleColorFilter] = useState<'BOTH' | 'WHITE' | 'BLACK'>('BOTH');
   const [weaknessClusterSnapshot, setWeaknessClusterSnapshot] = useState<LibraryPracticeContext | null>(null);
@@ -253,7 +255,7 @@ export default function Home() {
     const returnSnapshot: GameAnalysisReturnSnapshot = {
       gameId: analysis.gameId,
       plyNumber: ply.plyNumber,
-      evalLossThreshold: gameAnalysisSnapshot?.evalLossThreshold ?? 0.8,
+      evalLossThreshold: gameAnalysisSnapshot?.evalLossThreshold ?? DEFAULT_EVAL_LOSS_THRESHOLD,
       timingFilters: gameAnalysisSnapshot?.timingFilters ?? ['All'],
       expandedSections: gameAnalysisSnapshot?.expandedSections,
     };
@@ -278,7 +280,7 @@ export default function Home() {
     const returnSnapshot: GameAnalysisReturnSnapshot = {
       gameId: analysis.gameId,
       plyNumber: activePly?.plyNumber ?? gameAnalysisSnapshot?.plyNumber ?? 1,
-      evalLossThreshold: gameAnalysisSnapshot?.evalLossThreshold ?? 0.8,
+      evalLossThreshold: gameAnalysisSnapshot?.evalLossThreshold ?? DEFAULT_EVAL_LOSS_THRESHOLD,
       timingFilters: gameAnalysisSnapshot?.timingFilters ?? ['All'],
       expandedSections: gameAnalysisSnapshot?.expandedSections,
     };
@@ -313,7 +315,7 @@ export default function Home() {
         : {
             gameId: '',
             plyNumber: 1,
-            evalLossThreshold: 0.8,
+            evalLossThreshold: DEFAULT_EVAL_LOSS_THRESHOLD,
             timingFilters: filters,
           }
     );
@@ -329,7 +331,7 @@ export default function Home() {
         : {
             gameId: '',
             plyNumber: 1,
-            evalLossThreshold: 0.8,
+            evalLossThreshold: DEFAULT_EVAL_LOSS_THRESHOLD,
             timingFilters: ['All'],
             expandedSections: sections,
           }
@@ -369,172 +371,174 @@ export default function Home() {
           activeTab === 'import' ? 'overflow-y-auto py-2' : 'justify-start overflow-y-auto py-2'
         }`}
       >
-        {/* TAB 1: PRACTICE PUZZLES */}
-        <PracticePuzzlesView
-          hidden={activeTab !== 'puzzles'}
-          actionsRef={practiceActionsRef}
-          sessionStatus={session.sessionStatus}
-          sessionUserId={session.sessionUserId}
-          activeAccountId={session.activeAccountId}
-          activeUsername={session.activeUsername}
-          sessionGatePromise={session.sessionGatePromise}
-          sessionGateOpen={session.sessionGateOpen}
-          onNavigateTab={changeTab}
-          onWeaknessCountChange={setWeaknessCount}
-          onSourceNeutralExplorationChange={setIsSourceNeutralExploration}
-          onReturnToTab={changeTab}
-          hasLongDecisionReturnContext={hasLongDecisionReturnContext}
-          hasSimilarPositionsReturnContext={hasSimilarPositionsReturnContext}
-          hasGameAnalysisReturnContext={hasGameAnalysisReturnContext}
-        />
-
-        {/* TAB 1: WEAKNESS LIBRARY */}
-        {activeTab === 'weaknesses' && (
-          <WeaknessesList
-            mode="library"
-            accountId={session.sessionGateOpen ? session.connectedAccount?.id : undefined}
-            username={session.sessionGateOpen ? session.weaknessDisplayUsername : undefined}
-            isAnalysisActive={
-              !!session.activeUsername && activeJobStatus?.analysisStatus === 'ANALYZING'
-            }
+        <PageContainer>
+          {/* TAB 1: PRACTICE PUZZLES */}
+          <PracticePuzzlesView
+            hidden={activeTab !== 'puzzles'}
+            actionsRef={practiceActionsRef}
             sessionStatus={session.sessionStatus}
-            onSelectPractice={handleSelectPracticeFromLibrary}
+            sessionUserId={session.sessionUserId}
+            activeAccountId={session.activeAccountId}
+            activeUsername={session.activeUsername}
+            sessionGatePromise={session.sessionGatePromise}
+            sessionGateOpen={session.sessionGateOpen}
+            onNavigateTab={changeTab}
             onWeaknessCountChange={setWeaknessCount}
-            refreshKey={weaknessRefreshKey}
-            initialClusterType={weaknessClusterSnapshot?.clusterType}
-            initialExpandedClusterId={weaknessClusterSnapshot?.expandedClusterId}
-            initialEvidencePage={weaknessClusterSnapshot?.evidencePage}
+            onSourceNeutralExplorationChange={setIsSourceNeutralExploration}
+            onReturnToTab={changeTab}
+            hasLongDecisionReturnContext={hasLongDecisionReturnContext}
+            hasSimilarPositionsReturnContext={hasSimilarPositionsReturnContext}
+            hasGameAnalysisReturnContext={hasGameAnalysisReturnContext}
           />
-        )}
 
-        {/* TAB 1b: EXACT-POSITION ANALYSIS */}
-        {activeTab === 'weakness-analysis' && (
-          <>
+          {/* TAB 1: WEAKNESS LIBRARY */}
+          {activeTab === 'weaknesses' && (
             <WeaknessesList
-              mode="analysis"
+              mode="library"
               accountId={session.sessionGateOpen ? session.connectedAccount?.id : undefined}
               username={session.sessionGateOpen ? session.weaknessDisplayUsername : undefined}
-              sessionStatus={session.sessionStatus}
-              minEvalLoss={minEvalLoss}
-              onMinEvalLossChange={handleMinEvalLossChange}
-              minMistakeCount={minMistakeCount}
-              onMinMistakeCountChange={handleMinMistakeCountChange}
-              onSelectPractice={handleSelectPracticeFromLibrary}
-              onViewProgress={
-                session.sessionStatus === 'unauthenticated' || session.connectedAccount?.id
-                  ? (positionId, playerColor, minEvalLossVal, ecoCode) =>
-                      setSelectedProgress({
-                        positionId,
-                        playerColor,
-                        minEvalLoss: minEvalLossVal,
-                        accountId: session.connectedAccount?.id,
-                        ecoCode,
-                      })
-                  : undefined
-              }
-              onWeaknessCountChange={setWeaknessCount}
-              activeColorFilter={puzzleColorFilter}
-              onColorFilterChange={handleColorFilterChange}
               isAnalysisActive={
                 !!session.activeUsername && activeJobStatus?.analysisStatus === 'ANALYZING'
               }
+              sessionStatus={session.sessionStatus}
+              onSelectPractice={handleSelectPracticeFromLibrary}
+              onWeaknessCountChange={setWeaknessCount}
               refreshKey={weaknessRefreshKey}
+              initialClusterType={weaknessClusterSnapshot?.clusterType}
+              initialExpandedClusterId={weaknessClusterSnapshot?.expandedClusterId}
+              initialEvidencePage={weaknessClusterSnapshot?.evidencePage}
             />
+          )}
 
-            {selectedProgress && (
-              <PositionProgressView
-                positionId={selectedProgress.positionId}
-                playerColor={selectedProgress.playerColor}
-                minEvalLoss={selectedProgress.minEvalLoss}
-                accountId={selectedProgress.accountId}
-                ecoCode={selectedProgress.ecoCode}
+          {/* TAB 1b: EXACT-POSITION ANALYSIS */}
+          {activeTab === 'weakness-analysis' && (
+            <>
+              <WeaknessesList
+                mode="analysis"
+                accountId={session.sessionGateOpen ? session.connectedAccount?.id : undefined}
+                username={session.sessionGateOpen ? session.weaknessDisplayUsername : undefined}
                 sessionStatus={session.sessionStatus}
-                onBack={() => setSelectedProgress(null)}
-                onClose={() => setSelectedProgress(null)}
+                minEvalLoss={minEvalLoss}
+                onMinEvalLossChange={handleMinEvalLossChange}
+                minMistakeCount={minMistakeCount}
+                onMinMistakeCountChange={handleMinMistakeCountChange}
+                onSelectPractice={handleSelectPracticeFromLibrary}
+                onViewProgress={
+                  session.sessionStatus === 'unauthenticated' || session.connectedAccount?.id
+                    ? (positionId, playerColor, minEvalLossVal, ecoCode) =>
+                        setSelectedProgress({
+                          positionId,
+                          playerColor,
+                          minEvalLoss: minEvalLossVal,
+                          accountId: session.connectedAccount?.id,
+                          ecoCode,
+                        })
+                    : undefined
+                }
+                onWeaknessCountChange={setWeaknessCount}
+                activeColorFilter={puzzleColorFilter}
+                onColorFilterChange={handleColorFilterChange}
+                isAnalysisActive={
+                  !!session.activeUsername && activeJobStatus?.analysisStatus === 'ANALYZING'
+                }
+                refreshKey={weaknessRefreshKey}
               />
-            )}
-          </>
-        )}
 
-        {(activeTab === 'long-decisions' || hasLongDecisionReturnContext) && (
-          <div hidden={activeTab !== 'long-decisions'}>
-            <LongDecisionsView
-              accountId={session.connectedAccount?.id}
+              {selectedProgress && (
+                <PositionProgressView
+                  positionId={selectedProgress.positionId}
+                  playerColor={selectedProgress.playerColor}
+                  minEvalLoss={selectedProgress.minEvalLoss}
+                  accountId={selectedProgress.accountId}
+                  ecoCode={selectedProgress.ecoCode}
+                  sessionStatus={session.sessionStatus}
+                  onBack={() => setSelectedProgress(null)}
+                  onClose={() => setSelectedProgress(null)}
+                />
+              )}
+            </>
+          )}
+
+          {(activeTab === 'long-decisions' || hasLongDecisionReturnContext) && (
+            <div hidden={activeTab !== 'long-decisions'}>
+              <LongDecisionsView
+                accountId={session.connectedAccount?.id}
+                sessionStatus={session.sessionStatus}
+                accountStatus={session.accountStatus}
+                onRetryAccountLoad={session.retryAccountLoad}
+                onNavigateImport={() => changeTab('import')}
+                onExplorePosition={handleLongDecisionExplorePosition}
+              />
+            </div>
+          )}
+
+          {(activeTab === 'similar-positions' || hasSimilarPositionsReturnContext) && (
+            <div hidden={activeTab !== 'similar-positions'}>
+              <SimilarPositionsView
+                connectedAccount={session.connectedAccount}
+                guestUsername={
+                  !session.connectedAccount
+                    ? session.displayedUsername || session.activeUsername
+                    : undefined
+                }
+                onExplorePosition={handleSimilarPositionsExplorePosition}
+                initialSnapshot={similarPositionsSnapshot}
+                onSnapshotChange={handleSimilarPositionsSnapshotChange}
+              />
+            </div>
+          )}
+
+          {(activeTab === 'game-analysis' || hasGameAnalysisReturnContext) && (
+            <div hidden={activeTab !== 'game-analysis'}>
+              <GameAnalysisView
+                sessionStatus={session.sessionStatus}
+                initialGameId={gameAnalysisSnapshot?.gameId || undefined}
+                initialPlyNumber={gameAnalysisSnapshot?.plyNumber}
+                initialThreshold={gameAnalysisSnapshot?.evalLossThreshold}
+                initialTimingFilters={gameAnalysisSnapshot?.timingFilters}
+                initialExpandedSections={gameAnalysisSnapshot?.expandedSections}
+                accountId={session.connectedAccount?.id}
+                guestUsername={
+                  !session.connectedAccount
+                    ? session.displayedUsername || session.activeUsername
+                    : undefined
+                }
+                onExpandedSectionsChange={handleGameAnalysisExpandedSectionsChange}
+                onThresholdChange={handleGameAnalysisThresholdChange}
+                onTimingFiltersChange={handleGameAnalysisTimingFiltersChange}
+                onPracticeMistake={handleGameAnalysisPracticeMistake}
+                onPracticeSimilarPosition={handleGameAnalysisPracticeSimilarPosition}
+                onNavigateImport={(timeControls) => {
+                  setImportPresetTimeControls(timeControls);
+                  changeTab('import');
+                }}
+              />
+            </div>
+          )}
+
+          {/* TAB 3: IMPORT GAMES */}
+          {activeTab === 'import' && (
+            <ImportGamesView
+              initialTimeControls={importPresetTimeControls}
+              connectedUsername={session.displayedUsername}
+              connectedAccount={session.connectedAccount}
+              connectedAccountId={session.connectedAccount?.id}
               sessionStatus={session.sessionStatus}
               accountStatus={session.accountStatus}
-              onRetryAccountLoad={session.retryAccountLoad}
-              onNavigateImport={() => changeTab('import')}
-              onExplorePosition={handleLongDecisionExplorePosition}
-            />
-          </div>
-        )}
-
-        {(activeTab === 'similar-positions' || hasSimilarPositionsReturnContext) && (
-          <div hidden={activeTab !== 'similar-positions'}>
-            <SimilarPositionsView
-              connectedAccount={session.connectedAccount}
-              guestUsername={
-                !session.connectedAccount
-                  ? session.displayedUsername || session.activeUsername
-                  : undefined
-              }
-              onExplorePosition={handleSimilarPositionsExplorePosition}
-              initialSnapshot={similarPositionsSnapshot}
-              onSnapshotChange={handleSimilarPositionsSnapshotChange}
-            />
-          </div>
-        )}
-
-        {(activeTab === 'game-analysis' || hasGameAnalysisReturnContext) && (
-          <div hidden={activeTab !== 'game-analysis'}>
-            <GameAnalysisView
-              sessionStatus={session.sessionStatus}
-              initialGameId={gameAnalysisSnapshot?.gameId || undefined}
-              initialPlyNumber={gameAnalysisSnapshot?.plyNumber}
-              initialThreshold={gameAnalysisSnapshot?.evalLossThreshold}
-              initialTimingFilters={gameAnalysisSnapshot?.timingFilters}
-              initialExpandedSections={gameAnalysisSnapshot?.expandedSections}
-              accountId={session.connectedAccount?.id}
-              guestUsername={
-                !session.connectedAccount
-                  ? session.displayedUsername || session.activeUsername
-                  : undefined
-              }
-              onExpandedSectionsChange={handleGameAnalysisExpandedSectionsChange}
-              onThresholdChange={handleGameAnalysisThresholdChange}
-              onTimingFiltersChange={handleGameAnalysisTimingFiltersChange}
-              onPracticeMistake={handleGameAnalysisPracticeMistake}
-              onPracticeSimilarPosition={handleGameAnalysisPracticeSimilarPosition}
-              onNavigateImport={(timeControls) => {
-                setImportPresetTimeControls(timeControls);
-                changeTab('import');
+              accountError={session.accountError}
+              onConnectAccount={async (username) => {
+                await session.connectChessAccount(username);
               }}
+              onRetryAccountLoad={session.retryAccountLoad}
+              onDisconnect={session.handleDisconnect}
+              disconnectError={session.disconnectError}
+              isDisconnecting={session.isDisconnecting}
+              onImportStarted={(user) => handleSetUsername(user)}
+              onNavigateTab={(tab) => changeTab(tab)}
+              onJobStatusUpdate={handleJobStatusUpdate}
             />
-          </div>
-        )}
-
-        {/* TAB 3: IMPORT GAMES */}
-        {activeTab === 'import' && (
-          <ImportGamesView
-            initialTimeControls={importPresetTimeControls}
-            connectedUsername={session.displayedUsername}
-            connectedAccount={session.connectedAccount}
-            connectedAccountId={session.connectedAccount?.id}
-            sessionStatus={session.sessionStatus}
-            accountStatus={session.accountStatus}
-            accountError={session.accountError}
-            onConnectAccount={async (username) => {
-              await session.connectChessAccount(username);
-            }}
-            onRetryAccountLoad={session.retryAccountLoad}
-            onDisconnect={session.handleDisconnect}
-            disconnectError={session.disconnectError}
-            isDisconnecting={session.isDisconnecting}
-            onImportStarted={(user) => handleSetUsername(user)}
-            onNavigateTab={(tab) => changeTab(tab)}
-            onJobStatusUpdate={handleJobStatusUpdate}
-          />
-        )}
+          )}
+        </PageContainer>
       </main>
     </div>
   );

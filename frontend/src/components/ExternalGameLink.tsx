@@ -30,7 +30,7 @@ export const ExternalGameLink: React.FC<ExternalGameLinkProps> = ({
       href={url}
       target="_blank"
       rel={rel}
-      className={`inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 hover:text-emerald-300 hover:underline transition ${className}`}
+      className={`inline-flex items-center gap-1.5 text-caption font-semibold text-emerald-400 hover:text-emerald-300 hover:underline transition ${className}`}
     >
       <span>{displayLabel}</span>
       <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />

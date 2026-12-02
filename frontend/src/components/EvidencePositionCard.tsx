@@ -6,77 +6,40 @@ import { ChessBoardView } from './ChessBoardView';
 import { type ClusterMemberPosition } from '../services/api';
 import { formatPawnLoss } from '@/utils/formatters';
 import { buildExactPlyChessComUrl } from '@/utils/urlUtils';
+import {
+  decisionSeverityLabel,
+  evaluationLossLabel,
+  type EvaluationLossSeverity,
+} from '@/utils/severityNames';
+
+const SEVERITY_BADGE_CLASSES: Record<EvaluationLossSeverity, string> = {
+  UNEVALUATED: 'bg-surface-container text-outline border border-outline-variant',
+  INACCURACY: 'bg-surface-container-high text-on-surface-variant border border-outline-variant',
+  MISTAKE: 'bg-amber-accent/15 text-amber-400 border border-amber-accent/30',
+  BLUNDER: 'bg-error-container/30 text-rose-400 border border-error-container/50',
+  NO_CONCERN: 'bg-primary/15 text-emerald-400 border border-primary/30',
+};
 
 function getSeverityBadge(severity?: string | null) {
-  if (!severity || severity === 'UNKNOWN' || severity === 'UNEVALUATED') {
-    return {
-      label: 'Not analysed',
-      className: 'bg-surface-container text-outline border border-outline-variant',
-    };
-  }
-  switch (severity) {
-    case 'INACCURACY':
-      return {
-        label: 'Inaccuracy',
-        className: 'bg-surface-container-high text-on-surface-variant border border-outline-variant',
-      };
-    case 'MISTAKE':
-      return {
-        label: 'Mistake',
-        className: 'bg-amber-accent/15 text-amber-400 border border-amber-accent/30',
-      };
-    case 'BLUNDER':
-      return {
-        label: 'Blunder',
-        className: 'bg-error-container/30 text-rose-400 border border-error-container/50',
-      };
-    case 'NO_CONCERN':
-      return {
-        label: 'Played well',
-        className: 'bg-primary/15 text-emerald-400 border border-primary/30',
-      };
-    default:
-      return {
-        label: severity,
-        className: 'bg-surface-container text-on-surface border border-outline-variant',
-      };
-  }
+  return {
+    label: evaluationLossLabel(severity),
+    className: SEVERITY_BADGE_CLASSES[severity as EvaluationLossSeverity] ?? SEVERITY_BADGE_CLASSES.UNEVALUATED,
+  };
 }
 
+const DECISION_BADGE_CLASSES: Record<string, string> = {
+  NO_CONCERN: 'bg-primary/15 text-emerald-400 border border-primary/30',
+  MINOR: 'bg-amber-accent/15 text-amber-400 border border-amber-accent/30',
+  SIGNIFICANT: 'bg-rose-500/15 text-rose-300 border border-rose-500/30',
+  CRITICAL: 'bg-error-container/30 text-rose-400 border border-error-container/50',
+};
+
 function getDecisionBadge(severity?: string | null) {
-  if (!severity || severity === 'UNKNOWN' || severity === 'UNEVALUATED') {
-    return {
-      label: 'Unevaluated',
-      className: 'bg-surface-container text-outline border border-outline-variant',
-    };
-  }
-  switch (severity) {
-    case 'NO_CONCERN':
-      return {
-        label: 'NO_CONCERN',
-        className: 'bg-primary/15 text-emerald-400 border border-primary/30',
-      };
-    case 'MINOR':
-      return {
-        label: 'MINOR',
-        className: 'bg-amber-accent/15 text-amber-400 border border-amber-accent/30',
-      };
-    case 'SIGNIFICANT':
-      return {
-        label: 'SIGNIFICANT',
-        className: 'bg-rose-500/15 text-rose-300 border border-rose-500/30',
-      };
-    case 'CRITICAL':
-      return {
-        label: 'CRITICAL',
-        className: 'bg-error-container/30 text-rose-400 border border-error-container/50',
-      };
-    default:
-      return {
-        label: severity,
-        className: 'bg-surface-container text-on-surface border border-outline-variant',
-      };
-  }
+  const key = (severity ?? '').toUpperCase();
+  return {
+    label: DECISION_BADGE_CLASSES[key] ? decisionSeverityLabel(key) : 'Unevaluated',
+    className: DECISION_BADGE_CLASSES[key] ?? 'bg-surface-container text-outline border border-outline-variant',
+  };
 }
 
 export interface EvidencePositionCardProps {
@@ -102,45 +65,45 @@ export const EvidencePositionCard: React.FC<EvidencePositionCardProps> = ({
           <ChessBoardView fen={pos.fen} boardOrientation={boardOrientation} />
         </div>
         <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-caption">
             <span className="text-outline">Played:</span>
-            <span className="font-bold px-2 py-0.5 rounded bg-surface-container-lowest border border-outline-variant text-on-surface">
+            <span data-mono className="font-bold px-2 py-0.5 rounded bg-surface-container-lowest border border-outline-variant text-on-surface">
               {pos.movePlayed}
             </span>
-            <span className="text-outline ml-2">Stockfish:</span>
-            <span className="font-bold px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
+            <span className="text-outline ml-2">Best move:</span>
+            <span data-mono className="font-bold px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
               {pos.targetMove || 'Pending analysis'}
             </span>
             {pos.acceptableMoves && pos.acceptableMoves.length > 0 && (
-              <span className="text-[11px] text-outline ml-1">
+              <span className="text-caption text-outline ml-1">
                 (Also: {pos.acceptableMoves.map((m) => `${m.move} [${formatPawnLoss(m.evalLoss)}]`).join(', ')})
               </span>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-caption">
             <span className="text-outline">Loss:</span>
-            <span className="font-bold text-on-surface">
+            <span data-mono className="font-bold text-on-surface">
               {pos.evalLoss != null ? `${formatPawnLoss(pos.evalLoss)} pawns` : 'Unevaluated'}
             </span>
-            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${severityInfo.className}`}>
+            <span className={`px-1.5 py-0.5 rounded text-caption font-bold ${severityInfo.className}`}>
               {severityInfo.label}
             </span>
             <span className="text-outline ml-2">Timing:</span>
-            <span className="font-bold text-on-surface flex items-center gap-1">
+            <span data-mono className="font-bold text-on-surface flex items-center gap-1">
               <Clock className="w-3 h-3 text-outline" />
               {duration}
             </span>
-            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${decisionInfo.className}`}>
+            <span className={`px-1.5 py-0.5 rounded text-caption font-bold ${decisionInfo.className}`}>
               {decisionInfo.label}
             </span>
             {pos.timeControl && (
-              <span className="px-1.5 py-0.5 rounded text-[10px] bg-surface-container border border-outline-variant text-outline">
+              <span className="px-1.5 py-0.5 rounded text-caption bg-surface-container border border-outline-variant text-outline">
                 {pos.timeControl}
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2 font-mono text-[11px] text-outline">
-            <span>
+          <div className="flex items-center gap-2 text-caption text-outline">
+            <span data-mono>
               Move {pos.moveNumber} (ply {pos.plyNumber})
             </span>
             {chessComUrl ? (
@@ -164,7 +127,7 @@ export const EvidencePositionCard: React.FC<EvidencePositionCardProps> = ({
           <button
             type="button"
             onClick={() => onPractice(pos)}
-            className="px-3 py-1.5 bg-primary hover:bg-primary/90 text-on-primary text-xs font-mono font-bold rounded-xl transition flex items-center gap-1.5 shadow-sm cursor-pointer"
+            className="px-3 py-1.5 bg-primary hover:bg-primary/90 text-on-primary text-caption font-bold rounded-xl transition flex items-center gap-1.5 shadow-sm cursor-pointer"
           >
             <Swords className="w-3.5 h-3.5" />
             <span>Practice Position</span>

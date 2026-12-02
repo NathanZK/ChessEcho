@@ -93,7 +93,7 @@ export const GameCard: React.FC<GameCardProps> = ({ game, onSelectGame }) => {
         <div className="space-y-1.5 min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${getTimeControlBadgeStyle(
+              className={`text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${getTimeControlBadgeStyle(
                 timeCategory
               )}`}
             >
@@ -101,19 +101,19 @@ export const GameCard: React.FC<GameCardProps> = ({ game, onSelectGame }) => {
             </span>
             {resultBadge && (
               <span
-                className={`text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${resultBadge.className}`}
+                className={`text-caption font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${resultBadge.className}`}
               >
                 {resultBadge.label}
               </span>
             )}
             {playedDate && (
-              <span className="text-[11px] font-mono text-on-surface-variant">
+              <span className="text-caption text-on-surface-variant">
                 {playedDate}
               </span>
             )}
           </div>
 
-          <h3 className="font-bold text-sm text-on-surface truncate">
+          <h3 className="font-bold text-body text-on-surface truncate">
             <span>{game.whiteUsername}</span>
             <span className="text-on-surface-variant font-normal mx-1.5">vs</span>
             <span>{game.blackUsername}</span>
@@ -132,7 +132,7 @@ export const GameCard: React.FC<GameCardProps> = ({ game, onSelectGame }) => {
         <button
           type="button"
           onClick={() => onSelectGame(game.id)}
-          className="w-full sm:w-auto px-4 py-2 bg-primary text-on-primary font-bold rounded-lg hover:bg-primary/90 transition flex items-center justify-center gap-1.5 text-xs cursor-pointer shadow-sm"
+          className="w-full sm:w-auto px-4 py-2 bg-primary text-on-primary font-bold rounded-lg hover:bg-primary/90 transition flex items-center justify-center gap-1.5 text-caption cursor-pointer shadow-sm"
         >
           <Swords className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Analyze</span>

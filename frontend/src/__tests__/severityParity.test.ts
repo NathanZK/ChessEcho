@@ -7,10 +7,6 @@ import { describe, expect, it } from 'vitest';
  * backend's enums exactly, so a value renamed or a cut-off changed on one side fails here instead of showing a
  * wrong label. It reads the Kotlin source: the enum entries of EvaluationLossSeverity and DecisionSeverity and the
  * THRESHOLD_* lower bounds in EvaluationLossPolicy (backend #898).
- *
- * EXPECTED TO FAIL until both sides exist: the backend enum is renamed under #898 and the frontend definition is
- * added under #851. `it.fails` passes while the test fails and reports a failure once it passes, which is the
- * signal to switch it to `it`.
  */
 
 const BACKEND = path.resolve(__dirname, '../../../backend/src/main/kotlin/com/chessprobe');
@@ -38,7 +34,7 @@ function lowerBound(name: string): number {
 }
 
 describe('frontend severity definitions match the backend', () => {
-  it.fails('has the same evaluation-loss values, timing values and cut-offs', async () => {
+  it('has the same evaluation-loss values, timing values and cut-offs', async () => {
     const frontend = await import(/* @vite-ignore */ FRONTEND_DEFINITION);
 
     expect(frontend.EVALUATION_LOSS_SEVERITIES).toEqual(enumValues('domain/EvaluationLossSeverity.kt', 'EvaluationLossSeverity'));

@@ -189,7 +189,7 @@ describe('Targeted Mutation & Invariant Guards', () => {
       expect(thresholdSelect.tagName).toBe('SELECT');
 
       const values = Array.from(thresholdSelect.querySelectorAll('option')).map((o) => o.value);
-      expect(values).toEqual(['0.3', '0.5', '0.8', '1.2', '2']);
+      expect(values).toEqual(['0.3', '0.5', '0.8', '1.2', '1.5', '2']);
     });
 
     it('kills mutant: Min Mistakes filter is a styled select dropdown with prototype recurrence options', async () => {

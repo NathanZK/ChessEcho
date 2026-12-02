@@ -27,6 +27,8 @@ import {
   type ClusterMemberPosition,
 } from '../services/api';
 import { Puzzle } from '@/types/puzzle';
+import { EVALUATION_LOSS_NAMES } from '@/utils/severityNames';
+import { DEFAULT_EVAL_LOSS_THRESHOLD } from '@/utils/gameAnalysisFilters';
 
 /** Where practice was launched from in the library, so returning can restore it. */
 export interface LibraryPracticeContext {
@@ -100,7 +102,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
   const [isDiscoveryModalOpen, setIsDiscoveryModalOpen] = useState(false);
   const [isAccountPromptOpen, setIsAccountPromptOpen] = useState(false);
   const [discoveryTimeControls, setDiscoveryTimeControls] = useState<string[]>(['RAPID', 'BLITZ', 'BULLET']);
-  const [discoveryMinEvalLoss, setDiscoveryMinEvalLoss] = useState<number>(0.8);
+  const [discoveryMinEvalLoss, setDiscoveryMinEvalLoss] = useState<number>(DEFAULT_EVAL_LOSS_THRESHOLD);
   const [isSubmittingDiscovery, setIsSubmittingDiscovery] = useState(false);
   const [discoverySubmitError, setDiscoverySubmitError] = useState<string | null>(null);
 
@@ -447,23 +449,23 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
   };
 
   return (
-    <div className="max-w-[1536px] w-full mx-auto px-4 lg:px-8 space-y-4 py-2">
+    <div className="space-y-4">
       {/* Active Engine Analysis Status Banner */}
       {isAnalysisActive && username && (
-        <div role="status" className="bg-primary-container/20 border border-primary/30 rounded-xl p-3 text-xs font-mono text-primary flex items-center space-x-2">
+        <div role="status" className="bg-primary-container/20 border border-primary/30 rounded-xl p-3 text-caption text-primary flex items-center space-x-2">
           <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
-          <span>Stockfish Engine Analysis Active: Evaluating positions for <strong>{username}</strong>. Detected recurring weaknesses update automatically as analysis completes.</span>
+          <span>Analysis active: evaluating positions for <strong>{username}</strong>. Detected recurring weaknesses update automatically as analysis completes.</span>
         </div>
       )}
 
       {/* Header */}
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant pb-5">
         <div className="space-y-1.5">
-          <h1 className="text-xl md:text-2xl font-bold text-on-surface tracking-tight flex items-center gap-2">
+          <h1 className="text-section md:text-page font-bold text-on-surface tracking-tight flex items-center gap-2">
             <Flag className="w-6 h-6 text-primary" />
             <span>Recurring Weakness Library</span>
           </h1>
-          <p className="text-xs text-on-surface-variant max-w-2xl leading-relaxed">
+          <p className="text-caption text-on-surface-variant max-w-2xl leading-relaxed">
             Discover and practice recurring weakness clusters across your games. Select Structural clusters (based on pawn structure and piece formation) or Dynamic clusters (based on piece coordination and tactical tension).
           </p>
         </div>
@@ -471,7 +473,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
         <button
           type="button"
           onClick={handleOpenDiscovery}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary font-mono font-bold text-xs rounded-xl shadow-sm hover:bg-primary/90 transition cursor-pointer self-start sm:self-auto shrink-0"
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary font-bold text-caption rounded-xl shadow-sm hover:bg-primary/90 transition cursor-pointer self-start sm:self-auto shrink-0"
         >
           <Sparkles className="w-3.5 h-3.5" />
           <span>Find Recurring Weaknesses</span>
@@ -484,22 +486,22 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <RefreshCw className="w-4 h-4 text-primary animate-spin" />
-              <span className="text-xs font-mono font-bold text-on-surface">
+              <span className="text-caption font-bold text-on-surface">
                 Discovering Recurring Weaknesses...
               </span>
-              <span className="text-[11px] font-mono text-outline">
+              <span className="text-caption text-outline">
                 (Stage: {activeDiscoveryJob.stage})
               </span>
             </div>
             <div className="flex items-center gap-3">
-              <span className="text-xs font-mono font-bold text-primary">
+              <span className="text-caption font-bold text-primary">
                 {activeDiscoveryJob.progressPercent}%
               </span>
               <button
                 type="button"
                 onClick={handleCancelDiscovery}
                 disabled={isCancellingDiscovery}
-                className="px-2.5 py-1 text-xs font-mono text-error hover:bg-error-container/20 border border-error-container rounded-lg transition cursor-pointer"
+                className="px-2.5 py-1 text-caption text-error hover:bg-error-container/20 border border-error-container rounded-lg transition cursor-pointer"
               >
                 {isCancellingDiscovery ? 'Cancelling...' : 'Cancel Discovery'}
               </button>
@@ -560,16 +562,16 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
               <Layers className="w-5 h-5" />
             </div>
             <div>
-              <div className="text-sm font-bold font-mono text-on-surface">
+              <div className="text-body font-bold text-on-surface">
                 Structural Weakness Clusters
               </div>
-              <p className="text-xs text-on-surface-variant">
+              <p className="text-caption text-on-surface-variant">
                 Pawn skeleton, king safety, and enduring pawn structure patterns
               </p>
             </div>
           </div>
           {fetchedTypes.has('STRUCTURAL') && (
-            <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-primary/20 text-primary border border-primary/30 shrink-0">
+            <span className="px-2 py-0.5 rounded-full text-caption font-bold bg-primary/20 text-primary border border-primary/30 shrink-0">
               {structuralClusters.length}
             </span>
           )}
@@ -591,16 +593,16 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
               <Zap className="w-5 h-5" />
             </div>
             <div>
-              <div className="text-sm font-bold font-mono text-on-surface">
+              <div className="text-body font-bold text-on-surface">
                 Dynamic Weakness Clusters
               </div>
-              <p className="text-xs text-on-surface-variant">
+              <p className="text-caption text-on-surface-variant">
                 Piece coordination, tempo, initiative, and tactical calculation
               </p>
             </div>
           </div>
           {fetchedTypes.has('DYNAMIC') && (
-            <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-primary/20 text-primary border border-primary/30 shrink-0">
+            <span className="px-2 py-0.5 rounded-full text-caption font-bold bg-primary/20 text-primary border border-primary/30 shrink-0">
               {dynamicClusters.length}
             </span>
           )}
@@ -624,7 +626,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
       {practiceError && (
         <div
           role="alert"
-          className="p-4 rounded-xl border border-error/30 bg-error/10 text-error text-xs font-mono flex items-center justify-between shadow-sm"
+          className="p-4 rounded-xl border border-error/30 bg-error/10 text-error text-caption flex items-center justify-between shadow-sm"
         >
           <span>{practiceError}</span>
           <button
@@ -645,8 +647,8 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
             <Target className="w-7 h-7" />
           </div>
           <div className="space-y-1">
-            <h3 className="text-lg font-bold text-on-surface">Select Cluster Discovery Mode</h3>
-            <p className="text-xs text-on-surface-variant leading-relaxed">
+            <h3 className="text-section font-bold text-on-surface">Select Cluster Discovery Mode</h3>
+            <p className="text-caption text-on-surface-variant leading-relaxed">
               Choose Structural Weakness Clusters to inspect pawn formation habits, or Dynamic Weakness Clusters to explore active tactical and tempo motifs.
             </p>
           </div>
@@ -662,17 +664,17 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
             <Target className="w-7 h-7" />
           </div>
           <div className="space-y-1">
-            <h3 className="text-lg font-bold text-on-surface">
+            <h3 className="text-section font-bold text-on-surface">
               No {selectedType === 'STRUCTURAL' ? 'Structural' : 'Dynamic'} Clusters Found
             </h3>
-            <p className="text-xs text-on-surface-variant leading-relaxed">
+            <p className="text-caption text-on-surface-variant leading-relaxed">
               Discover recurring mistake patterns grouped by {selectedType.toLowerCase()} criteria across your games.
             </p>
           </div>
           <button
             type="button"
             onClick={() => handleStartDiscovery(selectedType)}
-            className="px-4 py-2 bg-primary text-on-primary font-mono font-bold text-xs rounded-xl shadow-sm hover:bg-primary/90 transition inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-4 py-2 bg-primary text-on-primary font-bold text-caption rounded-xl shadow-sm hover:bg-primary/90 transition inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>Run Discovery Now</span>
@@ -694,7 +696,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
                 className="bg-surface-container-low border border-outline-variant hover:border-primary/40 transition-colors rounded-2xl overflow-hidden shadow-sm flex flex-col justify-between"
               >
                 <div className="p-4 space-y-3">
-                  <div className="flex items-center justify-between text-xs font-mono">
+                  <div className="flex items-center justify-between text-caption">
                     <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-bold border border-primary/20">
                       {cluster.memberPositionCount} variations
                     </span>
@@ -710,19 +712,19 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-xs font-mono pt-1">
+                  <div className="grid grid-cols-2 gap-2 text-caption pt-1">
                     <div className="bg-surface-container-high/60 p-2 rounded-lg border border-outline-variant/60">
-                      <span className="text-[10px] text-outline block">{`Mistake Freq: ${mistakeFreqPercent}% ${evaluatedLabel}`}</span>
+                      <span className="text-caption text-outline block">{`Mistake Freq: ${mistakeFreqPercent}% ${evaluatedLabel}`}</span>
                       <span className="font-bold text-amber-accent">{cluster.mistakeCount} mistakes</span>
                     </div>
                     <div className="bg-surface-container-high/60 p-2 rounded-lg border border-outline-variant/60">
-                      <span className="text-[10px] text-outline block">{`Blunder Rate: ${blunderRatePercent}% ${evaluatedLabel}`}</span>
-                      <span className="font-bold text-error">Severe blunders</span>
+                      <span className="text-caption text-outline block">{`${EVALUATION_LOSS_NAMES.BLUNDER} Rate: ${blunderRatePercent}% ${evaluatedLabel}`}</span>
+                      <span className="font-bold text-error">{EVALUATION_LOSS_NAMES.BLUNDER}s</span>
                     </div>
                   </div>
 
                   {cluster.timingProfile && (
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-outline pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-caption text-outline pt-1">
                       <span>Speed profile:</span>
                       {Object.entries(cluster.timingProfile).map(([speed, count]) => (
                         <span key={speed} className="px-1.5 py-0.5 bg-surface-container rounded border border-outline-variant text-on-surface">
@@ -740,7 +742,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
                       setInspectingInitialPage(0);
                       setInspectingCluster(cluster);
                     }}
-                    className="w-1/2 py-2 bg-surface-container hover:bg-surface-container-high border border-outline-variant text-on-surface text-xs font-mono font-bold rounded-xl transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                    className="w-1/2 py-2 bg-surface-container hover:bg-surface-container-high border border-outline-variant text-on-surface text-caption font-bold rounded-xl transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
                   >
                     <List className="w-3.5 h-3.5" />
                     <span>Inspect Evidence</span>
@@ -749,7 +751,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
                     type="button"
                     disabled={loadingPracticeClusterId === cluster.clusterId}
                     onClick={() => { void handlePracticeCluster(cluster); }}
-                    className="w-1/2 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-on-primary text-xs font-mono font-bold rounded-xl transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                    className="w-1/2 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-on-primary text-caption font-bold rounded-xl transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
                   >
                     {loadingPracticeClusterId === cluster.clusterId ? (
                       <div className="w-3.5 h-3.5 border-2 border-on-primary border-t-transparent rounded-full animate-spin" />
@@ -795,7 +797,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
         >
           <div className="bg-surface-container-high border border-outline-variant rounded-2xl w-full max-w-md p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-outline-variant pb-3">
-              <h3 id="discovery-modal-title" className="text-base font-bold text-on-surface flex items-center gap-2">
+              <h3 id="discovery-modal-title" className="text-emphasis font-bold text-on-surface flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-primary" />
                 <span>Discover Recurring Weaknesses</span>
               </h3>
@@ -810,14 +812,14 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
             </div>
 
             {discoverySubmitError && (
-              <div className="p-3 bg-error-container/20 border border-error-container rounded-xl text-xs text-error">
+              <div className="p-3 bg-error-container/20 border border-error-container rounded-xl text-caption text-error">
                 {discoverySubmitError}
               </div>
             )}
 
             {/* Time Controls */}
             <div className="space-y-2">
-              <label className="text-xs font-mono text-outline block">Time Controls</label>
+              <label className="text-caption text-outline block">Time Controls</label>
               <div className="flex gap-2">
                 {(['RAPID', 'BLITZ', 'BULLET'] as const).map((tc) => {
                   const label = tc.charAt(0) + tc.slice(1).toLowerCase();
@@ -827,7 +829,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
                       key={tc}
                       type="button"
                       onClick={() => handleToggleTimeControl(tc)}
-                      className={`flex-1 py-1.5 text-xs font-mono font-semibold rounded-lg border transition cursor-pointer ${
+                      className={`flex-1 py-1.5 text-caption font-semibold rounded-lg border transition cursor-pointer ${
                         selected
                           ? 'bg-primary-container text-on-primary-container border-primary'
                           : 'bg-surface-container border-outline-variant text-on-surface-variant hover:text-on-surface'
@@ -842,7 +844,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
 
             {/* Threshold Slider */}
             <div className="space-y-2">
-              <div className="flex justify-between items-center text-xs font-mono">
+              <div className="flex justify-between items-center text-caption">
                 <label className="text-outline">Min Evaluation Loss</label>
                 <span className="font-bold text-primary">{discoveryMinEvalLoss} pawns</span>
               </div>
@@ -861,7 +863,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsDiscoveryModalOpen(false)}
-                className="px-4 py-2 text-xs font-mono text-on-surface-variant hover:bg-surface-bright rounded-xl transition cursor-pointer"
+                className="px-4 py-2 text-caption text-on-surface-variant hover:bg-surface-bright rounded-xl transition cursor-pointer"
               >
                 Cancel
               </button>
@@ -869,7 +871,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
                 type="button"
                 onClick={() => void handleStartDiscovery()}
                 disabled={isSubmittingDiscovery || discoveryTimeControls.length === 0}
-                className="px-4 py-2 bg-primary text-on-primary font-mono font-bold text-xs rounded-xl shadow-sm hover:bg-primary/90 transition disabled:opacity-50 cursor-pointer"
+                className="px-4 py-2 bg-primary text-on-primary font-bold text-caption rounded-xl shadow-sm hover:bg-primary/90 transition disabled:opacity-50 cursor-pointer"
               >
                 {isSubmittingDiscovery ? 'Starting...' : 'Start Discovery'}
               </button>
@@ -894,15 +896,15 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
               <Target className="w-6 h-6" />
             </div>
             <div>
-              <h3 id="account-prompt-title" className="text-base font-bold text-on-surface">Connect Account</h3>
-              <p className="text-xs text-on-surface-variant mt-1.5 leading-relaxed">
+              <h3 id="account-prompt-title" className="text-emphasis font-bold text-on-surface">Connect Account</h3>
+              <p className="text-caption text-on-surface-variant mt-1.5 leading-relaxed">
                 Connect your Chess.com account in the Import Games tab to analyze your recurring opening weaknesses.
               </p>
             </div>
             <button
               type="button"
               onClick={() => setIsAccountPromptOpen(false)}
-              className="w-full py-2 bg-primary text-on-primary font-mono font-bold text-xs rounded-xl hover:bg-primary/90 transition cursor-pointer"
+              className="w-full py-2 bg-primary text-on-primary font-bold text-caption rounded-xl hover:bg-primary/90 transition cursor-pointer"
             >
               Dismiss
             </button>

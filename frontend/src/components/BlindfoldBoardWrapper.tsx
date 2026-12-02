@@ -40,7 +40,7 @@ export const BlindfoldBoardWrapper: React.FC<BlindfoldBoardWrapperProps> = ({
               type="button"
               onClick={onHide ?? onToggleVisibility}
               aria-label="Hide board"
-              className="rounded-lg border border-slate-700 bg-slate-900/90 px-4 py-2 text-xs font-bold text-slate-300 hover:border-slate-500 hover:text-white transition cursor-pointer"
+              className="rounded-lg border border-slate-700 bg-slate-900/90 px-4 py-2 text-caption font-bold text-slate-300 hover:border-slate-500 hover:text-white transition cursor-pointer"
             >
               Hide board
             </button>
@@ -49,13 +49,13 @@ export const BlindfoldBoardWrapper: React.FC<BlindfoldBoardWrapperProps> = ({
       ) : (
         <div className="flex aspect-square w-full items-center justify-center p-8 text-center">
           <div>
-            <div className="mb-3 text-5xl">♟</div>
+            <div className="mb-3 text-page">♟</div>
             <p className="font-bold text-white">Board hidden</p>
-            <p className="mt-1 text-xs text-slate-400">Use notation to visualize the position.</p>
+            <p className="mt-1 text-caption text-slate-400">Use notation to visualize the position.</p>
             <button
               type="button"
               onClick={onReveal ?? onToggleVisibility}
-              className="mt-4 rounded-lg border border-amber-700/60 px-4 py-2 text-xs font-bold text-amber-300 cursor-pointer"
+              className="mt-4 rounded-lg border border-amber-700/60 px-4 py-2 text-caption font-bold text-amber-300 cursor-pointer"
             >
               Reveal position
             </button>

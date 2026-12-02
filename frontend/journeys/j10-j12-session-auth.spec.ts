@@ -153,7 +153,6 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
     );
 
   test('F159: the sign-in and registration pages use the sans font for normal text', async ({ page }) => {
-    test.fail(true, 'Not built: shared type scale and sans font on /login and /register (F159)');
     await setupJourneyApiMocks(page, { authenticated: false });
     for (const path of ['/login', '/register']) {
       await page.goto(path, { waitUntil: 'domcontentloaded' });

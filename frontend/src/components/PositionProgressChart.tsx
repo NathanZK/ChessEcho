@@ -56,7 +56,7 @@ function seriesPoints(
 export function ProgressChart({ points }: { points: ChartMeasurement[] }) {
   return (
     <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-3 sm:p-5 shadow-sm">
-      <div className="mb-3 flex flex-wrap gap-x-5 gap-y-2 text-xs font-mono">
+      <div className="mb-3 flex flex-wrap gap-x-5 gap-y-2 text-caption">
         <span className="flex items-center gap-2 text-primary font-semibold">
           <span className="h-2 w-2 rounded-full bg-primary" />
           Mistake rate
@@ -84,7 +84,7 @@ export function ProgressChart({ points }: { points: ChartMeasurement[] }) {
           return (
             <g key={rate}>
               <line x1="42" y1={y} x2="558" y2={y} stroke="#2d333b" strokeDasharray="4 5" />
-              <text x="34" y={y + 4} fill="#7e998c" fontSize="11" textAnchor="end" fontFamily="monospace">
+              <text x="34" y={y + 4} fill="#7e998c" fontSize="11" textAnchor="end" data-mono>
                 {rate}%
               </text>
             </g>
@@ -139,18 +139,18 @@ export function ProgressChart({ points }: { points: ChartMeasurement[] }) {
             </g>
           );
         })}
-        <text x="42" y="254" fill="#7e998c" fontSize="11" fontFamily="monospace">
+        <text x="42" y="254" fill="#7e998c" fontSize="11" data-mono>
           {new Date(points[0].occurredAt).toLocaleDateString()}
         </text>
         {points.length > 1 && (
-          <text x="558" y="254" fill="#7e998c" fontSize="11" textAnchor="end" fontFamily="monospace">
+          <text x="558" y="254" fill="#7e998c" fontSize="11" textAnchor="end" data-mono>
             {new Date(points[points.length - 1].occurredAt).toLocaleDateString()}
           </text>
         )}
       </svg>
-      <p className="mt-2 text-xs text-outline font-mono">Each label below corresponds to one point in the chart.</p>
+      <p className="mt-2 text-caption text-outline">Each label below corresponds to one point in the chart.</p>
       <ul
-        className="mt-2 flex flex-wrap gap-2 text-xs text-on-surface-variant font-mono"
+        className="mt-2 flex flex-wrap gap-2 text-caption text-on-surface-variant"
         aria-label="Progress measurements shown in chart"
       >
         {points.map((point) => (

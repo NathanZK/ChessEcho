@@ -249,13 +249,13 @@ describe('Weaknesses Tab MVP', () => {
         <WeaknessesList username="hikaru" onSelectPractice={vi.fn()} isAnalysisActive={true} />
       );
 
-      expect(screen.getByText(/Stockfish Engine Analysis Active/i)).toBeInTheDocument();
+      expect(screen.getByText(/Analysis active/i)).toBeInTheDocument();
 
       rerender(
         <WeaknessesList username="hikaru" onSelectPractice={vi.fn()} isAnalysisActive={false} />
       );
 
-      expect(screen.queryByText(/Stockfish Engine Analysis Active/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Analysis active/i)).not.toBeInTheDocument();
     });
 
     it('re-fetches weaknesses automatically when refreshKey is updated', async () => {
@@ -409,11 +409,6 @@ describe('Weaknesses Tab MVP', () => {
       expect(formatLastSeen(twoDaysAgo.toISOString())).toBe('Last seen 2 days ago');
     });
 
-    it('renders with expanded responsive container max-width max-w-[1536px]', () => {
-      render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
-      const container = screen.getByText(/Exact-Position Analysis|Recurring Weakness Library/i).closest('.max-w-\\[1536px\\]');
-      expect(container).toBeInTheDocument();
-    });
   });
   describe('5. Time Control Partitions UI', () => {
     it('updates displayed statistics and filters out empty categories when a time control is selected', async () => {

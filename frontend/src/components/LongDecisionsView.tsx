@@ -6,6 +6,7 @@ import {
   LongDecisionListRow,
 } from './LongDecisionCard';
 import { StatusBanner } from './StatusBanner';
+import { decisionSeverityLabel } from '@/utils/severityNames';
 import {
   fetchLongDecisions,
   type LongDecisionOccurrence,
@@ -173,55 +174,55 @@ export const LongDecisionsView: React.FC<LongDecisionsViewProps> = ({
   };
 
   return (
-    <section className="space-y-6 max-w-7xl mx-auto" aria-labelledby="decision-timing-title">
+    <section className="space-y-6" aria-labelledby="decision-timing-title">
       {/* Section Header */}
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant pb-5">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-mono font-semibold">
-            <span className="material-symbols-outlined text-sm" aria-hidden="true">timer</span>
+          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-caption font-semibold">
+            <span className="material-symbols-outlined text-body" aria-hidden="true">timer</span>
             <span>TEMPO ANALYSIS</span>
           </div>
-          <h2 id="decision-timing-title" className="text-xl md:text-2xl font-bold text-on-surface tracking-tight">
+          <h2 id="decision-timing-title" className="text-section md:text-page font-bold text-on-surface tracking-tight">
             Decision Timing
           </h2>
-          <p className="text-xs text-on-surface-variant max-w-2xl leading-relaxed">
+          <p className="text-caption text-on-surface-variant max-w-2xl leading-relaxed">
             Analyze individual positions where you spent unusually expensive thinking time relative to the time control. Decision timing describes duration only, not move quality.
           </p>
         </div>
 
         {/* View Switcher & Paging Scope Indicator */}
         <div className="flex items-center space-x-3 shrink-0 self-end sm:self-center">
-          <div className="px-3 py-1.5 rounded-xl bg-surface-container-low border border-outline-variant text-xs font-mono flex items-center gap-1.5">
+          <div className="px-3 py-1.5 rounded-xl bg-surface-container-low border border-outline-variant text-caption flex items-center gap-1.5">
             <span className="text-outline">Loaded:</span>
             <strong data-testid="decision-timing-count-indicator" className="text-primary font-bold">
               {occurrences.length}
             </strong>
-            <span className="text-outline text-[11px]">positions</span>
+            <span className="text-outline text-caption">positions</span>
           </div>
 
           <div className="flex items-center bg-surface-container-lowest p-1 rounded-xl border border-outline-variant">
             <button
               type="button"
               onClick={() => setViewMode('grid')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono transition cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-caption transition cursor-pointer ${
                 viewMode === 'grid'
                   ? 'bg-surface-container text-primary font-semibold shadow-sm'
                   : 'text-outline hover:text-on-surface'
               }`}
             >
-              <span className="material-symbols-outlined text-sm" aria-hidden="true">grid_view</span>
+              <span className="material-symbols-outlined text-body" aria-hidden="true">grid_view</span>
               <span>Grid</span>
             </button>
             <button
               type="button"
               onClick={() => setViewMode('list')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono transition cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-caption transition cursor-pointer ${
                 viewMode === 'list'
                   ? 'bg-surface-container text-primary font-semibold shadow-sm'
                   : 'text-outline hover:text-on-surface'
               }`}
             >
-              <span className="material-symbols-outlined text-sm" aria-hidden="true">view_list</span>
+              <span className="material-symbols-outlined text-body" aria-hidden="true">view_list</span>
               <span>List</span>
             </button>
           </div>
@@ -236,8 +237,8 @@ export const LongDecisionsView: React.FC<LongDecisionsViewProps> = ({
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center space-x-1.5 text-xs font-mono font-semibold text-outline mr-1">
-              <span className="material-symbols-outlined text-base" aria-hidden="true">filter_list</span>
+            <div className="flex items-center space-x-1.5 text-caption font-semibold text-outline mr-1">
+              <span className="material-symbols-outlined text-emphasis" aria-hidden="true">filter_list</span>
               <span>Filters:</span>
             </div>
 
@@ -247,7 +248,7 @@ export const LongDecisionsView: React.FC<LongDecisionsViewProps> = ({
                 aria-label="Time control"
                 value={timeControl}
                 onChange={(event) => setTimeControl(event.target.value as LongDecisionTimeControl)}
-                className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-xl pl-3 pr-8 py-1.5 text-xs font-mono text-on-surface cursor-pointer outline-none focus:border-primary transition"
+                className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-xl pl-3 pr-8 py-1.5 text-caption text-on-surface cursor-pointer outline-none focus:border-primary transition"
               >
                 {TIME_CONTROLS.map((control) => (
                   <option key={control} value={control}>
@@ -255,7 +256,7 @@ export const LongDecisionsView: React.FC<LongDecisionsViewProps> = ({
                   </option>
                 ))}
               </select>
-              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-outline material-symbols-outlined text-sm" aria-hidden="true">
+              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-outline material-symbols-outlined text-body" aria-hidden="true">
                 expand_more
               </span>
             </div>
@@ -268,20 +269,22 @@ export const LongDecisionsView: React.FC<LongDecisionsViewProps> = ({
                 onChange={(event) =>
                   setSeverityFilter(event.target.value as 'CRITICAL' | 'SIGNIFICANT' | 'MINOR')
                 }
-                className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-xl pl-3 pr-8 py-1.5 text-xs font-mono text-on-surface cursor-pointer outline-none focus:border-primary transition"
+                className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-xl pl-3 pr-8 py-1.5 text-caption text-on-surface cursor-pointer outline-none focus:border-primary transition"
               >
-                <option value="CRITICAL">Critical</option>
-                <option value="SIGNIFICANT">Significant</option>
-                <option value="MINOR">Minor</option>
+                {(['CRITICAL', 'SIGNIFICANT', 'MINOR'] as const).map((severity) => (
+                  <option key={severity} value={severity}>
+                    {decisionSeverityLabel(severity)}
+                  </option>
+                ))}
               </select>
-              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-outline material-symbols-outlined text-sm" aria-hidden="true">
+              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-outline material-symbols-outlined text-body" aria-hidden="true">
                 tune
               </span>
             </div>
           </div>
         </div>
 
-        <p className="text-xs text-on-surface-variant font-mono">
+        <p className="text-caption text-on-surface-variant">
           Time control chooses which games to search. Severity filters occurrences by analytical thinking time.
         </p>
       </section>
@@ -295,11 +298,11 @@ export const LongDecisionsView: React.FC<LongDecisionsViewProps> = ({
           role="alert"
         >
           <div className="w-14 h-14 rounded-2xl bg-error-container/20 border border-error-container flex items-center justify-center mx-auto text-error">
-            <span className="material-symbols-outlined text-3xl" aria-hidden="true">error</span>
+            <span className="material-symbols-outlined text-page" aria-hidden="true">error</span>
           </div>
           <div>
-            <h3 className="text-lg font-bold text-on-surface">Session Check Failed</h3>
-            <p className="text-xs text-error mt-1">
+            <h3 className="text-section font-bold text-on-surface">Session Check Failed</h3>
+            <p className="text-caption text-error mt-1">
               Unable to check your ChessProbe session. Refresh the page to try again.
             </p>
           </div>
@@ -310,36 +313,36 @@ export const LongDecisionsView: React.FC<LongDecisionsViewProps> = ({
           role="alert"
         >
           <div className="w-14 h-14 rounded-2xl bg-error-container/20 border border-error-container flex items-center justify-center mx-auto text-error">
-            <span className="material-symbols-outlined text-3xl" aria-hidden="true">error</span>
+            <span className="material-symbols-outlined text-page" aria-hidden="true">error</span>
           </div>
           <div>
-            <h3 className="text-lg font-bold text-on-surface">Failed to Load Account</h3>
-            <p className="text-xs text-error mt-1">Unable to load your connected Chess.com account.</p>
+            <h3 className="text-section font-bold text-on-surface">Failed to Load Account</h3>
+            <p className="text-caption text-error mt-1">Unable to load your connected Chess.com account.</p>
           </div>
           <button
             type="button"
             onClick={onRetryAccountLoad}
-            className="px-4 py-2 bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-mono font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-4 py-2 bg-surface-container-high hover:bg-surface-bright text-on-surface text-caption font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <span className="material-symbols-outlined text-sm" aria-hidden="true">refresh</span>
+            <span className="material-symbols-outlined text-body" aria-hidden="true">refresh</span>
             <span>Retry account loading</span>
           </button>
         </div>
       ) : !hasConnectedAccount ? (
         <div className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-2xl border border-outline-variant shadow-xl">
           <div className="w-14 h-14 rounded-2xl bg-surface-container-lowest border border-outline-variant flex items-center justify-center mx-auto text-primary">
-            <span className="material-symbols-outlined text-3xl" aria-hidden="true">timer</span>
+            <span className="material-symbols-outlined text-page" aria-hidden="true">timer</span>
           </div>
           <div>
-            <h3 className="text-lg font-bold text-on-surface">No Connected Account</h3>
-            <p className="text-xs text-on-surface-variant mt-1">
+            <h3 className="text-section font-bold text-on-surface">No Connected Account</h3>
+            <p className="text-caption text-on-surface-variant mt-1">
               Connect a Chess.com account to search its imported decisions.
             </p>
           </div>
           <button
             type="button"
             onClick={onNavigateImport}
-            className="px-4 py-2 bg-primary hover:bg-primary-container text-on-primary-container text-xs font-mono font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-4 py-2 bg-primary hover:bg-primary-container text-on-primary-container text-caption font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
           >
             Go to Import Games
           </button>
@@ -352,36 +355,36 @@ export const LongDecisionsView: React.FC<LongDecisionsViewProps> = ({
           role="alert"
         >
           <div className="w-14 h-14 rounded-2xl bg-error-container/20 border border-error-container flex items-center justify-center mx-auto text-error">
-            <span className="material-symbols-outlined text-3xl" aria-hidden="true">error</span>
+            <span className="material-symbols-outlined text-page" aria-hidden="true">error</span>
           </div>
           <div>
-            <h3 className="text-lg font-bold text-on-surface">Failed to Load Decisions</h3>
-            <p className="text-xs text-error mt-1">{error}</p>
+            <h3 className="text-section font-bold text-on-surface">Failed to Load Decisions</h3>
+            <p className="text-caption text-error mt-1">{error}</p>
           </div>
           <button
             type="button"
             onClick={retrySearch}
-            className="px-4 py-2 bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-mono font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-4 py-2 bg-surface-container-high hover:bg-surface-bright text-on-surface text-caption font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <span className="material-symbols-outlined text-sm" aria-hidden="true">refresh</span>
+            <span className="material-symbols-outlined text-body" aria-hidden="true">refresh</span>
             <span>Retry search</span>
           </button>
         </div>
       ) : occurrences.length === 0 ? (
         <div className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-2xl border border-outline-variant shadow-xl">
           <div className="w-14 h-14 rounded-2xl bg-surface-container-lowest border border-outline-variant flex items-center justify-center mx-auto text-outline">
-            <span className="material-symbols-outlined text-3xl" aria-hidden="true">timer_off</span>
+            <span className="material-symbols-outlined text-page" aria-hidden="true">timer_off</span>
           </div>
           <div>
-            <h3 className="text-lg font-bold text-on-surface">No Occurrences Found</h3>
-            <p className="text-xs text-on-surface-variant mt-1">
+            <h3 className="text-section font-bold text-on-surface">No Occurrences Found</h3>
+            <p className="text-caption text-on-surface-variant mt-1">
               No occurrences met this threshold or filter criteria in the selected time control.
             </p>
           </div>
         </div>
       ) : (
         <div className="space-y-4">
-          <p className="text-xs text-on-surface-variant font-mono">
+          <p className="text-caption text-on-surface-variant">
             {occurrences.length} occurrence{occurrences.length === 1 ? '' : 's'} shown. Positions are not grouped.
           </p>
           <div className={viewMode === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5' : 'flex flex-col space-y-4'}>
@@ -406,14 +409,14 @@ export const LongDecisionsView: React.FC<LongDecisionsViewProps> = ({
             )}
           </div>
           {loadMoreError && (
-            <div className="p-4 bg-surface-container-low rounded-xl border border-error-container text-xs text-error font-mono space-y-2" role="alert">
+            <div className="p-4 bg-surface-container-low rounded-xl border border-error-container text-caption text-error space-y-2" role="alert">
               <p>Could not load more occurrences. {loadMoreError}</p>
               <button
                 type="button"
-                className="px-4 py-2 bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-mono font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 bg-surface-container-high hover:bg-surface-bright text-on-surface text-caption font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
                 onClick={() => void loadMore()}
               >
-                <span className="material-symbols-outlined text-sm" aria-hidden="true">refresh</span>
+                <span className="material-symbols-outlined text-body" aria-hidden="true">refresh</span>
                 <span>Retry loading more</span>
               </button>
             </div>
@@ -422,7 +425,7 @@ export const LongDecisionsView: React.FC<LongDecisionsViewProps> = ({
             <div className="pt-2 text-center">
               <button
                 type="button"
-                className="px-4 py-2 bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-on-surface text-xs font-bold font-mono rounded-xl border border-outline-variant transition cursor-pointer disabled:opacity-50"
+                className="px-4 py-2 bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-on-surface text-caption font-bold rounded-xl border border-outline-variant transition cursor-pointer disabled:opacity-50"
                 disabled={isLoadingMore}
                 onClick={() => void loadMore()}
               >
@@ -434,7 +437,7 @@ export const LongDecisionsView: React.FC<LongDecisionsViewProps> = ({
       )}
 
       {hasCurrentQuery && occurrences.length > 0 && (
-        <p className="text-xs text-outline font-mono">This result describes decision time, not move quality.</p>
+        <p className="text-caption text-outline">This result describes decision time, not move quality.</p>
       )}
     </section>
   );
