@@ -6,7 +6,7 @@ import com.chessprobe.domain.DecisionSeverity
 import com.chessprobe.domain.DiscoveryJobStatus
 import com.chessprobe.domain.DiscoveryStage
 import com.chessprobe.domain.EngineAnalysis
-import com.chessprobe.domain.MistakeSeverity
+import com.chessprobe.domain.EvaluationLossSeverity
 import com.chessprobe.domain.PositionOccurrence
 import com.chessprobe.domain.TimeControl
 import com.chessprobe.domain.clustering.ClusterType
@@ -349,7 +349,7 @@ class RecurringWeaknessDiscoveryService(
 
         val moveEval = analysis?.moveEvaluations?.firstOrNull { it.move == occ.movePlayed }
         val evalLoss = moveEval?.evalLossFromBest
-        val mistakeSeverity = if (hasAnalysis) EvaluationLossPolicy.classifyMistakeSeverity(evalLoss) else null
+        val mistakeSeverity = if (hasAnalysis) EvaluationLossPolicy.classify(evalLoss) else EvaluationLossSeverity.UNEVALUATED
         val acceptableMoves =
             if (hasAnalysis) {
                 analysis
@@ -880,15 +880,15 @@ private fun matchesFilterCriteria(
 
 private fun matchesMinMistakeSeverity(
     profile: CommunityWeaknessProfile,
-    minSeverity: MistakeSeverity,
+    minSeverity: EvaluationLossSeverity,
 ): Boolean {
-    if (minSeverity == MistakeSeverity.UNEVALUATED) {
-        return (profile.evalLossDistribution[MistakeSeverity.UNEVALUATED] ?: 0) >= 1
+    if (minSeverity == EvaluationLossSeverity.UNEVALUATED) {
+        return (profile.evalLossDistribution[EvaluationLossSeverity.UNEVALUATED] ?: 0) >= 1
     }
     val targetRank = severityRank(minSeverity)
     val qualifyingCount =
         profile.evalLossDistribution.entries
-            .filter { (sev, _) -> sev != MistakeSeverity.UNEVALUATED && severityRank(sev) >= targetRank }
+            .filter { (sev, _) -> sev != EvaluationLossSeverity.UNEVALUATED && severityRank(sev) >= targetRank }
             .sumOf { it.value }
     return qualifyingCount >= 1
 }
@@ -898,14 +898,13 @@ private fun matchesMinEvalLoss(
     minEvalLoss: Double,
 ): Boolean = evalLossMap.values.any { it != null && it >= minEvalLoss }
 
-private fun severityRank(severity: MistakeSeverity): Int =
+private fun severityRank(severity: EvaluationLossSeverity): Int =
     when (severity) {
-        MistakeSeverity.NO_CONCERN -> 0
-        MistakeSeverity.MINOR -> 1
-        MistakeSeverity.MODERATE -> 2
-        MistakeSeverity.SIGNIFICANT -> 3
-        MistakeSeverity.SEVERE -> 4
-        MistakeSeverity.UNEVALUATED -> -1
+        EvaluationLossSeverity.NO_CONCERN -> 0
+        EvaluationLossSeverity.INACCURACY -> 1
+        EvaluationLossSeverity.MISTAKE -> 2
+        EvaluationLossSeverity.BLUNDER -> 3
+        EvaluationLossSeverity.UNEVALUATED -> -1
     }
 
 private fun toWeaknessResponse(

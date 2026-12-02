@@ -1,7 +1,6 @@
 package com.chessprobe.service
 
-import com.chessprobe.domain.MistakeSeverity
-import com.chessprobe.domain.PositionWeaknessSeverity
+import com.chessprobe.domain.EvaluationLossSeverity
 import kotlin.math.abs
 
 /**
@@ -40,48 +39,30 @@ object EvaluationLossPolicy {
             moveEvalCp?.let { EvalScore(it, null) },
         )
 
-    /**
-     * Classifies a pawn evaluation loss into PositionWeaknessSeverity.
-     */
-    fun classifySeverity(evalLoss: Double?): PositionWeaknessSeverity {
-        if (evalLoss == null || evalLoss.isNaN() || evalLoss < 0.30) {
-            return PositionWeaknessSeverity.NO_CONCERN
-        }
-        return when {
-            evalLoss >= 2.00 -> PositionWeaknessSeverity.CRITICAL
-            evalLoss >= 0.80 -> PositionWeaknessSeverity.SIGNIFICANT
-            else -> PositionWeaknessSeverity.MINOR
-        }
-    }
+    // Provisional calibration: the lower bound, in pawns, of each band of [EvaluationLossSeverity].
 
-    // Provisional calibration boundaries for pawn evaluation loss classification (in pawns).
+    /** Lowest loss that is an [EvaluationLossSeverity.INACCURACY]; anything below is `NO_CONCERN`. */
+    const val THRESHOLD_INACCURACY = 0.30
 
-    /** Exclusive upper bound, in pawns, of [MistakeSeverity.NO_CONCERN] in [classifyMistakeSeverity]. */
-    const val THRESHOLD_NO_CONCERN = 0.30
+    /** Lowest loss that is an [EvaluationLossSeverity.MISTAKE]. */
+    const val THRESHOLD_MISTAKE = 0.80
 
-    /** Exclusive upper bound, in pawns, of [MistakeSeverity.MINOR] in [classifyMistakeSeverity]. */
-    const val THRESHOLD_MINOR = 0.80
-
-    /** Exclusive upper bound, in pawns, of [MistakeSeverity.MODERATE] in [classifyMistakeSeverity]. */
-    const val THRESHOLD_MODERATE = 1.50
-
-    /** Exclusive upper bound, in pawns, of [MistakeSeverity.SIGNIFICANT]; losses at or above it are SEVERE. */
-    const val THRESHOLD_SIGNIFICANT = 3.00
+    /** Lowest loss that is an [EvaluationLossSeverity.BLUNDER]. */
+    const val THRESHOLD_BLUNDER = 1.50
 
     /**
-     * Classifies a pawn evaluation loss into the dedicated MistakeSeverity domain taxonomy.
-     * Missing (null), non-finite (NaN, Infinite), or negative evaluation losses are explicitly classified as UNEVALUATED.
+     * Classifies a pawn evaluation loss. A missing (null), non-finite (NaN, infinite) or negative loss is
+     * `UNEVALUATED`.
      */
-    fun classifyMistakeSeverity(evalLoss: Double?): MistakeSeverity {
+    fun classify(evalLoss: Double?): EvaluationLossSeverity {
         if (evalLoss == null || !evalLoss.isFinite() || evalLoss < 0.0) {
-            return MistakeSeverity.UNEVALUATED
+            return EvaluationLossSeverity.UNEVALUATED
         }
         return when {
-            evalLoss < THRESHOLD_NO_CONCERN -> MistakeSeverity.NO_CONCERN
-            evalLoss < THRESHOLD_MINOR -> MistakeSeverity.MINOR
-            evalLoss < THRESHOLD_MODERATE -> MistakeSeverity.MODERATE
-            evalLoss < THRESHOLD_SIGNIFICANT -> MistakeSeverity.SIGNIFICANT
-            else -> MistakeSeverity.SEVERE
+            evalLoss < THRESHOLD_INACCURACY -> EvaluationLossSeverity.NO_CONCERN
+            evalLoss < THRESHOLD_MISTAKE -> EvaluationLossSeverity.INACCURACY
+            evalLoss < THRESHOLD_BLUNDER -> EvaluationLossSeverity.MISTAKE
+            else -> EvaluationLossSeverity.BLUNDER
         }
     }
 

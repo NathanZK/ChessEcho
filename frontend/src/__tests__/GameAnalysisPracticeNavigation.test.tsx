@@ -40,7 +40,7 @@ describe('GameAnalysisPracticeNavigation', () => {
         bestEvalCp: 180,
         evalCp: -140,
         evalLoss: 3.2,
-        weaknessSeverity: 'CRITICAL',
+        weaknessSeverity: 'BLUNDER',
       },
     ],
   };

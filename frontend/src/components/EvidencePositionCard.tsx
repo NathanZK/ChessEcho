@@ -10,7 +10,7 @@ import { buildExactPlyChessComUrl } from '@/utils/urlUtils';
 function getSeverityBadge(severity?: string | null) {
   if (!severity || severity === 'UNKNOWN' || severity === 'UNEVALUATED') {
     return {
-      label: 'Unevaluated',
+      label: 'Not analysed',
       className: 'bg-surface-container text-outline border border-outline-variant',
     };
   }
@@ -32,7 +32,7 @@ function getSeverityBadge(severity?: string | null) {
       };
     case 'NO_CONCERN':
       return {
-        label: 'No Concern',
+        label: 'Played well',
         className: 'bg-primary/15 text-emerald-400 border border-primary/30',
       };
     default:

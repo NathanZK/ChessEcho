@@ -40,7 +40,7 @@ describe('GameAnalysisMoveDetail', () => {
     bestEvalCp: 40,
     evalCp: -120,
     evalLoss: 1.6,
-    weaknessSeverity: 'SIGNIFICANT',
+    weaknessSeverity: 'BLUNDER',
   };
 
   const mockStructuralResponse: SimilarPositionsResponse = {

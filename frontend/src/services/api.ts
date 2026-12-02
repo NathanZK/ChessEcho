@@ -1276,7 +1276,7 @@ export interface ClusterMemberPosition {
   targetMove?: string | null;
   acceptableMoves?: AcceptableMove[] | null;
   evalLoss?: number | null;
-  mistakeSeverity?: 'NO_CONCERN' | 'MINOR' | 'MODERATE' | 'SIGNIFICANT' | 'SEVERE' | 'UNEVALUATED' | null;
+  mistakeSeverity: 'NO_CONCERN' | 'INACCURACY' | 'MISTAKE' | 'BLUNDER' | 'UNEVALUATED';
   decisionTimeMs?: number | null;
   decisionSeverity: 'NO_CONCERN' | 'MINOR' | 'SIGNIFICANT' | 'CRITICAL' | 'UNKNOWN';
   timeControl?: string | null;

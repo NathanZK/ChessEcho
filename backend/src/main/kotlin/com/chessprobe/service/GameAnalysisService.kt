@@ -146,7 +146,7 @@ class GameAnalysisService(
             }
 
         val evalLoss = moveEval?.evalLossFromBest ?: EvaluationLossPolicy.calculateEvalLoss(bestScore, moveScore)
-        val weaknessSeverity = EvaluationLossPolicy.classifySeverity(evalLoss)
+        val weaknessSeverity = EvaluationLossPolicy.classify(evalLoss)
         val decisionSeverity =
             if (occ.decisionTimeMs != null) {
                 decisionTimingPolicy.classify(timeControl, occ.decisionTimeMs)

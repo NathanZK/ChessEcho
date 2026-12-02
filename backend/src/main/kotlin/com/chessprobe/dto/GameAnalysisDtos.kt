@@ -1,7 +1,7 @@
 package com.chessprobe.dto
 
 import com.chessprobe.domain.DecisionSeverity
-import com.chessprobe.domain.PositionWeaknessSeverity
+import com.chessprobe.domain.EvaluationLossSeverity
 import java.time.Instant
 import java.util.UUID
 
@@ -33,7 +33,7 @@ data class AnalyzedPlyDto(
     val bestEvalCp: Int?,
     val evalCp: Int?,
     val evalLoss: Double?,
-    val weaknessSeverity: PositionWeaknessSeverity?,
+    val weaknessSeverity: EvaluationLossSeverity,
 )
 
 /**

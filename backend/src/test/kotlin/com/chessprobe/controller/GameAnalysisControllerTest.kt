@@ -1,7 +1,7 @@
 package com.chessprobe.controller
 
 import com.chessprobe.domain.DecisionSeverity
-import com.chessprobe.domain.PositionWeaknessSeverity
+import com.chessprobe.domain.EvaluationLossSeverity
 import com.chessprobe.dto.AnalyzedPlyDto
 import com.chessprobe.dto.GameAnalysisResponseDto
 import com.chessprobe.dto.GameAnalysisStatus
@@ -47,7 +47,7 @@ class GameAnalysisControllerTest {
                 bestEvalCp = 30,
                 evalCp = 30,
                 evalLoss = 0.0,
-                weaknessSeverity = PositionWeaknessSeverity.NO_CONCERN,
+                weaknessSeverity = EvaluationLossSeverity.NO_CONCERN,
             )
         val response =
             GameAnalysisResponseDto(
@@ -70,6 +70,7 @@ class GameAnalysisControllerTest {
             .andExpect(jsonPath("$.analysisStatus").value("COMPLETE"))
             .andExpect(jsonPath("$.plies[0].movePlayed").value("e4"))
             .andExpect(jsonPath("$.plies[0].evalLoss").value(0.0))
+            .andExpect(jsonPath("$.plies[0].weaknessSeverity").value("NO_CONCERN"))
     }
 
     @Test

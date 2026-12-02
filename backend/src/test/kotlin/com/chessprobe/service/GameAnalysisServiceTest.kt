@@ -3,11 +3,11 @@ package com.chessprobe.service
 import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.DecisionSeverity
 import com.chessprobe.domain.EngineAnalysis
+import com.chessprobe.domain.EvaluationLossSeverity
 import com.chessprobe.domain.Game
 import com.chessprobe.domain.MoveEvaluation
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.PositionOccurrence
-import com.chessprobe.domain.PositionWeaknessSeverity
 import com.chessprobe.domain.TimeControl
 import com.chessprobe.dto.GameAnalysisStatus
 import com.chessprobe.repository.EngineAnalysisRepository
@@ -86,8 +86,36 @@ class GameAnalysisServiceTest {
         assertEquals(12000L, ply.decisionTimeMs)
         assertEquals(DecisionSeverity.MINOR, ply.decisionSeverity)
         assertEquals(0.0, ply.evalLoss)
-        assertEquals(PositionWeaknessSeverity.NO_CONCERN, ply.weaknessSeverity)
+        assertEquals(EvaluationLossSeverity.NO_CONCERN, ply.weaknessSeverity)
         verify(engineAnalysisService, never()).analyzePosition(any())
+    }
+
+    private fun analyzedSeverity(
+        moveEvalCp: Int?,
+        evalLoss: Double?,
+    ): EvaluationLossSeverity {
+        val (game, pos1, occ1) = createTestFixture(12000L)
+        whenever(gameRepository.findById(game.id)).thenReturn(Optional.of(game))
+        whenever(positionOccurrenceRepository.findAllByGameIdOrderByPlyNumberAsc(game.id)).thenReturn(listOf(occ1))
+        whenever(engineAnalysisRepository.findByPositionIdInWithMoveEvaluations(setOf(pos1.id)))
+            .thenReturn(listOf(createAnalysis(pos1, 30, moveEvalCp, evalLoss)))
+        return gameAnalysisService
+            .analyzeGame(game.id, null)
+            .plies
+            .single()
+            .weaknessSeverity
+    }
+
+    @Test
+    fun `analyzeGame labels a 1_0 pawn loss MISTAKE and a 2_2 pawn loss BLUNDER`() {
+        assertEquals(EvaluationLossSeverity.MISTAKE, analyzedSeverity(moveEvalCp = -70, evalLoss = 1.0))
+        assertEquals(EvaluationLossSeverity.BLUNDER, analyzedSeverity(moveEvalCp = -190, evalLoss = 2.2))
+    }
+
+    @Test
+    fun `analyzeGame labels a move without an evaluation loss UNEVALUATED`() {
+        assertEquals(EvaluationLossSeverity.UNEVALUATED, analyzedSeverity(moveEvalCp = null, evalLoss = null))
+        assertEquals(EvaluationLossSeverity.UNEVALUATED, analyzedSeverity(moveEvalCp = 10, evalLoss = Double.NaN))
     }
 
     @Test
@@ -172,6 +200,8 @@ class GameAnalysisServiceTest {
     private fun createAnalysis(
         position: Position,
         evalCp: Int = 30,
+        moveEvalCp: Int? = evalCp,
+        evalLoss: Double? = 0.0,
     ): EngineAnalysis {
         val analysis =
             EngineAnalysis(
@@ -186,8 +216,8 @@ class GameAnalysisServiceTest {
             MoveEvaluation(
                 engineAnalysis = analysis,
                 move = "e4",
-                evalCp = evalCp,
-                evalLossFromBest = 0.0,
+                evalCp = moveEvalCp,
+                evalLossFromBest = evalLoss,
             ),
         )
         return analysis

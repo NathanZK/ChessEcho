@@ -96,7 +96,7 @@ describe('Game Analysis Practice and Similarity Regressions', () => {
       bestMove: 'Nf3',
       evalCp: 30,
       evalLoss: 0.50, // 0.50 is between 0.30 and 0.80
-      weaknessSeverity: 'SIGNIFICANT',
+      weaknessSeverity: 'INACCURACY',
     };
 
     const mockAnalysis: GameAnalysisResponse = {

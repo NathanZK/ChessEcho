@@ -1,7 +1,7 @@
 package com.chessprobe.dto
 
 import com.chessprobe.domain.DecisionSeverity
-import com.chessprobe.domain.MistakeSeverity
+import com.chessprobe.domain.EvaluationLossSeverity
 import com.chessprobe.domain.clustering.ClusterType
 import com.fasterxml.jackson.annotation.JsonInclude
 import java.time.Instant
@@ -22,7 +22,7 @@ data class RecurringDiscoveryRequest(
     val username: String? = null,
     val clusterType: ClusterType? = null,
     val timeControls: List<String> = listOf("RAPID", "BLITZ", "BULLET"),
-    val minMistakeSeverity: MistakeSeverity? = null,
+    val minMistakeSeverity: EvaluationLossSeverity? = null,
     val minEvalLoss: Double? = null,
     val fromDate: String? = null,
     val toDate: String? = null,
@@ -132,7 +132,7 @@ data class RecurringDiscoveryJobResponse(
  * `GET /api/weaknesses/recurring`.
  *
  * The map-valued fields are keyed by enum name: [evalLossDistribution] and [evalLossPercentages] by
- * [MistakeSeverity].
+ * [EvaluationLossSeverity].
  */
 data class RecurringWeaknessResponse(
     val clusterId: UUID,
@@ -168,7 +168,7 @@ data class ClusterMemberPositionDto(
     val targetMove: String? = null,
     val acceptableMoves: List<AcceptableMove>? = null,
     val evalLoss: Double? = null,
-    val mistakeSeverity: MistakeSeverity? = null,
+    val mistakeSeverity: EvaluationLossSeverity = EvaluationLossSeverity.UNEVALUATED,
     val decisionTimeMs: Long? = null,
     val decisionSeverity: DecisionSeverity = DecisionSeverity.UNKNOWN,
     val timeControl: String? = null,

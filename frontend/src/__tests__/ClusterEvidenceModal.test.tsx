@@ -36,17 +36,17 @@ describe('ClusterEvidenceModal Component (#758)', () => {
     evaluatedOccurrences: 18,
     unevaluatedOccurrences: 2,
     evalLossDistribution: {
-      MINOR: 6,
-      MODERATE: 4,
-      SIGNIFICANT: 3,
-      SEVERE: 5,
+      NO_CONCERN: 0,
+      INACCURACY: 6,
+      MISTAKE: 7,
+      BLUNDER: 5,
       UNEVALUATED: 2,
     },
     evalLossPercentages: {
-      MINOR: 30,
-      MODERATE: 20,
-      SIGNIFICANT: 15,
-      SEVERE: 25,
+      NO_CONCERN: 0,
+      INACCURACY: 30,
+      MISTAKE: 35,
+      BLUNDER: 25,
       UNEVALUATED: 10,
     },
     timingProfile: { FAST: 2, NORMAL: 10, SLOW: 8 },
@@ -61,7 +61,7 @@ describe('ClusterEvidenceModal Component (#758)', () => {
     targetMove: 'Bb5',
     acceptableMoves: [{ move: 'Bb5', evalLoss: 0.0 }, { move: 'd4', evalLoss: 0.15 }],
     evalLoss: 0.85,
-    mistakeSeverity: 'MINOR',
+    mistakeSeverity: 'MISTAKE',
     decisionTimeMs: 3200,
     decisionSeverity: 'NO_CONCERN',
     timeControl: 'RAPID',
@@ -79,7 +79,7 @@ describe('ClusterEvidenceModal Component (#758)', () => {
     targetMove: null,
     acceptableMoves: null,
     evalLoss: null,
-    mistakeSeverity: null,
+    mistakeSeverity: 'UNEVALUATED',
     decisionTimeMs: null,
     decisionSeverity: 'UNKNOWN',
     timeControl: 'BLITZ',
@@ -147,7 +147,7 @@ describe('ClusterEvidenceModal Component (#758)', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
-  it('displays aggregate MistakeSeverity distribution and TimeControl breakdown', async () => {
+  it('displays aggregate evaluation-loss distribution and TimeControl breakdown', async () => {
     vi.mocked(api.getClusterPositions).mockResolvedValueOnce({
       page: 0,
       size: 10,
@@ -165,13 +165,13 @@ describe('ClusterEvidenceModal Component (#758)', () => {
       />
     );
 
-    // MistakeSeverity distribution
+    // Evaluation-loss distribution, by band name only
     await waitFor(() => {
-      expect(screen.getByText(/Minor: 6 \(30%\)/i)).toBeInTheDocument();
-      expect(screen.getByText(/Moderate: 4 \(20%\)/i)).toBeInTheDocument();
-      expect(screen.getByText(/Significant: 3 \(15%\)/i)).toBeInTheDocument();
-      expect(screen.getByText(/Severe: 5 \(25%\)/i)).toBeInTheDocument();
-      expect(screen.getByText(/Unevaluated: 2 \(10%\)/i)).toBeInTheDocument();
+      expect(screen.getByText('Played well: 0 (0%)')).toBeInTheDocument();
+      expect(screen.getByText('Inaccuracy: 6 (30%)')).toBeInTheDocument();
+      expect(screen.getByText('Mistake: 7 (35%)')).toBeInTheDocument();
+      expect(screen.getByText('Blunder: 5 (25%)')).toBeInTheDocument();
+      expect(screen.getByText('Not analysed: 2 (10%)')).toBeInTheDocument();
     });
 
     // TimeControl breakdown
@@ -214,7 +214,7 @@ describe('ClusterEvidenceModal Component (#758)', () => {
     // Unevaluated position card
     expect(screen.getByText('exd4')).toBeInTheDocument();
     expect(screen.getByText('Pending analysis')).toBeInTheDocument();
-    expect(screen.getAllByText('Unevaluated').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Not analysed').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Unavailable')).toBeInTheDocument();
     expect(screen.getByText('Move 3 (ply 6)')).toBeInTheDocument();
   });
@@ -409,8 +409,8 @@ describe('ClusterEvidenceModal Component (#758)', () => {
           evaluatedOccurrences: 12,
           unevaluatedOccurrences: 182,
           blunderRate: 16.67,
-          evalLossDistribution: { MINOR: 6, MODERATE: 2, SIGNIFICANT: 2, SEVERE: 2, UNEVALUATED: 182 },
-          evalLossPercentages: { MINOR: 3.09, MODERATE: 1.03, SIGNIFICANT: 1.03, SEVERE: 1.03, UNEVALUATED: 93.81 },
+          evalLossDistribution: { NO_CONCERN: 0, INACCURACY: 6, MISTAKE: 4, BLUNDER: 2, UNEVALUATED: 182 },
+          evalLossPercentages: { NO_CONCERN: 0, INACCURACY: 3.09, MISTAKE: 2.06, BLUNDER: 1.03, UNEVALUATED: 93.81 },
         }}
         accountId="test-account"
         onClose={onClose}
@@ -418,7 +418,7 @@ describe('ClusterEvidenceModal Component (#758)', () => {
     );
 
     expect(screen.getByText(/% of 194 total/i)).toBeInTheDocument();
-    expect(screen.getByText('Severe: 2 (1%)')).toBeInTheDocument();
-    expect(screen.getByText('Unevaluated: 182 (94%)')).toBeInTheDocument();
+    expect(screen.getByText('Blunder: 2 (1%)')).toBeInTheDocument();
+    expect(screen.getByText('Not analysed: 182 (94%)')).toBeInTheDocument();
   });
 });

@@ -3,8 +3,8 @@ package com.chessprobe.service.clustering
 import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.CommunityPatternClassification
 import com.chessprobe.domain.DecisionSeverity
+import com.chessprobe.domain.EvaluationLossSeverity
 import com.chessprobe.domain.Game
-import com.chessprobe.domain.MistakeSeverity
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.PositionOccurrence
 import com.chessprobe.domain.clustering.PositionCluster
@@ -106,27 +106,25 @@ class CommunityWeaknessServiceTest {
         assertEquals(4, p.distinctGamesCount)
         assertEquals(CommunityPatternClassification.RECURRING_WEAKNESS, p.classification)
 
-        // Dimension 1: Loss distribution and percentages across MistakeSeverity
-        assertEquals(1, p.evalLossDistribution[MistakeSeverity.SEVERE])
-        assertEquals(1, p.evalLossDistribution[MistakeSeverity.SIGNIFICANT])
-        assertEquals(1, p.evalLossDistribution[MistakeSeverity.MODERATE])
-        assertEquals(1, p.evalLossDistribution[MistakeSeverity.MINOR])
-        assertEquals(0, p.evalLossDistribution[MistakeSeverity.NO_CONCERN])
-        assertEquals(1, p.evalLossDistribution[MistakeSeverity.UNEVALUATED])
+        // Dimension 1: Loss distribution and percentages across EvaluationLossSeverity
+        assertEquals(2, p.evalLossDistribution[EvaluationLossSeverity.BLUNDER])
+        assertEquals(1, p.evalLossDistribution[EvaluationLossSeverity.MISTAKE])
+        assertEquals(1, p.evalLossDistribution[EvaluationLossSeverity.INACCURACY])
+        assertEquals(0, p.evalLossDistribution[EvaluationLossSeverity.NO_CONCERN])
+        assertEquals(1, p.evalLossDistribution[EvaluationLossSeverity.UNEVALUATED])
 
-        assertEquals(20.0, p.evalLossPercentages[MistakeSeverity.SEVERE])
-        assertEquals(20.0, p.evalLossPercentages[MistakeSeverity.SIGNIFICANT])
-        assertEquals(20.0, p.evalLossPercentages[MistakeSeverity.MODERATE])
-        assertEquals(20.0, p.evalLossPercentages[MistakeSeverity.MINOR])
-        assertEquals(0.0, p.evalLossPercentages[MistakeSeverity.NO_CONCERN])
-        assertEquals(20.0, p.evalLossPercentages[MistakeSeverity.UNEVALUATED])
+        assertEquals(40.0, p.evalLossPercentages[EvaluationLossSeverity.BLUNDER])
+        assertEquals(20.0, p.evalLossPercentages[EvaluationLossSeverity.MISTAKE])
+        assertEquals(20.0, p.evalLossPercentages[EvaluationLossSeverity.INACCURACY])
+        assertEquals(0.0, p.evalLossPercentages[EvaluationLossSeverity.NO_CONCERN])
+        assertEquals(20.0, p.evalLossPercentages[EvaluationLossSeverity.UNEVALUATED])
 
         // Dimension 2: Evaluated vs unevaluated counts and undiluted frequencies
         assertEquals(4, p.evaluatedOccurrences)
         assertEquals(1, p.unevaluatedOccurrences)
         assertEquals(4, p.mistakeCount)
         assertEquals(100.0, p.mistakeFrequency) // 4 mistakes / 4 evaluated occurrences = 100.0%
-        assertEquals(25.0, p.blunderRate) // 1 severe / 4 evaluated occurrences = 25.0%
+        assertEquals(50.0, p.blunderRate) // 2 blunders (3.50, 1.80) / 4 evaluated occurrences = 50.0%
 
         // Dimension 3: Timing profile (across DecisionSeverity)
         assertEquals(1, p.timingProfile[DecisionSeverity.CRITICAL]) // 65s Blitz -> CRITICAL
@@ -162,10 +160,43 @@ class CommunityWeaknessServiceTest {
         assertEquals(0, p.mistakeCount)
         assertEquals(0.0, p.mistakeFrequency)
         assertEquals(0.0, p.blunderRate)
-        assertEquals(2, p.evalLossDistribution[MistakeSeverity.UNEVALUATED])
-        assertEquals(100.0, p.evalLossPercentages[MistakeSeverity.UNEVALUATED])
-        assertEquals(0.0, p.evalLossPercentages[MistakeSeverity.NO_CONCERN])
-        assertEquals(0.0, p.evalLossPercentages[MistakeSeverity.SEVERE])
+        assertEquals(2, p.evalLossDistribution[EvaluationLossSeverity.UNEVALUATED])
+        assertEquals(100.0, p.evalLossPercentages[EvaluationLossSeverity.UNEVALUATED])
+        assertEquals(0.0, p.evalLossPercentages[EvaluationLossSeverity.NO_CONCERN])
+        assertEquals(0.0, p.evalLossPercentages[EvaluationLossSeverity.BLUNDER])
+    }
+
+    @Test
+    fun `profileCommunity bands 1_0 as MISTAKE and 2_2 as BLUNDER`() {
+        val game = createGame(timeControl = "BLITZ")
+        val occ1 = createOccurrence(game, createPosition(), plyNumber = 1)
+        val occ2 = createOccurrence(game, createPosition(), plyNumber = 3)
+
+        val p =
+            communityWeaknessService.profileCommunity(
+                createCluster(size = 10),
+                listOf(occ1, occ2),
+                mapOf(occ1.id to 1.0, occ2.id to 2.2),
+            )!!
+
+        assertEquals(1, p.evalLossDistribution[EvaluationLossSeverity.MISTAKE])
+        assertEquals(1, p.evalLossDistribution[EvaluationLossSeverity.BLUNDER])
+    }
+
+    @Test
+    fun `blunderRate is the share of evaluated occurrences losing 1_50 pawns or more`() {
+        val game = createGame(timeControl = "BLITZ")
+        val occurrences = listOf(1, 3, 5).map { createOccurrence(game, createPosition(), plyNumber = it) }
+        val losses = listOf(1.49, 1.50, 3.00)
+
+        val p =
+            communityWeaknessService.profileCommunity(
+                createCluster(size = 10),
+                occurrences,
+                occurrences.zip(losses).associate { (occ, loss) -> occ.id to loss },
+            )!!
+
+        assertEquals(66.67, p.blunderRate)
     }
 
     private fun createCluster(size: Int): PositionCluster =

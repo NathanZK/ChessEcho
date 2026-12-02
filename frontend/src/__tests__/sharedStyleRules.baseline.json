@@ -20,7 +20,7 @@
   "components/ClusterEvidenceModal.tsx": {
     "font-mono": 12,
     "arbitrary text size": 3,
-    "severity name": 5
+    "severity name": 3
   },
   "components/EvalBar.tsx": {
     "font-mono": 1,
