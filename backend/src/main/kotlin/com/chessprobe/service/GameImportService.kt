@@ -20,6 +20,7 @@ import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.repository.UserPositionStatsRepository
 import com.chessprobe.repository.UserPositionWeaknessRepository
 import com.chessprobe.service.auth.AuthenticatedPrincipal
+import com.chessprobe.service.similarity.SimilarityPreparationService
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
@@ -69,6 +70,7 @@ class GameImportService(
     puzzleSchedulingEventDispatcher: PuzzleSchedulingEventDispatcher? = null,
     derivedProcessingCoordinator: DerivedProcessingCoordinator? = null,
     monthImportCoordinator: MonthImportCoordinator? = null,
+    private val similarityPreparationService: SimilarityPreparationService? = null,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -271,6 +273,19 @@ class GameImportService(
 
         completeJobImport(claim, imported, skipped, processed, eligibleSelected)
         log.info("Import job {} completed: {} imported, {} already imported / skipped", job.id, imported, skipped)
+        prepareSimilarityTokens(account)
+    }
+
+    /**
+     * Queues the account's dynamic similarity preparation once the job is COMPLETED. It only writes rows and offers ids
+     * to a bounded queue (no engine work), and a failure is logged, never propagated: the import already succeeded.
+     */
+    private fun prepareSimilarityTokens(account: ChessAccount) {
+        try {
+            similarityPreparationService?.prepare(account.id)
+        } catch (ex: Exception) {
+            log.error("Could not queue similarity preparation for account {}", account.id, ex)
+        }
     }
 
     private fun parseArchiveYearMonth(archiveUrl: String): String {

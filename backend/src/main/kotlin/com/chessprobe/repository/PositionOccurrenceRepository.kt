@@ -211,6 +211,12 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
         @Param("chessAccountId") chessAccountId: UUID,
     ): List<com.chessprobe.domain.Position>
 
+    /** How many distinct positions account [chessAccountId] reached in either color; 0 for an account with no games. */
+    @Query("SELECT COUNT(DISTINCT po.position.id) FROM PositionOccurrence po WHERE po.chessAccount.id = :chessAccountId")
+    fun countDistinctPositionsByChessAccountId(
+        @Param("chessAccountId") chessAccountId: UUID,
+    ): Long
+
     /**
      * Account [chessAccountId]'s occurrences of [positionIds] as [playerColor], or in either color when it is `BOTH`;
      * game and position are fetched eagerly and the order is undefined.

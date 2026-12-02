@@ -189,7 +189,7 @@ class DynamicContinuationCoordinatorTransactionBoundaryTest {
             engineInTx = transactionManager.isActive()
             throw IllegalStateException("engine crashed")
         }
-        whenever(artifactRepository.failLeasedArtifact(any(), any(), any(), any(), anyOrNull(), any())).thenAnswer {
+        whenever(artifactRepository.failLeasedArtifact(any(), any(), any(), any(), anyOrNull(), anyOrNull(), any())).thenAnswer {
             failInTx = transactionManager.isActive()
             1
         }

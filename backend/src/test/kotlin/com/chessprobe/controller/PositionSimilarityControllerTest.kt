@@ -8,6 +8,8 @@ import com.chessprobe.domain.continuation.SearchStatus
 import com.chessprobe.service.AccountOwnershipService
 import com.chessprobe.service.similarity.FenPositionValidator
 import com.chessprobe.service.similarity.PositionSimilarityService
+import com.chessprobe.service.similarity.PreparationProgress
+import com.chessprobe.service.similarity.PreparationState
 import com.chessprobe.service.similarity.SimilarPositionMatch
 import com.chessprobe.service.similarity.SimilarPositionsResult
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
@@ -151,6 +153,54 @@ class PositionSimilarityControllerTest {
             maxPositionsPerGame = eq(1),
             excludeGameId = anyOrNull(),
         )
+    }
+
+    @Test
+    fun `maps the preparation progress of a dynamic result and leaves it null otherwise`() {
+        whenever(accountOwnershipService.resolvePrivateRead(eq(Platform.CHESS_COM), eq("testuser"), anyOrNull()))
+            .thenReturn(testAccount)
+        val withPreparation =
+            buildMockResult(UUID.randomUUID()).copy(preparation = PreparationProgress(PreparationState.RUNNING, 120, 300))
+        whenever(
+            positionSimilarityService.findSimilarPositions(
+                queryFen = eq(queryFen),
+                account = eq(testAccount),
+                minScore = eq(0.0),
+                limit = eq(20),
+                depth = eq(8),
+                multiPv = eq(1),
+                mode = eq(SimilarityRetrievalMode.DYNAMIC),
+                alpha = eq(0.60),
+                maxPositionsPerGame = eq(1),
+                excludeGameId = anyOrNull(),
+            ),
+        ).thenReturn(withPreparation)
+        whenever(
+            positionSimilarityService.findSimilarPositions(
+                queryFen = eq(queryFen),
+                account = eq(testAccount),
+                minScore = eq(0.0),
+                limit = eq(20),
+                depth = eq(8),
+                multiPv = eq(1),
+                mode = eq(SimilarityRetrievalMode.STRUCTURAL),
+                alpha = eq(0.60),
+                maxPositionsPerGame = eq(1),
+                excludeGameId = anyOrNull(),
+            ),
+        ).thenReturn(buildMockResult(UUID.randomUUID()))
+
+        mockMvc
+            .perform(get("/api/positions/similar").param("fen", queryFen).param("username", "testuser").param("mode", "DYNAMIC"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.preparationState").value("RUNNING"))
+            .andExpect(jsonPath("$.preparedPositions").value(120))
+            .andExpect(jsonPath("$.totalPositions").value(300))
+        mockMvc
+            .perform(get("/api/positions/similar").param("fen", queryFen).param("username", "testuser"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.preparationState").doesNotExist())
+            .andExpect(jsonPath("$.totalPositions").doesNotExist())
     }
 
     @Test

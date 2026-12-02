@@ -2,7 +2,7 @@
 
 # REST API reference (generated)
 
-28 endpoint mappings across 15 `@RestController` classes, extracted from the controller source.
+29 endpoint mappings across 16 `@RestController` classes, extracted from the controller source.
 This lists what the code maps; behaviour and access rules are documented by hand in
 [`API_CONTRACT.md`](../../API_CONTRACT.md) and the [backend architecture guide](../architecture/backend-architecture.md).
 
@@ -39,6 +39,7 @@ CSRF and filter rules are not visible here.
 | POST | `/api/puzzles/events` | [PuzzleEventController](#puzzleeventcontroller) |
 | GET | `/api/puzzles/{positionId}/attempt-count` | [PuzzleEventController](#puzzleeventcontroller) |
 | POST | `/api/register` | [AuthController](#authcontroller) |
+| GET | `/api/similarity/preparation` | [PreparationController](#preparationcontroller) |
 | GET | `/api/weaknesses/recurring` | [RecurringWeaknessController](#recurringweaknesscontroller) |
 | POST | `/api/weaknesses/recurring/discover` | [RecurringWeaknessController](#recurringweaknesscontroller) |
 | GET | `/api/weaknesses/recurring/jobs/{jobId}` | [RecurringWeaknessController](#recurringweaknesscontroller) |
@@ -126,6 +127,14 @@ Source: [`backend/src/main/kotlin/com/chessprobe/controller/PositionSimilarityCo
 | Method | Path | Handler | Parameters | Request body | Response | Session |
 |---|---|---|---|---|---|---|
 | GET | `/api/positions/similar` | `getSimilarPositions` | query `fen` (String)<br>query `accountId` (UUID, optional)<br>query `username` (String, optional)<br>query `minScore` (Double, optional)<br>query `limit` (Int, optional, default `20`)<br>query `depth` (Int, optional, default `8`)<br>query `multiPv` (Int, optional, default `1`)<br>query `mode` (String, optional, default `STRUCTURAL`)<br>query `excludeGameId` (UUID, optional)<br>query `maxPositionsPerGame` (Int, optional, default `1`)<br>query `alpha` (Double, optional, default `0.60`) |  | [SimilarPositionsResponse](#similarpositionsresponse) | optional |
+
+### PreparationController
+
+Source: [`backend/src/main/kotlin/com/chessprobe/controller/PreparationController.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/PreparationController.kt)
+
+| Method | Path | Handler | Parameters | Request body | Response | Session |
+|---|---|---|---|---|---|---|
+| GET | `/api/similarity/preparation` | `getPreparation` | query `accountId` (UUID, optional)<br>query `username` (String, optional)<br>query `platform` (Platform, optional, default `CHESS_COM`) |  | [PreparationProgressResponse](#preparationprogressresponse) | optional |
 
 ### ProgressController
 
@@ -646,6 +655,16 @@ Values: `STANDARD_ALL_IMPORTED_TIME_CONTROLS`
 
 Values: `POSITION`, `DECISION`
 
+### PreparationProgressResponse
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/PreparationProgressResponse.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/PreparationProgressResponse.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `state` | String | no |  |  |
+| `preparedPositions` | Int | no |  |  |
+| `totalPositions` | Int | no |  |  |
+
 ### PrincipalVariationDto
 
 `data class` in [`backend/src/main/kotlin/com/chessprobe/dto/SimilarPositionsResponse.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/SimilarPositionsResponse.kt)
@@ -869,6 +888,9 @@ Values: `SOLVED`, `FAILED`, `GAME_REENCOUNTERED`, `GAME_MISTAKE`, `GAME_HANDLED_
 | `queryPrincipalVariations` | List&lt;[PrincipalVariationDto](#principalvariationdto)&gt; | no |  |  |
 | `results` | List&lt;[SimilarPositionResult](#similarpositionresult)&gt; | no |  |  |
 | `mode` | String | no | yes |  |
+| `preparationState` | String? | yes | yes |  |
+| `preparedPositions` | Int? | yes | yes |  |
+| `totalPositions` | Int? | yes | yes |  |
 
 ### TerminationReason
 

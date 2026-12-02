@@ -184,5 +184,8 @@ class PositionSimilarityController(
                     )
                 },
             mode = result.mode,
+            preparationState = result.preparation?.state?.name,
+            preparedPositions = result.preparation?.preparedPositions,
+            totalPositions = result.preparation?.totalPositions,
         )
 }

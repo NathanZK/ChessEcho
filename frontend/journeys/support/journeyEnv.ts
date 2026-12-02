@@ -103,49 +103,46 @@ async function analyseGames(page: Page, jobId: string): Promise<void> {
 
 type Cluster = { clusterId: string; clusterType: 'STRUCTURAL' | 'DYNAMIC' };
 
-/**
- * Waits until the stored continuations that Dynamic clusters are built from have all been prepared.
- *
- * TEMPORARY harness shortcut: the backend keeps the first cluster snapshot it builds, so building before the
- * continuations are ready freezes a thin Dynamic snapshot, and no API says when they are ready. It reads the
- * table through the compose stack. Replace it with the import job's "positions prepared" count when backend
- * #908 lands.
- */
-async function waitForContinuations(): Promise<void> {
+/** Artifact rows by status and termination reason, read through the compose stack; only for failure messages. */
+function continuationStates(): string {
   const project = process.env.E2E_COMPOSE_PROJECT || 'chessecho-e2e';
-  // "completed,in-flight": a worker marks a position PENDING while it holds it, so the wait needs none in flight.
-  const counts = () => {
-    const [completed, inFlight] = execSync(
-      `docker compose -p ${project} exec -T postgres psql -U chessprobe -d chessprobe -At -F , -c "select count(*) filter (where status = 'COMPLETED'), count(*) filter (where status in ('PENDING', 'PROCESSING')) from position_continuation_artifact"`
-    )
-      .toString()
-      .trim()
-      .split(',')
-      .map(Number);
-    return { completed, inFlight };
-  };
-  let last = -1;
-  let steady = 0;
-  const states = () =>
-    execSync(
+  try {
+    return execSync(
       `docker compose -p ${project} exec -T postgres psql -U chessprobe -d chessprobe -At -c "select status, coalesce(termination_reason, '-'), left(coalesce(error_message, '-'), 120), count(*) from position_continuation_artifact group by 1, 2, 3"`
     )
       .toString()
       .trim()
       .replace(/\n/g, '; ');
+  } catch {
+    return 'unavailable';
+  }
+}
+
+type Preparation = { state: 'NOT_STARTED' | 'RUNNING' | 'READY' | 'PARTLY_FAILED'; preparedPositions: number; totalPositions: number };
+
+/**
+ * Waits until the stored continuations that Dynamic clusters are built from have been prepared for the account.
+ *
+ * The backend keeps the first cluster snapshot it builds, so building before preparation is READY would freeze a thin
+ * Dynamic snapshot. It polls the backend's own progress (`GET /similarity/preparation`) and fails at once when
+ * preparation ends PARTLY_FAILED. The message carries the last progress and, because a failure's cause matters, the
+ * stored artifact rows by status and termination reason (so a run where every position still times out says so).
+ */
+async function waitForPreparation(page: Page, accountId: string): Promise<void> {
+  let last = 'no answer';
   await until('the stored continuations to be prepared', 300_000, async () => {
-    const { completed, inFlight } = counts();
-    steady = completed > 0 && inFlight === 0 && completed === last ? steady + 1 : 0;
-    last = completed;
-    return steady >= 4 ? completed : undefined;
+    const polled = await api<Preparation>(page, 'GET', `/similarity/preparation?accountId=${accountId}`);
+    last = `${polled.status} ${JSON.stringify(polled.data)}`;
+    if (polled.data?.state === 'PARTLY_FAILED') throw new Error('preparation ended PARTLY_FAILED');
+    return polled.data?.state === 'READY' ? polled.data : undefined;
   }).catch((error) => {
-    throw new Error(`${(error as Error).message} (artifact rows by status: ${states()})`);
+    throw new Error(`${(error as Error).message} (last preparation: ${last}; artifact rows by status: ${continuationStates()})`);
   });
 }
 
 /** Builds clusters until both types are populated: stored continuations for the Dynamic type arrive in the background. */
 async function buildClusters(page: Page, accountId: string): Promise<Cluster[]> {
-  await waitForContinuations();
+  await waitForPreparation(page, accountId);
   let seen = 'no build finished';
   try {
     return await until('both cluster types to be populated', 60_000, async () => {

@@ -21,6 +21,7 @@ import com.chessprobe.similarity.PositionTokenExtractor
 import com.chessprobe.similarity.RankedDynamicMatch
 import com.chessprobe.similarity.RankedPositionMatch
 import com.chessprobe.similarity.ScoredCandidate
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -49,6 +50,9 @@ import java.util.UUID
  * @property queryPrincipalVariations engine lines for the query position; empty in structural mode.
  * @property results matches best first, with [SimilarPositionMatch.rank] starting at 1.
  * @property mode `STRUCTURAL` or `DYNAMIC`, matching the requested [SimilarityRetrievalMode].
+ * @property preparation how far the account's stored continuations had got when a dynamic search read its corpus, so
+ *   a partial result can be told from a complete one; `null` in structural mode and on the `CAPACITY_EXCEEDED`
+ *   fallback, which reads no corpus.
  */
 data class SimilarPositionsResult(
     val queryFen: String,
@@ -62,6 +66,7 @@ data class SimilarPositionsResult(
     val queryPrincipalVariations: List<PrincipalVariation>,
     val results: List<SimilarPositionMatch>,
     val mode: String = "STRUCTURAL",
+    val preparation: PreparationProgress? = null,
 )
 
 /**
@@ -183,7 +188,10 @@ class PositionSimilarityService(
     private val engineAnalysisRepository: EngineAnalysisRepository,
     @Value("\${chess.similarity.dynamic.candidate-budget:100}")
     private val candidateBudget: Int = MAX_ENGINE_SHORTLIST,
+    private val preparationService: SimilarityPreparationService? = null,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     /**
      * Same as the full overload with [DEFAULT_ALPHA] and [DEFAULT_MAX_POSITIONS_PER_GAME].
      */
@@ -322,6 +330,17 @@ class PositionSimilarityService(
 
         return concurrencyManager.withPermitOrFallback(
             onPermitAcquired = {
+                // shortcut: while preparation runs, each dynamic search rebuilds the index from the database (an incomplete
+                // index must not be cached); on an account with ~100k positions that is slow, so if it hurts, cache the
+                // index together with the prepared count it was built at and rebuild only when that count changes.
+                // Read before the corpus is built: a RUNNING corpus is incomplete and must not be cached. A failed read
+                // only drops the progress from the response and the cache for this search; the search itself still runs.
+                val preparation =
+                    preparationService?.let { service ->
+                        runCatching { service.progress(account.id) }
+                            .onFailure { log.warn("Could not read preparation progress for account {}", account.id, it) }
+                            .getOrNull()
+                    }
                 executeDynamicSearch(
                     validFen = validFen,
                     account = account,
@@ -332,7 +351,8 @@ class PositionSimilarityService(
                     multiPv = multiPv,
                     maxPositionsPerGame = maxPositionsPerGame,
                     excludeGameId = excludeGameId,
-                )
+                    cacheIndex = preparationService == null || preparation?.isSettled == true,
+                ).copy(preparation = preparation)
             },
             onCapacityExceeded = {
                 emptyDynamicResult(
@@ -353,6 +373,7 @@ class PositionSimilarityService(
         multiPv: Int,
         maxPositionsPerGame: Int = DEFAULT_MAX_POSITIONS_PER_GAME,
         excludeGameId: UUID? = null,
+        cacheIndex: Boolean = true,
     ): SimilarPositionsResult {
         val targetDepth = maxOf(depth, DYNAMIC_TARGET_DEPTH)
         val queryFeatures = resolveDynamicQueryFeatures(validFen, targetDepth)
@@ -365,7 +386,7 @@ class PositionSimilarityService(
             )
         }
 
-        val scoredCandidates = retrieveScoredCandidates(account, queryFeatures.tokens.keys, activeTurn)
+        val scoredCandidates = retrieveScoredCandidates(account, queryFeatures.tokens.keys, activeTurn, cacheIndex)
 
         val qualifyingMatches = qualifyDynamicCandidates(account.id, scoredCandidates, expectedColor, excludeGameId)
         if (qualifyingMatches.isEmpty()) {
@@ -412,11 +433,10 @@ class PositionSimilarityService(
         account: ChessAccount,
         queryTokens: Set<String>,
         activeTurn: String,
+        cacheIndex: Boolean,
     ): List<ScoredCandidate> {
-        val dynamicIndex =
-            dynamicCache.getOrBuild(account.id) {
-                DynamicInvertedIndex(personalDynamicCorpusProvider.loadPersonalDynamicPositions(account))
-            }
+        val build = { DynamicInvertedIndex(personalDynamicCorpusProvider.loadPersonalDynamicPositions(account)) }
+        val dynamicIndex = if (cacheIndex) dynamicCache.getOrBuild(account.id, build) else build()
         return dynamicIndex.retrieveCandidates(
             queryTerms = queryTokens,
             activeTurn = activeTurn,

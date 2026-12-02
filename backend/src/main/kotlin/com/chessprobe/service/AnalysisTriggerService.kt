@@ -4,7 +4,6 @@ import com.chessprobe.domain.AsyncJob
 import com.chessprobe.repository.AsyncJobRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.service.auth.AuthenticatedPrincipal
-import com.chessprobe.service.clustering.DynamicContinuationCoordinator
 import org.slf4j.LoggerFactory
 import org.springframework.core.NestedRuntimeException
 import org.springframework.scheduling.annotation.Async
@@ -16,7 +15,8 @@ import java.util.UUID
 
 /**
  * Explicit, on-demand Stockfish analysis for a completed import job (#803).
- * Import never starts engine work; callers [claim] a job and then run [runAnalysis]
+ * Import never starts engine work on its own thread (stored-continuation preparation is queued separately by
+ * `SimilarityPreparationService`, and analysis queues none); callers [claim] a job and then run [runAnalysis]
  * through the Spring proxy so it executes asynchronously. Progress is reported through
  * the job's existing `analysisStatus` (`GET /api/jobs/{id}`).
  */
@@ -27,7 +27,6 @@ class AnalysisTriggerService(
     private val engineAnalysisOrchestrator: EngineAnalysisOrchestrator,
     private val accountOwnershipService: AccountOwnershipService,
     private val transactionTemplate: TransactionTemplate,
-    private val dynamicContinuationCoordinator: DynamicContinuationCoordinator,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -74,7 +73,6 @@ class AnalysisTriggerService(
                         .findDistinctPositionsByChessAccountId(requireNotNull(job.chessAccount).id)
                         .map { it.id }
                         .toSet()
-                dynamicContinuationCoordinator.enqueuePositions(positionIds)
                 engineAnalysisOrchestrator.analyzeAffectedPositions(positionIds, job.analysisMultiPv) {
                     renewClaim(jobId, claimToken)
                 }

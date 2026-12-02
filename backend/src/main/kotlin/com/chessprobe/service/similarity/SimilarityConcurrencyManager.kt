@@ -7,7 +7,8 @@ import java.util.concurrent.Semaphore
 /**
  * Caps how much engine-heavy work runs at once, without queueing: one shared permit pool gates dynamic
  * position-similarity sessions, game analysis of missing positions, and per-cluster evaluation in recurring
- * weakness discovery (which retries with backoff when no permit is free).
+ * weakness discovery (which retries with backoff when no permit is free). Background precompute of stored
+ * continuations never holds a permit; it only waits for [isIdle] before starting its next position.
  *
  * @param maxConcurrentSessions permit count from `chess.similarity.dynamic.max-concurrent-sessions`
  *   (default 2); must be >= 1 or bean creation fails with [IllegalArgumentException].
@@ -24,6 +25,9 @@ class SimilarityConcurrencyManager(
     }
 
     private val semaphore = Semaphore(maxConcurrentSessions)
+
+    /** True when no permit is held, i.e. no similarity search, game analysis or cluster evaluation is running now. */
+    fun isIdle(): Boolean = semaphore.availablePermits() == maxConcurrentSessions
 
     /**
      * Runs [onPermitAcquired] if a permit is free right now, otherwise runs [onCapacityExceeded] immediately
