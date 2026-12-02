@@ -6,7 +6,6 @@ import com.chessprobe.domain.Position
 import com.chessprobe.repository.AsyncJobRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.service.auth.AuthenticatedPrincipal
-import com.chessprobe.service.clustering.DynamicContinuationCoordinator
 import com.chessprobe.test.arg
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -32,7 +31,6 @@ class AnalysisTriggerServiceTest {
     private val asyncJobRepository: AsyncJobRepository = mock()
     private val positionOccurrenceRepository: PositionOccurrenceRepository = mock()
     private val orchestrator: EngineAnalysisOrchestrator = mock()
-    private val continuationCoordinator: DynamicContinuationCoordinator = mock()
     private val accountOwnershipService: AccountOwnershipService = mock()
     private lateinit var service: AnalysisTriggerService
 
@@ -51,7 +49,6 @@ class AnalysisTriggerServiceTest {
                 engineAnalysisOrchestrator = orchestrator,
                 accountOwnershipService = accountOwnershipService,
                 transactionTemplate = TransactionTemplate(transactionManager),
-                dynamicContinuationCoordinator = continuationCoordinator,
             )
         whenever(asyncJobRepository.save(any<AsyncJob>())).thenAnswer { it.arg<AsyncJob>(0) }
     }
@@ -135,7 +132,6 @@ class AnalysisTriggerServiceTest {
 
         service.runAnalysis(job.id, claimToken)
 
-        verify(continuationCoordinator).enqueuePositions(setOf(position.id))
         assertEquals("COMPLETED", job.analysisStatus)
     }
 

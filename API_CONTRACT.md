@@ -744,9 +744,14 @@ Searches personal-game positions similar to an arbitrary orthodox FEN input usin
         }
       ]
     }
-  ]
+  ],
+  "mode": "DYNAMIC",
+  "preparationState": "RUNNING",
+  "preparedPositions": 120,
+  "totalPositions": 300
 }
 ```
+`mode`, and the three preparation fields, are part of every response. `preparationState` (`NOT_STARTED`, `RUNNING`, `READY` or `PARTLY_FAILED`), `preparedPositions` and `totalPositions` are set for `DYNAMIC` searches that read the stored corpus and are `null` for `STRUCTURAL` searches and the `CAPACITY_EXCEEDED` fallback. While `RUNNING` the results come from the already prepared positions only, and the index is rebuilt on each search instead of being cached.
 
 #### `400 Bad Request`
 Returned when FEN is invalid, `minScore` is negative, neither account selector is provided, or an authenticated user supplies `username`.
@@ -793,6 +798,27 @@ Returned when the specified `accountId` or guest `username` does not exist.
 ```
 
 ---
+
+### `GET /api/similarity/preparation`
+
+Reports how far the background preparation of an account's stored dynamic continuations has got. Dynamic similarity search, the similar sections in My Games and Dynamic clusters all read these continuations. They are prepared in the background once an import job has reached `COMPLETED` (the job does not wait for it), and no longer by the analysis job. Read-only: it never starts any work.
+
+#### Query Parameters
+- `accountId` (UUID, optional): Required for authenticated callers; forbidden for guests (401).
+- `username` (string, optional): Chess.com username. Required for guests; forbidden for authenticated callers (400 `ACCOUNT_SELECTION_REQUIRED`).
+- `platform` (string, optional, default `CHESS_COM`): Platform of `username`; an unknown value returns 400.
+
+Authorization is the same as `GET /api/positions/similar`: 403 for an account the signed-in user is not connected to, 404 for an unknown account, 400 `VALIDATION_ERROR` when neither selector is given.
+
+#### `200 OK`
+```json
+{ "state": "RUNNING", "preparedPositions": 120, "totalPositions": 300 }
+```
+- `totalPositions`: the account's distinct positions.
+- `preparedPositions`: positions with a completed stored continuation under the current configuration (any resolution status). Pending positions, and positions that failed (for example on a search timeout), are not counted.
+- `state`: `READY` when every position is prepared (also for an account with no positions, 0 of 0); `PARTLY_FAILED` when every position is prepared or failed for good (retries used up); `NOT_STARTED` when positions exist and none has been queued; `RUNNING` otherwise.
+
+The search allowance per position is `chessprobe.continuation.precompute-timeout-ms` (default 5000 ms, must stay below 10000 so a position's work, plus engine start-up, fits its 60 s lease). It is part of the configuration hash, so changing it makes earlier continuations count as not prepared until the next import queues them again.
 
 ## 11. Submit Puzzle Training Attempt
 

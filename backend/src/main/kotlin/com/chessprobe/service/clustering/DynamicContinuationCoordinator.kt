@@ -12,6 +12,7 @@ import com.chessprobe.service.PvContinuationResult
 import com.chessprobe.service.QuiescenceOptions
 import com.chessprobe.service.StockfishExecutableResolver
 import com.chessprobe.service.StockfishService
+import com.chessprobe.service.similarity.SimilarityConcurrencyManager
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Piece
 import com.github.bhlangonijr.chesslib.PieceType
@@ -54,6 +55,16 @@ data class TacticalContinuation(
 )
 
 /**
+ * The nominal Stockfish search did not reach its target depth. [terminationReason] is `TIMEOUT` when it used its whole
+ * time budget and `ENGINE_ERROR` when it ended sooner (engine failed to start, crashed or was interrupted).
+ */
+class NominalSearchAbortedException(
+    /** Why the search ended: `TIMEOUT` or `ENGINE_ERROR`. */
+    val terminationReason: TerminationReason,
+    message: String,
+) : IllegalStateException(message)
+
+/**
  * Computes and caches per-position tactical continuations ([PositionContinuationArtifact]) keyed by
  * position and engine/search config hash, for dynamic clustering.
  *
@@ -61,7 +72,9 @@ data class TacticalContinuation(
  * Stockfish searches; at startup, when idle and on a schedule it re-enqueues positions whose artifact is
  * stale-leased or failed (below [MAX_RETRIES]). Concurrent workers coordinate through a DB lease of
  * [LEASE_DURATION_SECONDS] on the artifact row, and each write commits in its own REQUIRES_NEW transaction.
- * The queue holds at most [queueCapacity] position ids; further enqueues are dropped and counted.
+ * The queue holds at most [queueCapacity] position ids; further enqueues are dropped and counted. When a
+ * [concurrencyManager] is given, the worker starts its next position only while no engine permit is held, so live
+ * similarity searches, game analysis and cluster evaluation go first; a position already started runs to completion.
  */
 @Service
 class DynamicContinuationCoordinator(
@@ -73,9 +86,22 @@ class DynamicContinuationCoordinator(
     @Value("\${chess.stockfish.path:stockfish}")
     private val stockfishPath: String = "stockfish",
     val queueCapacity: Int = 10000,
+    @Value("\${chessprobe.continuation.precompute-timeout-ms:$DEFAULT_PRECOMPUTE_TIMEOUT_MS}")
+    private val precomputeTimeoutMs: Long = DEFAULT_PRECOMPUTE_TIMEOUT_MS,
+    private val concurrencyManager: SimilarityConcurrencyManager? = null,
     private val engineDigestProvider: (() -> String)? = null,
 ) : DisposableBean {
     private val logger = LoggerFactory.getLogger(DynamicContinuationCoordinator::class.java)
+
+    init {
+        require(precomputeTimeoutMs > 0 && precomputeTimeoutMs * ALLOWANCE_LEASE_FACTOR < LEASE_DURATION_SECONDS * 1000) {
+            "chessprobe.continuation.precompute-timeout-ms must be in 1 until ${LEASE_DURATION_SECONDS * 1000 / ALLOWANCE_LEASE_FACTOR}, " +
+                "but was: $precomputeTimeoutMs"
+        }
+    }
+
+    /** Search limits for every precompute, with the configured [precomputeTimeoutMs]. */
+    private val precomputeOptions = defaultQuiescenceOptions(precomputeTimeoutMs)
 
     /**
      * Every repository write gets its own physical transaction (REQUIRES_NEW), even if a caller
@@ -94,6 +120,7 @@ class DynamicContinuationCoordinator(
     val defaultConfigHash: String =
         computeConfigHash(
             engineDigest = resolveDefaultEngineDigest(),
+            quiescenceTimeoutMs = precomputeTimeoutMs,
         )
 
     private fun resolveDefaultEngineDigest(): String {
@@ -168,19 +195,21 @@ class DynamicContinuationCoordinator(
      * Queues positions for background continuation precompute; returns without waiting.
      *
      * Ids already queued or in progress are skipped. When the queue is full the id is dropped, counted in
-     * [getDroppedPositionsCount] and left for a later recovery sweep. No-op once shutdown has started.
+     * [getDroppedPositionsCount] (one warning per call, not per id) and left for a later recovery sweep, which only
+     * finds positions that already have an artifact row. No-op once shutdown has started.
      */
     fun enqueuePositions(positionIds: Collection<UUID>) {
         if (isShuttingDown) return
+        var dropped = 0L
         for (id in positionIds) {
-            if (queuedPositions.add(id)) {
-                val accepted = precomputeQueue.offer(id)
-                if (!accepted) {
-                    queuedPositions.remove(id)
-                    droppedPositionsCount.incrementAndGet()
-                    logger.warn("Precompute queue full (capacity={}), dropping position {}", queueCapacity, id)
-                }
+            if (queuedPositions.add(id) && !precomputeQueue.offer(id)) {
+                queuedPositions.remove(id)
+                dropped++
             }
+        }
+        if (dropped > 0) {
+            droppedPositionsCount.addAndGet(dropped)
+            logger.warn("Precompute queue full (capacity={}), dropped {} position(s) for the recovery sweep", queueCapacity, dropped)
         }
     }
 
@@ -264,7 +293,8 @@ class DynamicContinuationCoordinator(
             }
         if (positionId != null) {
             try {
-                val position = positionRepository.findById(positionId).orElse(null)
+                awaitIdleEngine()
+                val position = if (isShuttingDown) null else positionRepository.findById(positionId).orElse(null)
                 if (position != null) {
                     getOrComputeContinuation(position)
                 }
@@ -273,6 +303,20 @@ class DynamicContinuationCoordinator(
             }
         } else {
             recoverEligiblePositions(batchSize = 100)
+        }
+    }
+
+    /**
+     * Blocks while an engine permit is held elsewhere (see [SimilarityConcurrencyManager.isIdle]) or until shutdown.
+     * Counts as idle for [destroy], whose interrupt ends the wait with an [InterruptedException].
+     */
+    private fun awaitIdleEngine() {
+        val gate = concurrencyManager ?: return
+        workerIdle = true
+        try {
+            while (!gate.isIdle() && !isShuttingDown) Thread.sleep(YIELD_POLL_MS)
+        } finally {
+            workerIdle = false
         }
     }
 
@@ -291,7 +335,7 @@ class DynamicContinuationCoordinator(
         rootFen: String,
         nominalMoves: List<String>,
         achievedDepth: Int,
-        quiescenceOptions: QuiescenceOptions = defaultQuiescenceOptions(),
+        quiescenceOptions: QuiescenceOptions = precomputeOptions,
         quiescenceReader: BufferedReader? = null,
         quiescenceSendCommand: (String) -> Unit = {},
     ): TacticalContinuation {
@@ -399,17 +443,23 @@ class DynamicContinuationCoordinator(
      * Runs a single-line nominal Stockfish search on [rootFen] to [targetDepth] (time budget four times the
      * quiescence timeout), then resolves its forcing continuation. Blocks on the engine.
      *
-     * @throws IllegalStateException if the nominal search does not reach [targetDepth], including on engine
-     * failure or timeout.
+     * @throws NominalSearchAbortedException (an [IllegalStateException]) if the nominal search does not reach
+     * [targetDepth], including on engine failure or timeout.
      */
     fun resolveTacticalContinuation(
         rootFen: String,
         targetDepth: Int = 10,
-        quiescenceOptions: QuiescenceOptions = defaultQuiescenceOptions(),
+        quiescenceOptions: QuiescenceOptions = precomputeOptions,
     ): TacticalContinuation {
-        val nominal = stockfishService.analyzeFullPv(rootFen, targetDepth, quiescenceOptions.timeoutMs * 4)
+        val budgetMs = quiescenceOptions.timeoutMs * 4
+        val startedNanos = System.nanoTime()
+        val nominal = stockfishService.analyzeFullPv(rootFen, targetDepth, budgetMs)
         if (nominal.achievedDepth < targetDepth) {
-            throw IllegalStateException("Nominal search aborted: achievedDepth=${nominal.achievedDepth} < targetDepth=$targetDepth")
+            val usedBudget = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos) >= budgetMs
+            throw NominalSearchAbortedException(
+                if (usedBudget) TerminationReason.TIMEOUT else TerminationReason.ENGINE_ERROR,
+                "Nominal search aborted: achievedDepth=${nominal.achievedDepth} < targetDepth=$targetDepth (budget ${budgetMs}ms)",
+            )
         }
         return resolveTacticalContinuation(
             rootFen = rootFen,
@@ -497,11 +547,12 @@ class DynamicContinuationCoordinator(
                 resolveTacticalContinuation(
                     rootFen = position.fen,
                     targetDepth = 10,
-                    quiescenceOptions = defaultQuiescenceOptions(),
+                    quiescenceOptions = precomputeOptions,
                 )
 
             val status =
                 if (continuation.resolutionStatus == TacticalResolutionStatus.OPERATIONAL_FAILURE) {
+                    logger.warn("Continuation for position {} failed: {}", position.id, continuation.terminationReason)
                     PositionContinuationStatus.FAILED
                 } else {
                     PositionContinuationStatus.COMPLETED
@@ -532,6 +583,7 @@ class DynamicContinuationCoordinator(
                     leaseToken = leaseToken,
                     status = PositionContinuationStatus.FAILED,
                     resolutionStatus = TacticalResolutionStatus.OPERATIONAL_FAILURE,
+                    terminationReason = (e as? NominalSearchAbortedException)?.terminationReason,
                     errorMessage = e.message?.take(500),
                     now = Instant.now(),
                 )
@@ -546,7 +598,8 @@ class DynamicContinuationCoordinator(
      * Returns an artifact for every position: COMPLETED ones from the cache, the rest computed synchronously
      * one at a time via [getOrComputeContinuation] (blocking engine work and DB writes).
      *
-     * Entries for computed positions may be PENDING (another worker holds the lease) or FAILED.
+     * Entries for computed positions may be PENDING (another worker holds the lease) or FAILED. A seeded PENDING
+     * row without a lease is claimed and computed here like any other missing one.
      */
     fun evaluateBatch(
         positions: List<Position>,
@@ -583,14 +636,26 @@ class DynamicContinuationCoordinator(
         /** Reclaims allowed per artifact; after this many, a stale or failed artifact is no longer retried. */
         const val MAX_RETRIES = 3
 
+        private const val YIELD_POLL_MS = 250L
+
         private val SAN_PATTERN = Regex("^([KQRBN])?([a-h])?([1-8])?x?([a-h][1-8])(?:=?\\(?([QRBNqrbn])\\)?)?$")
 
-        /** Quiescence limits used for precompute; they must match the defaults of [computeConfigHash]. */
-        fun defaultQuiescenceOptions(): QuiescenceOptions =
+        /**
+         * Default wall-clock allowance, in milliseconds, for one precompute quiescence search (the nominal search gets
+         * four times it). Generous on purpose: a slow host spends most of it starting the engine, and a search that
+         * finishes early costs nothing extra. Overridden by `chessprobe.continuation.precompute-timeout-ms`.
+         */
+        const val DEFAULT_PRECOMPUTE_TIMEOUT_MS = 5000L
+
+        /** One nominal search (4x) plus one quiescence search (1x) must fit in a single lease, with one more allowance for engine start-up. */
+        private const val ALLOWANCE_LEASE_FACTOR = 6
+
+        /** Quiescence limits used for precompute with [timeoutMs] as the allowance; the rest matches [computeConfigHash]. */
+        fun defaultQuiescenceOptions(timeoutMs: Long = DEFAULT_PRECOMPUTE_TIMEOUT_MS): QuiescenceOptions =
             QuiescenceOptions(
                 maxDepth = 8,
                 maxNodes = 5000L,
-                timeoutMs = 250L,
+                timeoutMs = timeoutMs,
                 maxPlies = 10,
             )
 
@@ -608,7 +673,7 @@ class DynamicContinuationCoordinator(
             multiPv: Int = 1,
             quiescenceDepth: Int = 8,
             quiescenceNodes: Long = 5000L,
-            quiescenceTimeoutMs: Long = 250L,
+            quiescenceTimeoutMs: Long = DEFAULT_PRECOMPUTE_TIMEOUT_MS,
             quiescenceMaxPlies: Int = 10,
             canonicalizationVersion: String = "fen-v1",
             featureVersion: String = "tactical-v1",

@@ -105,6 +105,21 @@ interface PositionClusterAssignmentRepository : JpaRepository<PositionClusterAss
 }
 
 /**
+ * How far preparation of one account's positions has got under one configuration hash; see
+ * [PositionContinuationArtifactRepository.countPreparation]. All counts are over the account's distinct positions.
+ */
+interface PreparationCounts {
+    /** Positions whose artifact is COMPLETED, whatever its resolution status. */
+    val prepared: Long
+
+    /** Positions whose artifact will not be retried: out of retries and FAILED, or PENDING with an expired lease. */
+    val failedFinal: Long
+
+    /** Positions that have an artifact row in any status. */
+    val withRow: Long
+}
+
+/**
  * Persistence and lease operations for [PositionContinuationArtifact]s, unique per (position, config hash).
  *
  * Each modifying method returns the number of rows changed; 0 means the caller did not get (or no longer holds) the
@@ -150,11 +165,74 @@ interface PositionContinuationArtifactRepository : JpaRepository<PositionContinu
     ): Int
 
     /**
-     * Re-leases the existing artifact for [positionId] and [configHash] to [leaseToken] until [leaseExpiresAt],
-     * resetting it to PENDING and incrementing its retry count.
+     * Gives every distinct position of account [accountId] that has no artifact under [configHash] a PENDING artifact
+     * with no lease and zero retries, in one statement; returns how many rows were created.
      *
-     * Only succeeds (returns 1) when the row is FAILED or PENDING with a lease that expired before [now], and has
-     * fewer than [maxRetries] retries; returns 0 for a completed, actively leased, exhausted or missing artifact.
+     * Rows are inserted in position order so overlapping concurrent seedings take locks in the same order, and an
+     * existing row in any status (or another account's) is left untouched (`ON CONFLICT DO NOTHING`). Needs a
+     * transaction; PostgreSQL only (`gen_random_uuid()`).
+     */
+    @Modifying
+    @Query(
+        value =
+            "INSERT INTO position_continuation_artifact " +
+                "(id, position_id, config_hash, status, retry_count, created_at, updated_at) " +
+                "SELECT gen_random_uuid(), p.position_id, :configHash, 'PENDING', 0, :now, :now " +
+                "FROM (SELECT DISTINCT position_id FROM position_occurrence " +
+                "      WHERE chess_account_id = :accountId ORDER BY position_id) p " +
+                "ON CONFLICT (position_id, config_hash) DO NOTHING",
+        nativeQuery = true,
+    )
+    fun seedPendingForAccount(
+        @Param("accountId") accountId: UUID,
+        @Param("configHash") configHash: String,
+        @Param("now") now: Instant,
+    ): Int
+
+    /** Ids of account [accountId]'s positions whose artifact under [configHash] is PENDING, in no defined order. */
+    @Query(
+        "SELECT a.positionId FROM PositionContinuationArtifact a " +
+            "WHERE a.configHash = :configHash " +
+            "AND a.status = com.chessprobe.domain.clustering.PositionContinuationStatus.PENDING " +
+            "AND a.positionId IN (SELECT po.position.id FROM PositionOccurrence po WHERE po.chessAccount.id = :accountId)",
+    )
+    fun findPendingPositionIdsForAccount(
+        @Param("accountId") accountId: UUID,
+        @Param("configHash") configHash: String,
+    ): List<UUID>
+
+    /**
+     * Counts, over account [accountId]'s distinct positions, the artifacts under [configHash] that are COMPLETED,
+     * final failures (at least [maxRetries] retries used and FAILED, or PENDING with a lease that expired before
+     * [now]) and present in any status.
+     */
+    @Query(
+        "SELECT COUNT(CASE WHEN a.status = com.chessprobe.domain.clustering.PositionContinuationStatus.COMPLETED " +
+            "THEN 1 END) AS prepared, " +
+            "COUNT(CASE WHEN a.retryCount >= :maxRetries AND (" +
+            "a.status = com.chessprobe.domain.clustering.PositionContinuationStatus.FAILED OR " +
+            "(a.status = com.chessprobe.domain.clustering.PositionContinuationStatus.PENDING AND a.leaseExpiresAt < :now)) " +
+            "THEN 1 END) AS failedFinal, " +
+            "COUNT(a) AS withRow " +
+            "FROM PositionContinuationArtifact a " +
+            "WHERE a.configHash = :configHash " +
+            "AND a.positionId IN (SELECT po.position.id FROM PositionOccurrence po WHERE po.chessAccount.id = :accountId)",
+    )
+    fun countPreparation(
+        @Param("accountId") accountId: UUID,
+        @Param("configHash") configHash: String,
+        @Param("maxRetries") maxRetries: Int,
+        @Param("now") now: Instant,
+    ): PreparationCounts
+
+    /**
+     * Re-leases the existing artifact for [positionId] and [configHash] to [leaseToken] until [leaseExpiresAt],
+     * resetting it to PENDING and incrementing its retry count, except that the first claim of a seeded row (PENDING
+     * with no lease, see [seedPendingForAccount]) keeps the count at 0: it is not a retry.
+     *
+     * Only succeeds (returns 1) when the row is FAILED, or PENDING with no lease or a lease that expired before [now],
+     * and has fewer than [maxRetries] retries; returns 0 for a completed, actively leased, exhausted or missing
+     * artifact.
      */
     @Modifying
     @Query(
@@ -163,11 +241,12 @@ interface PositionContinuationArtifactRepository : JpaRepository<PositionContinu
                 "SET status = 'PENDING', " +
                 "    lease_token = :leaseToken, " +
                 "    lease_expires_at = :leaseExpiresAt, " +
-                "    retry_count = retry_count + 1, " +
+                "    retry_count = CASE WHEN status = 'PENDING' AND lease_expires_at IS NULL " +
+                "                       THEN retry_count ELSE retry_count + 1 END, " +
                 "    updated_at = :now " +
                 "WHERE position_id = :positionId " +
                 "  AND config_hash = :configHash " +
-                "  AND ((status = 'PENDING' AND lease_expires_at < :now) OR status = 'FAILED') " +
+                "  AND ((status = 'PENDING' AND (lease_expires_at IS NULL OR lease_expires_at < :now)) OR status = 'FAILED') " +
                 "  AND retry_count < :maxRetries",
         nativeQuery = true,
     )
@@ -215,14 +294,16 @@ interface PositionContinuationArtifactRepository : JpaRepository<PositionContinu
     ): Int
 
     /**
-     * Failure path: writes [status], [resolutionStatus] and [errorMessage] to artifact [id] and releases its lease,
-     * only if it is still leased to [leaseToken]; returns 0 when the lease was lost. The retry count is unchanged.
+     * Failure path: writes [status], [resolutionStatus], [terminationReason] (`null` when the cause is not an engine
+     * limit) and [errorMessage] to artifact [id] and releases its lease, only if it is still leased to [leaseToken];
+     * returns 0 when the lease was lost. The retry count is unchanged.
      */
     @Modifying
     @Query(
         "UPDATE PositionContinuationArtifact a " +
             "SET a.status = :status, " +
             "    a.resolutionStatus = :resolutionStatus, " +
+            "    a.terminationReason = :terminationReason, " +
             "    a.errorMessage = :errorMessage, " +
             "    a.leaseToken = NULL, " +
             "    a.leaseExpiresAt = NULL, " +
@@ -234,6 +315,7 @@ interface PositionContinuationArtifactRepository : JpaRepository<PositionContinu
         @Param("leaseToken") leaseToken: String,
         @Param("status") status: PositionContinuationStatus,
         @Param("resolutionStatus") resolutionStatus: TacticalResolutionStatus,
+        @Param("terminationReason") terminationReason: TerminationReason?,
         @Param("errorMessage") errorMessage: String?,
         @Param("now") now: Instant,
     ): Int

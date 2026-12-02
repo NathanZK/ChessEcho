@@ -10,7 +10,10 @@ import java.util.UUID
  * [dynamicSimilarityApplied] is `true` for every `DYNAMIC` response, including empty fallbacks. [fallbackReason]
  * says why a dynamic search returned no engine-scored results (for example `CAPACITY_EXCEEDED`); `null` otherwise.
  * [queryStatus] is the engine search status for the query position (`null` for structural searches) and
- * [queryAchievedDepth] the depth reached on it (0 when no search ran).
+ * [queryAchievedDepth] the depth reached on it (0 when no search ran). For `DYNAMIC` responses that read the
+ * stored corpus, [preparationState] (`NOT_STARTED`, `RUNNING`, `READY` or `PARTLY_FAILED`), [preparedPositions] and
+ * [totalPositions] say how much of the account's positions were prepared; while `RUNNING` the results come from the
+ * prepared ones only. All three are `null` for structural searches and the `CAPACITY_EXCEEDED` fallback.
  */
 data class SimilarPositionsResponse(
     val queryFen: String,
@@ -24,6 +27,9 @@ data class SimilarPositionsResponse(
     val queryPrincipalVariations: List<PrincipalVariationDto>,
     val results: List<SimilarPositionResult>,
     val mode: String = "STRUCTURAL",
+    val preparationState: String? = null,
+    val preparedPositions: Int? = null,
+    val totalPositions: Int? = null,
 )
 
 /** An engine principal variation; [rank] is its MultiPV index. */

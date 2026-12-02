@@ -26,6 +26,8 @@ flowchart LR
     PositionSimilarityController[PositionSimilarityController] --> PositionSimilarityService[PositionSimilarityService]
     PositionSimilarityController[PositionSimilarityController] --> AccountOwnershipService[AccountOwnershipService]
     PositionSimilarityController[PositionSimilarityController] --> FenPositionValidator[FenPositionValidator]
+    PreparationController[PreparationController] --> SimilarityPreparationService[SimilarityPreparationService]
+    PreparationController[PreparationController] --> AccountOwnershipService[AccountOwnershipService]
     ProgressController[ProgressController] --> ProgressService[ProgressService]
     PuzzleController[PuzzleController] --> WeaknessCalculationService[WeaknessCalculationService]
     PuzzleController[PuzzleController] --> ContinuationService[ContinuationService]
