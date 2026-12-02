@@ -72,19 +72,19 @@ const GamesListView: React.FC<{
   const handleFilterEmptyImport = () => onNavigateImport?.(getImportPresetForCategory(selectedCategory));
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-4 py-8 font-mono">
+    <div className="w-full">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <div>
-          <h2 className="text-xl font-bold text-on-surface">My Games</h2>
-          <p className="text-xs text-on-surface-variant mt-1">
-            Select a game to analyze with Stockfish and explore mistake patterns.
+          <h2 className="text-section font-bold text-on-surface">My Games</h2>
+          <p className="text-caption text-on-surface-variant mt-1">
+            Select a game to analyze and explore mistake patterns.
           </p>
         </div>
         {onNavigateImport && games.length > 0 && (
           <button
             type="button"
             onClick={handleHeaderImport}
-            className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary font-semibold rounded text-xs hover:bg-primary/90 transition cursor-pointer"
+            className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary font-semibold rounded text-caption hover:bg-primary/90 transition cursor-pointer"
           >
             <span>Import Games</span>
           </button>
@@ -101,7 +101,7 @@ const GamesListView: React.FC<{
               type="button"
               role="button"
               onClick={() => onSelectCategory(category)}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer border ${
+              className={`px-3 py-1.5 rounded-full text-caption font-semibold transition cursor-pointer border ${
                 isSelected
                   ? 'bg-primary text-on-primary border-primary'
                   : 'bg-surface-container-high text-on-surface-variant border-outline-variant hover:text-on-surface hover:bg-surface-container'
@@ -114,33 +114,33 @@ const GamesListView: React.FC<{
       </div>
 
       {isLoading ? (
-        <div className="p-8 text-center text-on-surface-variant text-sm">Loading games...</div>
+        <div className="p-8 text-center text-on-surface-variant text-body">Loading games...</div>
       ) : games.length === 0 ? (
-        <div className="p-8 text-center text-on-surface-variant text-sm bg-surface-container rounded-lg border border-outline-variant space-y-4">
+        <div className="p-8 text-center text-on-surface-variant text-body bg-surface-container rounded-lg border border-outline-variant space-y-4">
           <p>No games found. Please import some games to begin analysis.</p>
           <button
             type="button"
             onClick={handleEmptyImport}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-on-primary font-semibold rounded text-xs hover:bg-primary/90 transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-on-primary font-semibold rounded text-caption hover:bg-primary/90 transition cursor-pointer"
           >
             <span>Import Games</span>
           </button>
         </div>
       ) : filteredGames.length === 0 ? (
-        <div className="p-8 text-center text-on-surface-variant text-sm bg-surface-container rounded-lg border border-outline-variant space-y-4">
+        <div className="p-8 text-center text-on-surface-variant text-body bg-surface-container rounded-lg border border-outline-variant space-y-4">
           <p>No {categoryLabel} games found under active filter.</p>
           <div className="flex items-center justify-center gap-3">
             <button
               type="button"
               onClick={handleFilterEmptyImport}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary font-semibold rounded text-xs hover:bg-primary/90 transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary font-semibold rounded text-caption hover:bg-primary/90 transition cursor-pointer"
             >
               <span>Import {categoryLabel} Games</span>
             </button>
             <button
               type="button"
               onClick={() => onSelectCategory('ALL')}
-              className="px-3 py-1.5 bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface rounded text-xs font-semibold transition cursor-pointer"
+              className="px-3 py-1.5 bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface rounded text-caption font-semibold transition cursor-pointer"
             >
               Clear filter
             </button>
@@ -198,29 +198,29 @@ const GameAnalysisDashboard: React.FC<GameAnalysisDashboardProps> = ({
   onPracticeSimilarPosition,
   onExpandedSectionsChange,
 }) => (
-  <div className="w-full max-w-6xl mx-auto px-4 py-8 font-mono">
-    {error && <div className="mb-4 text-xs text-error">{error}</div>}
+  <div className="w-full">
+    {error && <div className="mb-4 text-caption text-error">{error}</div>}
     <div className="flex items-center justify-between mb-6 pb-4 border-b border-outline-variant">
       <button
         type="button"
         onClick={onBackToGames}
-        className="flex items-center gap-2 text-xs font-semibold text-primary hover:text-primary/80 transition cursor-pointer"
+        className="flex items-center gap-2 text-caption font-semibold text-primary hover:text-primary/80 transition cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>Back to My Games</span>
       </button>
       <div className="text-right">
-        <span className="text-sm font-bold text-on-surface">Game Analysis</span>
-        <span className="text-xs text-on-surface-variant block">
-          {analysis.whiteUsername} vs {analysis.blackUsername} ({analysis.timeControl || 'Standard'})
+        <span className="text-body font-bold text-on-surface">Game Analysis</span>
+        <span className="text-caption text-on-surface-variant block">
+          {analysis.whiteUsername} vs {analysis.blackUsername} ({analysis.timeControl || 'Unknown'})
         </span>
       </div>
     </div>
 
     {analysis.analysisStatus === 'CAPACITY_EXCEEDED' && (
-      <div className="p-3 mb-4 bg-amber-500/10 border border-amber-500/30 rounded text-amber-400 text-xs flex items-center gap-2">
+      <div className="p-3 mb-4 bg-amber-500/10 border border-amber-500/30 rounded text-amber-400 text-caption flex items-center gap-2">
         <AlertTriangle className="w-4 h-4 shrink-0" />
-        <span>Stockfish analysis capacity reached; displaying available move evaluations.</span>
+        <span>Analysis capacity reached; displaying available move evaluations.</span>
       </div>
     )}
 
@@ -426,7 +426,7 @@ export const GameAnalysisView: React.FC<GameAnalysisViewProps> = ({
   if (!selectedGameId || !analysis) {
     return (
       <>
-        {error && <div className="max-w-6xl mx-auto px-4 mt-4 text-xs text-error font-mono">{error}</div>}
+        {error && <div className="mt-4 text-caption text-error">{error}</div>}
         <GamesListView
           games={games}
           isLoading={isLoadingGames}

@@ -2,8 +2,11 @@ import '@testing-library/jest-dom';
 import { vi } from 'vitest';
 
 vi.mock('next/font/google', () => ({
-  Geist: () => ({ variable: '--font-geist-sans' }),
-  Geist_Mono: () => ({ variable: '--font-geist-mono' }),
+  Plus_Jakarta_Sans: () => ({ variable: '--font-plus-jakarta-sans' }),
+  JetBrains_Mono: () => ({ variable: '--font-jetbrains-mono' }),
+}));
+vi.mock('next/font/local', () => ({
+  default: () => ({ variable: '--font-material-symbols' }),
 }));
 
 const storageMock = (() => {

@@ -460,7 +460,6 @@ test.describe('Journey J03: line exploration and the shared practice view', () =
   });
 
   test('no engine name is shown in the practice view or in exploration', async ({ page }) => {
-    test.fail(true, 'Not built: no engine label on the practice view (flowchart 2.3 "No engine label", F58)');
     // 1. The practice view, before and after solving.
     await openPuzzle(page, exploreMocks());
     await expect(page.locator('main')).not.toContainText(/Stockfish/i);

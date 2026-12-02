@@ -63,7 +63,6 @@ describe('ImportGamesView Presentation & Header Unification', () => {
     // Labels
     const usernameLabel = screen.getByText('Chess.com Username');
     expect(usernameLabel.className).toContain('text-on-surface-variant');
-    expect(usernameLabel.className).toContain('font-mono');
 
     // Time control buttons (Blitz, Rapid selected by default)
     const blitzButton = screen.getByRole('button', { name: /⚡ blitz/i });
@@ -80,13 +79,11 @@ describe('ImportGamesView Presentation & Header Unification', () => {
     const bothColorBtn = screen.getByRole('button', { name: 'BOTH' });
     expect(bothColorBtn.className).toContain('bg-primary-container');
     expect(bothColorBtn.className).toContain('text-on-primary-container');
-    expect(bothColorBtn.className).toContain('font-mono');
 
     // Action button
     const submitBtn = screen.getByRole('button', { name: /start import/i });
     expect(submitBtn.className).toContain('bg-primary-container');
     expect(submitBtn.className).toContain('text-on-primary-container');
-    expect(submitBtn.className).toContain('font-mono');
   });
 
   it('renders completed and active job status monitor using semantic tokens', () => {
@@ -104,7 +101,7 @@ describe('ImportGamesView Presentation & Header Unification', () => {
 
     // Metric counters
     const importedCount = screen.getByText('42');
-    expect(importedCount.className).toContain('font-mono');
+    expect(importedCount).toHaveAttribute('data-mono');
     expect(importedCount.className).toContain('text-primary');
 
     // Completed badge
@@ -117,13 +114,11 @@ describe('ImportGamesView Presentation & Header Unification', () => {
     const practiceBtn = screen.getByRole('button', { name: /practice puzzles/i });
     expect(practiceBtn.className).toContain('bg-primary-container');
     expect(practiceBtn.className).toContain('text-on-primary-container');
-    expect(practiceBtn.className).toContain('font-mono');
 
     const weaknessesBtn = screen.getByRole('button', { name: /view weaknesses/i });
     expect(weaknessesBtn.className).toContain('bg-surface-container-high');
     expect(weaknessesBtn.className).toContain('text-on-surface');
     expect(weaknessesBtn.className).toContain('border-outline-variant');
-    expect(weaknessesBtn.className).toContain('font-mono');
 
     act(() => {
       activeJobStore.set(null);

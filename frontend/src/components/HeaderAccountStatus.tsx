@@ -20,7 +20,7 @@ interface ConnectedViewProps {
 const ConnectedView: React.FC<ConnectedViewProps> = ({ accountUsername, onDisconnect }) => (
   <div className="items-center space-x-2 hidden md:flex">
     {/* Username stacked over its connection label so the header fits the full desktop nav at 1280px. */}
-    <div className="flex flex-col justify-center px-3 py-0.5 bg-surface-container border border-outline-variant rounded text-xs font-mono text-on-surface-variant leading-tight">
+    <div className="flex flex-col justify-center px-3 py-0.5 bg-surface-container border border-outline-variant rounded text-caption text-on-surface-variant leading-tight">
       <div className="flex items-center space-x-2">
         <span className="w-2 h-2 rounded-full bg-secondary" />
         {/* Chess.com usernames run to 25 characters; cap them so the account area keeps its width budget. */}
@@ -28,14 +28,14 @@ const ConnectedView: React.FC<ConnectedViewProps> = ({ accountUsername, onDiscon
           {accountUsername}
         </span>
       </div>
-      <span className="text-secondary text-[11px]">Chess.com Connected</span>
+      <span className="text-secondary text-caption">Chess.com Connected</span>
     </div>
     {onDisconnect && (
       <button
         type="button"
         onClick={onDisconnect}
         title="Sign out"
-        className="px-2.5 py-1 bg-surface-container-high hover:bg-surface-bright text-xs font-mono rounded text-on-surface border border-outline-variant transition cursor-pointer"
+        className="px-2.5 py-1 bg-surface-container-high hover:bg-surface-bright text-caption rounded text-on-surface border border-outline-variant transition cursor-pointer"
       >
         Sign out
       </button>
@@ -60,11 +60,11 @@ const UnconnectedView: React.FC<UnconnectedViewProps> = ({
     }`}
   >
     {sessionStatus === 'authenticated' ? (
-      <div className="max-w-[11rem] px-3 py-0.5 bg-surface-container border border-outline-variant rounded text-[11px] leading-tight font-mono text-outline">
+      <div className="max-w-[11rem] px-3 py-0.5 bg-surface-container border border-outline-variant rounded text-caption leading-tight text-outline">
         {accountConnectionLabel}
       </div>
     ) : sessionStatus === 'unauthenticated' ? (
-      <span className="text-outline text-xs font-mono hidden sm:inline">
+      <span className="text-outline text-caption hidden sm:inline">
         Not Connected
       </span>
     ) : null}
@@ -73,7 +73,7 @@ const UnconnectedView: React.FC<UnconnectedViewProps> = ({
         type="button"
         onClick={onDisconnect}
         title="Sign out"
-        className="px-2.5 py-1 bg-surface-container-high hover:bg-surface-bright text-xs font-mono rounded text-on-surface border border-outline-variant transition cursor-pointer"
+        className="px-2.5 py-1 bg-surface-container-high hover:bg-surface-bright text-caption rounded text-on-surface border border-outline-variant transition cursor-pointer"
       >
         Sign out
       </button>
@@ -83,13 +83,13 @@ const UnconnectedView: React.FC<UnconnectedViewProps> = ({
       <div className="flex items-center space-x-2">
         <a
           href="/login"
-          className="px-3 py-1 bg-primary-container hover:bg-primary text-on-primary-container text-xs font-mono font-bold rounded transition cursor-pointer text-center"
+          className="px-3 py-1 bg-primary-container hover:bg-primary text-on-primary-container text-caption font-bold rounded transition cursor-pointer text-center"
         >
           Sign In
         </a>
         <a
           href="/register"
-          className="px-2.5 py-1 text-primary hover:text-white text-xs font-mono transition text-center"
+          className="px-2.5 py-1 text-primary hover:text-white text-caption transition text-center"
         >
           Register
         </a>

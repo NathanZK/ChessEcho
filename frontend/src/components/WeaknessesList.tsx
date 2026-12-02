@@ -34,6 +34,8 @@ import {
   formatPawnLoss,
   formatScoreRate,
 } from '@/utils/formatters';
+import { EVALUATION_LOSS_THRESHOLD_OPTIONS } from '@/utils/severityNames';
+import { DEFAULT_EVAL_LOSS_THRESHOLD } from '@/utils/gameAnalysisFilters';
 
 const PRACTICAL_TIME_CONTROLS = [
   { key: 'BULLET', label: 'Bullet' },
@@ -138,7 +140,7 @@ const PAGE_SIZE = 20;
 export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
   accountId,
   username,
-  minEvalLoss = 0.8,
+  minEvalLoss = DEFAULT_EVAL_LOSS_THRESHOLD,
   onMinEvalLossChange,
   minMistakeCount = 3,
   onMinMistakeCountChange,
@@ -188,7 +190,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
   if (timeControlFilter !== 'ALL') {
     activeFilterBadges.push(`Speed: ${timeControlFilter.charAt(0) + timeControlFilter.slice(1).toLowerCase()}`);
   }
-  if (minEvalLoss !== 0.8) {
+  if (minEvalLoss !== DEFAULT_EVAL_LOSS_THRESHOLD) {
     activeFilterBadges.push(`Threshold: ${minEvalLoss} pawns`);
   }
   if (minMistakeCount !== 3) {
@@ -249,8 +251,8 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
     if (timeControlFilter !== 'ALL') {
       setTimeControlFilter('ALL');
     }
-    if (minEvalLoss !== 0.8) {
-      handleMinEvalLossChange(0.8);
+    if (minEvalLoss !== DEFAULT_EVAL_LOSS_THRESHOLD) {
+      handleMinEvalLossChange(DEFAULT_EVAL_LOSS_THRESHOLD);
     }
     if (minMistakeCount !== 3) {
       handleMinMistakeCountChange(3);
@@ -397,13 +399,13 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
   }, [selector, minEvalLoss, minMistakeCount, colorFilter, isAllOrBoth, reloadToken, refreshKey]);
 
   return (
-    <div className="max-w-[1536px] w-full mx-auto px-4 lg:px-8 space-y-4 py-2">
+    <div className="space-y-4">
       {/* Active Engine Analysis Status Banner */}
       {isAnalysisActive && username && (
-        <div className="p-3 bg-primary/10 border border-primary/30 rounded-xl flex items-center justify-between text-xs font-medium text-primary shadow-sm">
+        <div className="p-3 bg-primary/10 border border-primary/30 rounded-xl flex items-center justify-between text-caption font-medium text-primary shadow-sm">
           <div className="flex items-center space-x-2.5">
             <div className="w-2 h-2 rounded-full bg-primary animate-ping shrink-0" />
-            <span>Stockfish Engine Analysis Active: Evaluating positions for <strong>{username}</strong>. Detected recurring weaknesses update automatically as analysis completes.</span>
+            <span>Analysis active: evaluating positions for <strong>{username}</strong>. Detected recurring weaknesses update automatically as analysis completes.</span>
           </div>
         </div>
       )}
@@ -411,21 +413,21 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
       {/* Section Header */}
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant pb-4">
         <div className="space-y-1">
-          <h1 className="text-xl md:text-2xl font-bold text-on-surface tracking-tight flex items-center gap-2">
+          <h1 className="text-section md:text-page font-bold text-on-surface tracking-tight flex items-center gap-2">
             <Flag className="w-6 h-6 text-primary" />
             <span>Exact-Position Analysis</span>
           </h1>
-          <p className="text-xs text-on-surface-variant max-w-2xl leading-relaxed">
+          <p className="text-caption text-on-surface-variant max-w-2xl leading-relaxed">
             Positions where you repeatedly make sub-optimal moves across games. Ordered by default training priority queue (fusing engine evaluation loss, habit recurrence, and recency).
           </p>
         </div>
 
         {/* View Switcher & Paging Scope Indicator */}
         <div className="flex flex-wrap items-center gap-3 shrink-0 self-end sm:self-center">
-          <div className="px-2.5 py-1 rounded bg-surface-container border border-outline-variant text-xs font-mono">
+          <div className="px-2.5 py-1 rounded bg-surface-container border border-outline-variant text-caption">
             <span className="text-outline">Loaded Page: </span>
             <strong data-testid="weakness-count-indicator" className="text-primary">{weaknesses.length}</strong>
-            <span className="text-outline text-[10px]"> positions</span>
+            <span className="text-outline text-caption"> positions</span>
           </div>
 
           {/* View Mode Segment */}
@@ -433,7 +435,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('grid')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-mono transition cursor-pointer ${
+              className={`flex items-center gap-1 px-2.5 py-1 rounded text-caption transition cursor-pointer ${
                 viewMode === 'grid'
                   ? 'bg-surface-container text-primary font-semibold'
                   : 'text-outline hover:text-on-surface'
@@ -445,7 +447,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('list')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-mono transition cursor-pointer ${
+              className={`flex items-center gap-1 px-2.5 py-1 rounded text-caption transition cursor-pointer ${
                 viewMode === 'list'
                   ? 'bg-surface-container text-primary font-semibold'
                   : 'text-outline hover:text-on-surface'
@@ -462,13 +464,13 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
       <section className="bg-surface-container-low border border-outline-variant rounded-xl p-3.5 space-y-2.5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex items-center space-x-1.5 text-xs font-mono font-semibold text-outline mr-1">
+            <div className="flex items-center space-x-1.5 text-caption font-semibold text-outline mr-1">
               <Filter className="w-3.5 h-3.5" />
               <span>Filters:</span>
             </div>
 
             {/* Color Filter Segment */}
-            <div className="flex bg-surface-container-lowest p-0.5 rounded-lg border border-outline-variant text-xs font-mono">
+            <div className="flex bg-surface-container-lowest p-0.5 rounded-lg border border-outline-variant text-caption">
               <button
                 type="button"
                 onClick={() => handleColorChange(activeColorFilter === 'BOTH' ? 'BOTH' : 'ALL')}
@@ -512,7 +514,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                 onChange={(e) =>
                   setPhaseFilter(e.target.value as 'ALL' | 'OPENING' | 'MIDDLEGAME' | 'ENDGAME')
                 }
-                className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-lg pl-2.5 pr-7 py-1 text-xs font-mono text-on-surface cursor-pointer outline-none"
+                className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-lg pl-2.5 pr-7 py-1 text-caption text-on-surface cursor-pointer outline-none"
               >
                 <option value="ALL">Phase: All Phases</option>
                 <option value="OPENING">Opening</option>
@@ -532,7 +534,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                     e.target.value as 'ALL' | 'BULLET' | 'BLITZ' | 'RAPID' | 'CLASSICAL'
                   )
                 }
-                className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-lg pl-2.5 pr-7 py-1 text-xs font-mono text-on-surface cursor-pointer outline-none"
+                className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-lg pl-2.5 pr-7 py-1 text-caption text-on-surface cursor-pointer outline-none"
               >
                 <option value="ALL">Speed: All Speeds</option>
                 <option value="BLITZ">Blitz</option>
@@ -549,13 +551,13 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                 aria-label="Filter by Threshold"
                 value={minEvalLoss}
                 onChange={(e) => handleMinEvalLossChange(Number(e.target.value))}
-                className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-lg pl-2.5 pr-7 py-1 text-xs font-mono text-on-surface cursor-pointer outline-none"
+                className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-lg pl-2.5 pr-7 py-1 text-caption text-on-surface cursor-pointer outline-none"
               >
-                <option value={0.3}>Threshold: 0.3 pawns (Strict)</option>
-                <option value={0.5}>Threshold: 0.5 pawns (Moderate)</option>
-                <option value={0.8}>Threshold: 0.8 pawns (Standard)</option>
-                <option value={1.2}>Threshold: 1.2 pawns (Severe)</option>
-                <option value={2.0}>Threshold: 2.0 pawns (Critical)</option>
+                {EVALUATION_LOSS_THRESHOLD_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </select>
               <SlidersHorizontal className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-outline w-3.5 h-3.5" />
             </div>
@@ -566,7 +568,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                 aria-label="Filter by Min Mistakes"
                 value={minMistakeCount}
                 onChange={(e) => handleMinMistakeCountChange(Number(e.target.value))}
-                className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-lg pl-2.5 pr-7 py-1 text-xs font-mono text-on-surface cursor-pointer outline-none"
+                className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-lg pl-2.5 pr-7 py-1 text-caption text-on-surface cursor-pointer outline-none"
               >
                 <option value={1}>Min Mistakes: 1 (All)</option>
                 <option value={3}>Min Mistakes: 3 (Habits only)</option>
@@ -590,8 +592,8 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
             <Target className="w-7 h-7" />
           </div>
           <div>
-            <h3 className="text-lg font-bold text-on-surface">No Connected Account</h3>
-            <p className="text-xs text-on-surface-variant mt-1">
+            <h3 className="text-section font-bold text-on-surface">No Connected Account</h3>
+            <p className="text-caption text-on-surface-variant mt-1">
               Connect your Chess.com account in the Import Games tab to analyze your recurring opening weaknesses.
             </p>
           </div>
@@ -602,13 +604,13 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
             <AlertCircle className="w-7 h-7" />
           </div>
           <div>
-            <h3 className="text-lg font-bold text-on-surface">Failed to Load Weaknesses</h3>
-            <p className="text-xs text-error mt-1">{error}</p>
+            <h3 className="text-section font-bold text-on-surface">Failed to Load Weaknesses</h3>
+            <p className="text-caption text-error mt-1">{error}</p>
           </div>
           <button
             type="button"
             onClick={handleRetryInitialLoad}
-            className="px-4 py-2 bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-mono font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-4 py-2 bg-surface-container-high hover:bg-surface-bright text-on-surface text-caption font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Retry</span>
@@ -625,20 +627,20 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                 <Target className="w-7 h-7 text-outline" />
               </div>
               <div className="space-y-1 max-w-xl mx-auto">
-                <h3 className="text-lg font-bold text-on-surface">No Recurring Weaknesses Found</h3>
-                <p className="text-xs text-on-surface-variant leading-relaxed">
+                <h3 className="text-section font-bold text-on-surface">No Recurring Weaknesses Found</h3>
+                <p className="text-caption text-on-surface-variant leading-relaxed">
                   No positions met your weakness filter criteria{username && <> for <span className="text-primary font-semibold">{username}</span></>}. {hasActiveFilters ? 'Try resetting your active filters, lowering the minimum mistakes filter, or importing more games.' : 'Try lowering the minimum mistakes filter or importing more games.'}
                 </p>
               </div>
 
               {hasActiveFilters && (
                 <div className="pt-2 flex flex-col items-center gap-3">
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-mono">
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-caption">
                     <span className="text-outline">Active filters:</span>
                     {activeFilterBadges.map((badge) => (
                       <span
                         key={badge}
-                        className="px-2.5 py-1 rounded-md bg-surface-container border border-outline-variant text-on-surface text-[11px]"
+                        className="px-2.5 py-1 rounded-md bg-surface-container border border-outline-variant text-on-surface text-caption"
                       >
                         {badge}
                       </span>
@@ -647,7 +649,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                   <button
                     type="button"
                     onClick={handleResetFilters}
-                    className="px-4 py-2 bg-surface-container-high hover:bg-surface-bright text-primary text-xs font-mono font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+                    className="px-4 py-2 bg-surface-container-high hover:bg-surface-bright text-primary text-caption font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Reset Filters</span>
@@ -675,9 +677,9 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                 const displayAverageLoss = phStats ? phStats.averageLoss : tcStats ? tcStats.averageLoss : item.averageLoss;
 
                 const colorBadge = playerColor === 'WHITE' ? (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-white text-slate-900">Playing as White</span>
+                  <span className="px-2 py-0.5 rounded text-caption font-bold bg-white text-slate-900">Playing as White</span>
                 ) : playerColor === 'BLACK' ? (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-surface-container-highest text-on-surface border border-outline-variant">Playing as Black</span>
+                  <span className="px-2 py-0.5 rounded text-caption font-bold bg-surface-container-highest text-on-surface border border-outline-variant">Playing as Black</span>
                 ) : null;
 
                 const openingText = item.openingContext ? (
@@ -685,12 +687,12 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                     href={item.openingContext.ecoUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hover:text-primary underline text-primary font-mono text-xs font-semibold"
+                    className="hover:text-primary underline text-primary text-caption font-semibold"
                   >
                     Opening: {item.openingContext.eco}
                   </a>
                 ) : (
-                  <span className="text-outline font-mono text-xs">Weakness Position</span>
+                  <span className="text-outline text-caption">Weakness Position</span>
                 );
 
                 const prac = item.practicalEvidence;
@@ -710,7 +712,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                             {openingText}
                           </div>
                           {item.lastSeenAt && formatLastSeen(item.lastSeenAt) && (
-                            <div className="text-[11px] font-mono text-outline pt-0.5">
+                            <div className="text-caption text-outline pt-0.5">
                               {formatLastSeen(item.lastSeenAt)}
                             </div>
                           )}
@@ -730,7 +732,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                               frameClassName="w-full h-full"
                             />
                           </div>
-                          <div className="flex items-center justify-between text-[10px] font-mono text-outline px-1 pt-1">
+                          <div className="flex items-center justify-between text-caption text-outline px-1 pt-1">
                             <span>{turnToMoveText}</span>
                             <span className="text-on-surface-variant">{displayTimesReached} Encounters</span>
                           </div>
@@ -738,37 +740,37 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
 
                         {/* 3-Column Evidence Stats */}
                         <div className="space-y-2.5">
-                          <div className="grid grid-cols-3 gap-1.5 text-center font-mono">
+                          <div className="grid grid-cols-3 gap-1.5 text-center">
                             <div className="bg-surface-container-lowest p-2 rounded-lg border border-outline-variant">
-                              <div className="text-[9px] text-outline font-sans uppercase">Mistake Rate</div>
-                              <div className="text-xs font-bold text-amber-accent mt-0.5">
+                              <div className="text-caption text-outline font-sans uppercase">Mistake Rate</div>
+                              <div data-mono className="text-caption font-bold text-amber-accent mt-0.5">
                                 <span>{formatDecimal(displayMistakeRate, 1)}% ({displayMistakeCount}x)</span>
                               </div>
                             </div>
 
                             <div className="bg-surface-container-lowest p-2 rounded-lg border border-outline-variant">
-                              <div className="text-[9px] text-outline font-sans uppercase">Reached</div>
-                              <div className="text-xs font-bold text-on-surface mt-0.5">{displayTimesReached}</div>
-                              <div className="text-[9px] text-outline">games</div>
+                              <div className="text-caption text-outline font-sans uppercase">Reached</div>
+                              <div data-mono className="text-caption font-bold text-on-surface mt-0.5">{displayTimesReached}</div>
+                              <div className="text-caption text-outline">games</div>
                             </div>
 
                             <div className="bg-surface-container-lowest p-2 rounded-lg border border-outline-variant">
-                              <div className="text-[9px] text-outline font-sans uppercase">Avg Mistake Loss</div>
-                              <div className="text-xs font-bold text-error mt-0.5">-{formatPawnLoss(displayAverageLoss)} pawns</div>
+                              <div className="text-caption text-outline font-sans uppercase">Avg Mistake Loss</div>
+                              <div data-mono className="text-caption font-bold text-error mt-0.5">-{formatPawnLoss(displayAverageLoss)} pawns</div>
                             </div>
                           </div>
 
                           {/* Historical Decisions in Source Games */}
                           {item.movesPlayed && item.movesPlayed.length > 0 && (
                             <div className="p-2.5 bg-surface-container-lowest rounded-lg border border-outline-variant space-y-1">
-                              <div className="text-[10px] font-sans font-semibold text-outline">
+                              <div className="text-caption font-sans font-semibold text-outline">
                                 Your Decisions in Source Games:
                               </div>
                               <div className="flex flex-wrap gap-1">
                                 {item.movesPlayed.map((m, idx) => (
-                                  <span
+                                  <span data-mono
                                     key={idx}
-                                    className="px-1.5 py-0.5 bg-error-container/20 border border-error/30 text-error rounded text-[11px] font-mono font-semibold"
+                                    className="px-1.5 py-0.5 bg-error-container/20 border border-error/30 text-error rounded text-caption font-semibold"
                                   >
                                     {m.move} ({m.timesPlayed}x, -{formatPawnLoss(m.averageLoss)} pawns)
                                   </span>
@@ -782,14 +784,14 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
 
                       {/* Practical Evidence Block */}
                       {prac && (
-                        <div className="mx-4 mb-4 p-3 bg-secondary-container/10 border border-secondary/20 rounded-xl space-y-1.5 text-xs font-mono">
-                          <div className="text-[11px] font-sans font-semibold text-secondary flex items-center gap-1">
+                        <div className="mx-4 mb-4 p-3 bg-secondary-container/10 border border-secondary/20 rounded-xl space-y-1.5 text-caption">
+                          <div className="text-caption font-sans font-semibold text-secondary flex items-center gap-1">
                             <Target className="w-3.5 h-3.5" />
                             Actual-game results at this exact position
                           </div>
 
                           {prac.eligibleGames > 0 && prac.scoreRate !== null ? (
-                            <div className="space-y-0.5 text-[11px]">
+                            <div className="space-y-0.5 text-caption">
                               <div className="text-on-surface">
                                 {`Wins ${prac.wins} · Draws ${prac.draws} · Losses ${prac.losses}`}
                               </div>
@@ -800,20 +802,20 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                               </div>
                             </div>
                           ) : (
-                            <div className="text-[11px] text-outline">
+                            <div className="text-caption text-outline">
                               {`No score available from actual games (${prac.eligibleGames} eligible games)`}
                             </div>
                           )}
 
                           {tcBreakdown.length > 0 && (
                             <div data-testid="time-control-breakdown" className="pt-2 mt-2 border-t border-secondary/20 space-y-1">
-                              <div className="text-[10px] font-sans font-medium text-secondary/80">
+                              <div className="text-caption font-sans font-medium text-secondary/80">
                                 Time Control Breakdown
                               </div>
                               <div className="space-y-1">
                                 {tcBreakdown.map(({ key, label, stats }) => (
-                                  <div key={key} className="flex flex-wrap items-center justify-between text-[11px] gap-1">
-                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-surface-container-highest text-on-surface border border-outline-variant">
+                                  <div key={key} className="flex flex-wrap items-center justify-between text-caption gap-1">
+                                    <span className="px-1.5 py-0.5 rounded text-caption font-bold bg-surface-container-highest text-on-surface border border-outline-variant">
                                       {label}
                                     </span>
                                     <span className="text-on-surface">
@@ -838,7 +840,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                           <button
                             type="button"
                             onClick={() => setActiveGameModalUrls(item.gameUrls)}
-                            className="px-2.5 py-1.5 text-xs font-mono text-outline hover:text-primary flex items-center gap-1 transition cursor-pointer"
+                            className="px-2.5 py-1.5 text-caption text-outline hover:text-primary flex items-center gap-1 transition cursor-pointer"
                             title="View actual games where this occurred"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
@@ -859,7 +861,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                                 onViewProgress(item.positionId, progressColor, weaknessResult.minEvalLoss);
                               }
                             }}
-                            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-outline-variant hover:border-secondary/40 text-xs font-mono text-on-surface-variant hover:text-secondary transition cursor-pointer"
+                            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-outline-variant hover:border-secondary/40 text-caption text-on-surface-variant hover:text-secondary transition cursor-pointer"
                             title="View progress"
                           >
                             <TrendingUp className="w-3.5 h-3.5" />
@@ -877,7 +879,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                             const currentTurn: 'WHITE' | 'BLACK' = item.fen && item.fen.split(' ')[1] === 'b' ? 'BLACK' : 'WHITE';
                             onSelectPractice(adaptWeaknessToPuzzle(item, currentTurn), fullConvertedList);
                           }}
-                          className="flex items-center space-x-1 px-3 py-1.5 bg-primary-container hover:bg-primary text-on-primary-container rounded-lg font-mono text-xs font-bold transition shadow-sm cursor-pointer"
+                          className="flex items-center space-x-1 px-3 py-1.5 bg-primary-container hover:bg-primary text-on-primary-container rounded-lg text-caption font-bold transition shadow-sm cursor-pointer"
                         >
                           <Swords className="w-3.5 h-3.5" />
                           <span>Practice Position</span>
@@ -905,9 +907,9 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                 const displayAverageLoss = phStats ? phStats.averageLoss : tcStats ? tcStats.averageLoss : item.averageLoss;
 
                 const colorBadge = playerColor === 'WHITE' ? (
-                  <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-white text-slate-900">Playing as White</span>
+                  <span className="px-1.5 py-0.5 rounded text-caption font-bold bg-white text-slate-900">Playing as White</span>
                 ) : playerColor === 'BLACK' ? (
-                  <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-surface-container-highest text-on-surface border border-outline-variant">Playing as Black</span>
+                  <span className="px-1.5 py-0.5 rounded text-caption font-bold bg-surface-container-highest text-on-surface border border-outline-variant">Playing as Black</span>
                 ) : null;
 
                 const openingText = item.openingContext ? (
@@ -915,12 +917,12 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                     href={item.openingContext.ecoUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="font-mono text-xs font-semibold text-primary underline"
+                    className="text-caption font-semibold text-primary underline"
                   >
                     ECO {item.openingContext.eco}
                   </a>
                 ) : (
-                  <span className="text-outline font-mono text-xs">Position</span>
+                  <span className="text-outline text-caption">Position</span>
                 );
 
                 const prac = item.practicalEvidence;
@@ -948,27 +950,27 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                           {openingText}
                         </div>
                         {item.lastSeenAt && formatLastSeen(item.lastSeenAt) && (
-                          <div className="text-[11px] font-mono text-outline">
+                          <div className="text-caption text-outline">
                             {formatLastSeen(item.lastSeenAt)}
                           </div>
                         )}
-                        <div className="text-[10px] font-mono text-outline">
+                        <div className="text-caption text-outline">
                           {displayTimesReached} encounters
                         </div>
                       </div>
                     </div>
 
-                    {/* Column 2: Historical Blunder Metrics */}
-                    <div className="grid grid-cols-2 gap-3 text-xs font-mono py-1 px-3 bg-surface-container-lowest/60 rounded-lg border border-outline-variant/60">
+                    {/* Column 2: Historical mistake metrics */}
+                    <div className="grid grid-cols-2 gap-3 text-caption py-1 px-3 bg-surface-container-lowest/60 rounded-lg border border-outline-variant/60">
                       <div>
-                        <span className="text-[10px] text-outline font-sans block">Mistake Rate</span>
-                        <span className="font-bold text-amber-accent">
+                        <span className="text-caption text-outline font-sans block">Mistake Rate</span>
+                        <span data-mono className="font-bold text-amber-accent">
                           {formatDecimal(displayMistakeRate, 1)}% ({displayMistakeCount}x)
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-outline font-sans block">Avg Mistake Loss</span>
-                        <span className="font-bold text-error">
+                        <span className="text-caption text-outline font-sans block">Avg Mistake Loss</span>
+                        <span data-mono className="font-bold text-error">
                           -{formatPawnLoss(displayAverageLoss)} pawns
                         </span>
                       </div>
@@ -976,9 +978,9 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
 
                     {/* Column 3: Practical Game Outcomes */}
                     {prac && prac.eligibleGames > 0 && prac.scoreRate !== null ? (
-                      <div className="grid grid-cols-2 gap-3 text-xs font-mono py-1 px-3 bg-surface-container-lowest/60 rounded-lg border border-outline-variant/60 flex-1">
+                      <div className="grid grid-cols-2 gap-3 text-caption py-1 px-3 bg-surface-container-lowest/60 rounded-lg border border-outline-variant/60 flex-1">
                         <div>
-                          <span className="text-[10px] text-outline font-sans block">
+                          <span className="text-caption text-outline font-sans block">
                             W / D / L ({prac.eligibleGames} games)
                           </span>
                           <span className="text-on-surface">
@@ -986,7 +988,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                           </span>
                         </div>
                         <div>
-                          <span className="text-[10px] text-outline font-sans block">
+                          <span className="text-caption text-outline font-sans block">
                             Score Rate / Win Rate
                           </span>
                           <span className="text-secondary">
@@ -998,7 +1000,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                           </span>
                         </div>
                         {tcBreakdown.length > 0 && (
-                          <div data-testid="time-control-breakdown-list" className="col-span-2 pt-1 border-t border-outline-variant/40 flex flex-wrap gap-2 text-[10px]">
+                          <div data-testid="time-control-breakdown-list" className="col-span-2 pt-1 border-t border-outline-variant/40 flex flex-wrap gap-2 text-caption">
                             {tcBreakdown.map(({ key, label, stats }) => (
                               <span key={key} className="inline-flex items-center gap-1 text-outline">
                                 <span className="font-semibold text-on-surface">{label}:</span>
@@ -1019,7 +1021,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                         <button
                           type="button"
                           onClick={() => setActiveGameModalUrls(item.gameUrls)}
-                          className="px-2.5 py-1.5 text-xs font-mono text-outline hover:text-on-surface rounded-lg border border-outline-variant transition cursor-pointer"
+                          className="px-2.5 py-1.5 text-caption text-outline hover:text-on-surface rounded-lg border border-outline-variant transition cursor-pointer"
                           title="View actual games"
                         >
                           View Games ({item.gameUrls.length})
@@ -1037,7 +1039,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                               onViewProgress(item.positionId, progressColor, weaknessResult.minEvalLoss);
                             }
                           }}
-                          className="px-2.5 py-1.5 text-xs font-mono text-on-surface-variant hover:text-secondary rounded-lg border border-outline-variant transition cursor-pointer"
+                          className="px-2.5 py-1.5 text-caption text-on-surface-variant hover:text-secondary rounded-lg border border-outline-variant transition cursor-pointer"
                           title="View progress"
                         >
                           View Progress
@@ -1054,7 +1056,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
                           const currentTurn: 'WHITE' | 'BLACK' = item.fen && item.fen.split(' ')[1] === 'b' ? 'BLACK' : 'WHITE';
                           onSelectPractice(adaptWeaknessToPuzzle(item, currentTurn), fullConvertedList);
                         }}
-                        className="px-3 py-1.5 bg-primary-container hover:bg-primary text-on-primary-container rounded-lg font-mono text-xs font-bold transition shadow-sm cursor-pointer"
+                        className="px-3 py-1.5 bg-primary-container hover:bg-primary text-on-primary-container rounded-lg text-caption font-bold transition shadow-sm cursor-pointer"
                       >
                         Practice Position
                       </button>
@@ -1072,7 +1074,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
             className="py-4 flex justify-center items-center min-h-[50px]"
           >
             {isLoadingMore && (
-              <div className="flex items-center space-x-2 text-xs font-bold text-outline bg-surface-container-low px-4 py-2 rounded-xl border border-outline-variant">
+              <div className="flex items-center space-x-2 text-caption font-bold text-outline bg-surface-container-low px-4 py-2 rounded-xl border border-outline-variant">
                 <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
                 <span>Loading more weaknesses...</span>
               </div>
@@ -1080,7 +1082,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
             {!isLoadingMore && loadMoreError && (
               <div
                 data-testid="weaknesses-load-more-error"
-                className="flex flex-col sm:flex-row items-center gap-3 bg-surface-container-low px-4 py-3 rounded-xl border border-error-container text-xs"
+                className="flex flex-col sm:flex-row items-center gap-3 bg-surface-container-low px-4 py-3 rounded-xl border border-error-container text-caption"
               >
                 <div className="flex items-center gap-2 text-error font-semibold">
                   <AlertCircle className="w-4 h-4 text-error shrink-0" />
@@ -1100,7 +1102,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
               <button
                 type="button"
                 onClick={() => loadNextPage()}
-                className="px-4 py-2 bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-on-surface text-xs font-bold rounded-xl border border-outline-variant transition cursor-pointer"
+                className="px-4 py-2 bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-on-surface text-caption font-bold rounded-xl border border-outline-variant transition cursor-pointer"
               >
                 Load More Weaknesses
               </button>

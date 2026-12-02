@@ -22,7 +22,7 @@ const GameUrlItem: React.FC<{ url: string; idx: number; username?: string }> = (
         href={url}
         target="_blank"
         rel="noreferrer"
-        className="flex items-center justify-between text-xs font-semibold text-slate-300 hover:text-emerald-400 transition"
+        className="flex items-center justify-between text-caption font-semibold text-slate-300 hover:text-emerald-400 transition"
       >
         <span className="truncate max-w-[280px]">
           Game #{idx + 1}: {url}
@@ -34,7 +34,7 @@ const GameUrlItem: React.FC<{ url: string; idx: number; username?: string }> = (
           href={sixChessUrl}
           target="_blank"
           rel="noreferrer"
-          className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400 hover:text-emerald-400 transition"
+          className="flex items-center gap-1.5 text-caption font-medium text-slate-400 hover:text-emerald-400 transition"
         >
           <ExternalLink className="w-3 h-3" />
           <span>Analyze on 6chess</span>
@@ -129,7 +129,7 @@ export const HistoricalGamesModal: React.FC<HistoricalGamesModalProps> = ({
         className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4 focus:outline-none"
       >
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <h3 id="historical-games-modal-title" className="text-base font-bold text-white flex items-center gap-2">
+          <h3 id="historical-games-modal-title" className="text-emphasis font-bold text-white flex items-center gap-2">
             <ExternalLink className="w-4 h-4 text-emerald-400" />
             Source Games
           </h3>
@@ -143,7 +143,7 @@ export const HistoricalGamesModal: React.FC<HistoricalGamesModalProps> = ({
           </button>
         </div>
 
-        <p className="text-xs text-slate-400">
+        <p className="text-caption text-slate-400">
           The following source games contain this recurring position:
         </p>
 
@@ -157,7 +157,7 @@ export const HistoricalGamesModal: React.FC<HistoricalGamesModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl transition cursor-pointer"
+            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-caption font-bold rounded-xl transition cursor-pointer"
           >
             Close
           </button>

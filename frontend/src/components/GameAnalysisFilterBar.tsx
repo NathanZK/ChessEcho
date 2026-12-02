@@ -3,6 +3,7 @@
 import React from 'react';
 import { Sliders, Clock3 } from 'lucide-react';
 import type { DecisionSeverityCategory } from '../utils/gameAnalysisFilters';
+import { DECISION_SEVERITY_CATEGORIES } from '../utils/severityNames';
 
 export interface GameAnalysisFilterBarProps {
   evalLossThreshold: number;
@@ -11,7 +12,6 @@ export interface GameAnalysisFilterBarProps {
   onToggleTimingFilter: (category: DecisionSeverityCategory) => void;
 }
 
-const TIMING_CATEGORIES: DecisionSeverityCategory[] = ['All', 'Minor', 'Significant', 'Critical', 'None'];
 
 export const GameAnalysisFilterBar: React.FC<GameAnalysisFilterBarProps> = ({
   evalLossThreshold,
@@ -53,14 +53,14 @@ export const GameAnalysisFilterBar: React.FC<GameAnalysisFilterBarProps> = ({
             <span>Decision Timing</span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            {TIMING_CATEGORIES.map((cat) => {
+            {DECISION_SEVERITY_CATEGORIES.map((cat) => {
               const isActive = timingFilters.includes(cat);
               return (
                 <button
                   key={cat}
                   type="button"
                   onClick={() => onToggleTimingFilter(cat)}
-                  className={`px-2.5 py-1 rounded text-[11px] font-semibold border transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded text-caption font-semibold border transition cursor-pointer ${
                     isActive
                       ? 'bg-primary/20 border-primary text-primary'
                       : 'bg-surface-container border-outline-variant text-on-surface-variant hover:text-on-surface'

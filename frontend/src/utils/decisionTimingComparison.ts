@@ -129,7 +129,7 @@ function getInferiorFeedback(params: {
   }
   if (isSameMove) {
     return {
-      title: 'Game Blunder Repeated ⚠️',
+      title: 'Game Mistake Repeated ⚠️',
       message: `You repeated your game mistake (${movePlayed}). The best move was ${targetMove || 'a stronger continuation'}.`,
     };
   }

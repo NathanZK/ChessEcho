@@ -48,7 +48,7 @@ vi.mock('../components/WeaknessesList', () => ({
       <span data-testid="weakness-refresh-key">{refreshKey ?? 0}</span>
       {isAnalysisActive && (
         <div>
-          Stockfish Engine Analysis Active: Evaluating positions for <strong>{username}</strong>.
+          Analysis active: evaluating positions for <strong>{username}</strong>.
         </div>
       )}
     </div>
@@ -629,15 +629,15 @@ describe('Account Context and Import Games MVP Behavior', () => {
         await vi.advanceTimersByTimeAsync(2000);
       });
       fireEvent.click(screen.getByRole('button', { name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i }));
-      expect(screen.queryByText(/Stockfish Engine Analysis Active/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Analysis active/i)).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: /^import games$/i }));
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2000);
       });
       fireEvent.click(screen.getByRole('button', { name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i }));
-      expect(screen.getByText(/Stockfish Engine Analysis Active/i)).toBeInTheDocument();
-      expect(screen.getByText(/Stockfish Engine Analysis Active/i)).toHaveTextContent('bannerplayer');
+      expect(screen.getByText(/Analysis active/i)).toBeInTheDocument();
+      expect(screen.getByText(/Analysis active/i)).toHaveTextContent('bannerplayer');
     });
 
     it('refreshes weaknesses once per import and analysis terminal transition without repeats', async () => {

@@ -57,7 +57,6 @@ test.describe('Import view never hides content off-screen', () => {
   });
 
   test('stays inside the shared page container on a 1920x1080 display', async ({ page }) => {
-    test.fail(true, 'Not built: shared page container, 1536 px at most and centred (F27); Import used to fill the window');
     await openImport(page, 1920, 1080);
     const container = await page.locator('[data-testid="page-container"]').boundingBox();
     // 1920 - 1536 leaves 192 px on each side.

@@ -302,7 +302,7 @@ describe('Weaknesses Tab MVP', () => {
         expect(screen.getByText('No Recurring Weaknesses Found')).toBeInTheDocument();
       });
       expect(screen.queryByText(accountId)).not.toBeInTheDocument();
-      expect(screen.queryByText(/Stockfish Engine Analysis Active/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Analysis active/i)).not.toBeInTheDocument();
     });
 
     it('renders error state (not the empty state) when API call fails', async () => {
@@ -485,7 +485,7 @@ describe('Weaknesses Tab MVP', () => {
       );
 
       expect(screen.getByText('chess-player-470').closest('span')).toHaveTextContent(
-        'Stockfish Engine Analysis Active: Evaluating positions for chess-player-470.'
+        'Analysis active: evaluating positions for chess-player-470.'
       );
       expect(screen.queryByText(accountId)).not.toBeInTheDocument();
       expect(api.fetchWeaknesses).toHaveBeenCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 0, 20);
@@ -499,7 +499,7 @@ describe('Weaknesses Tab MVP', () => {
         />
       );
 
-      expect(screen.queryByText(/Stockfish Engine Analysis Active/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Analysis active/i)).not.toBeInTheDocument();
     });
 
     it('re-fetches weaknesses automatically when refreshKey is updated', async () => {
@@ -673,11 +673,6 @@ describe('Weaknesses Tab MVP', () => {
       expect(formatLastSeen(twoDaysAgo.toISOString())).toBe('Last seen 2 days ago');
     });
 
-    it('renders with expanded responsive container max-width max-w-[1536px]', () => {
-      render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
-      const container = screen.getByText(/Exact-Position Analysis/i).closest('.max-w-\\[1536px\\]');
-      expect(container).toBeInTheDocument();
-    });
   });
   describe('5. Phase Filter Interactions', () => {
     it('filters weaknesses by phase and displays phase-specific stats when a phase filter is applied', async () => {

@@ -118,7 +118,7 @@ describe('decisionTimingComparison utility', () => {
     expect(res?.originalQuality).toBe('INFERIOR');
     expect(res?.userQuality).toBe('INFERIOR');
     expect(res?.isSameMove).toBe(true);
-    expect(res?.title).toContain('Game Blunder Repeated');
+    expect(res?.title).toContain('Game Mistake Repeated');
     expect(res?.message).toContain('You repeated your game mistake (a3)');
   });
 

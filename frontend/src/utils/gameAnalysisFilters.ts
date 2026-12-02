@@ -1,6 +1,8 @@
-export type DecisionSeverityCategory = 'All' | 'Minor' | 'Significant' | 'Critical' | 'None';
+import { decisionSeverityName, EVALUATION_LOSS_LOWER_BOUNDS_PAWNS, type DecisionSeverityCategory } from './severityNames';
 
-export const DEFAULT_EVAL_LOSS_THRESHOLD = 0.8;
+export type { DecisionSeverityCategory };
+
+export const DEFAULT_EVAL_LOSS_THRESHOLD: number = EVALUATION_LOSS_LOWER_BOUNDS_PAWNS.MISTAKE;
 export const DEFAULT_TIMING_FILTERS: DecisionSeverityCategory[] = ['All'];
 
 export interface AnalyzedPly {
@@ -25,12 +27,10 @@ export function matchesDecisionTimingFilter(
     return true;
   }
   const normalized = severity?.toUpperCase();
+  const name = decisionSeverityName(normalized);
   return selectedFilters.some((f) => {
-    if (f === 'Minor' && normalized === 'MINOR') return true;
-    if (f === 'Significant' && normalized === 'SIGNIFICANT') return true;
-    if (f === 'Critical' && normalized === 'CRITICAL') return true;
-    if (f === 'None' && (normalized === 'NO_CONCERN' || normalized === 'UNKNOWN' || !normalized)) return true;
-    return false;
+    if (name !== null) return f === name;
+    return f === 'None' && (normalized === 'NO_CONCERN' || normalized === 'UNKNOWN' || !normalized);
   });
 }
 

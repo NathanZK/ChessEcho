@@ -8,25 +8,11 @@ import {
   type LongDecisionOccurrence,
 } from '../services/api';
 import { buildExactPlyChessComUrl, isValidChessComUrl } from '../utils/urlUtils';
+import { decisionSeverityLabel } from '../utils/severityNames';
 
 function formatDecisionDuration(decisionTimeMs: number): string {
   const seconds = decisionTimeMs / 1_000;
   return `${Number(seconds.toFixed(3))} ${seconds === 1 ? 'second' : 'seconds'}`;
-}
-
-function formatSeverityLabel(severity: DecisionSeverity): string {
-  switch (severity) {
-    case 'NO_CONCERN':
-      return 'No concern';
-    case 'MINOR':
-      return 'Minor';
-    case 'SIGNIFICANT':
-      return 'Significant';
-    case 'CRITICAL':
-      return 'Critical';
-    case 'UNKNOWN':
-      return 'Unclassified';
-  }
 }
 
 function severityPillStyles(severity: DecisionSeverity): string {
@@ -76,17 +62,17 @@ export const LongDecisionGridCard: React.FC<CardProps> = ({
     <div className="bg-surface-container-low border border-outline-variant rounded-2xl p-4 shadow-md flex flex-col justify-between space-y-4">
       {/* Card Header */}
       <div className="flex items-center justify-between border-b border-outline-variant pb-2.5">
-        <span className="text-xs font-semibold uppercase tracking-wide text-on-surface-variant font-mono">
+        <span className="text-caption font-semibold uppercase tracking-wide text-on-surface-variant">
           {occurrence.timeControl} · {occurrence.playerColor}
         </span>
         <span
           data-testid={`severity-pill-${occurrence.id}`}
-          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${severityPillStyles(
+          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-caption font-semibold ${severityPillStyles(
             occurrence.severity,
           )}`}
         >
           <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" aria-hidden="true" />
-          {formatSeverityLabel(occurrence.severity)}
+          {decisionSeverityLabel(occurrence.severity)}
         </span>
       </div>
 
@@ -105,17 +91,17 @@ export const LongDecisionGridCard: React.FC<CardProps> = ({
         <div className="flex min-w-0 flex-col justify-between space-y-2">
           <div className="space-y-1.5">
             <div className="p-2.5 bg-surface-container-lowest border border-outline-variant rounded-xl">
-              <span className="text-[10px] font-mono text-outline block uppercase tracking-wider">Decision Time</span>
-              <p className="text-base font-bold text-amber-accent font-mono">
+              <span className="text-caption text-outline block uppercase tracking-wider">Decision Time</span>
+              <p data-mono className="text-emphasis font-bold text-amber-accent">
                 {formatDecisionDuration(occurrence.decisionTimeMs)}
               </p>
             </div>
-            <p className="text-xs text-on-surface-variant font-mono">
-              Move played: <span className="font-bold text-on-surface font-mono">{occurrence.movePlayed}</span>
+            <p className="text-caption text-on-surface-variant">
+              Move played: <span data-mono className="font-bold text-on-surface">{occurrence.movePlayed}</span>
             </p>
           </div>
 
-          <dl className="space-y-1 text-xs text-on-surface-variant font-mono bg-surface-container-lowest p-2.5 rounded-xl border border-outline-variant">
+          <dl className="space-y-1 text-caption text-on-surface-variant bg-surface-container-lowest p-2.5 rounded-xl border border-outline-variant">
             <div className="truncate">
               <dt className="inline text-outline">Opponent: </dt>
               <dd className="inline text-on-surface font-semibold">{occurrence.opponentUsername || 'Unavailable'}</dd>
@@ -133,7 +119,7 @@ export const LongDecisionGridCard: React.FC<CardProps> = ({
       </div>
 
       {/* Card Footer */}
-      <div className="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant text-xs">
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant text-caption">
         {gameUrl ? (
           <ExternalGameLink
             url={gameUrl}
@@ -142,26 +128,26 @@ export const LongDecisionGridCard: React.FC<CardProps> = ({
             rel="noreferrer"
           />
         ) : (
-          <span className="text-xs text-on-surface-variant/50 font-mono italic">Game link unavailable</span>
+          <span className="text-caption text-on-surface-variant/50 italic">Game link unavailable</span>
         )}
 
         {onExplorePosition && (
           <button
-            className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-primary hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-caption font-semibold text-primary hover:underline cursor-pointer"
             onClick={() => {
               const started = onExplorePosition(occurrence);
               setExplorationErrorId(started === false ? occurrence.id : null);
             }}
             type="button"
           >
-            <span className="material-symbols-outlined text-sm" aria-hidden="true">timer</span>
+            <span className="material-symbols-outlined text-body" aria-hidden="true">timer</span>
             <span>Practice this decision</span>
           </button>
         )}
       </div>
 
       {explorationErrorId === occurrence.id && (
-        <p className="text-xs text-error font-mono" role="alert">
+        <p className="text-caption text-error" role="alert">
           Could not start practice for this decision. Your current state was not changed.
         </p>
       )}
@@ -196,7 +182,7 @@ export const LongDecisionListRow: React.FC<CardProps> = ({
             frameClassName="w-full h-full"
           />
         </div>
-        <div className="space-y-1 font-mono text-xs">
+        <div className="space-y-1 text-caption">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-on-surface uppercase">{occurrence.timeControl}</span>
             <span className="text-outline">·</span>
@@ -204,28 +190,28 @@ export const LongDecisionListRow: React.FC<CardProps> = ({
           </div>
           <span
             data-testid={`severity-pill-${occurrence.id}`}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${severityPillStyles(
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-caption font-semibold ${severityPillStyles(
               occurrence.severity,
             )}`}
           >
-            {formatSeverityLabel(occurrence.severity)}
+            {decisionSeverityLabel(occurrence.severity)}
           </span>
-          <p className="text-[11px] text-outline">Ply {occurrence.plyNumber}</p>
+          <p className="text-caption text-outline">Ply {occurrence.plyNumber}</p>
         </div>
       </div>
 
       {/* Middle: Decision Time + Move */}
-      <div className="space-y-1 font-mono">
-        <div className="text-sm font-bold text-amber-accent">
+      <div className="space-y-1">
+        <div data-mono className="text-body font-bold text-amber-accent">
           {formatDecisionDuration(occurrence.decisionTimeMs)}
         </div>
-        <div className="text-xs text-on-surface-variant">
-          Played: <span className="font-bold text-on-surface">{occurrence.movePlayed}</span>
+        <div className="text-caption text-on-surface-variant">
+          Played: <span data-mono className="font-bold text-on-surface">{occurrence.movePlayed}</span>
         </div>
       </div>
 
       {/* Right-middle: Opponent + Date */}
-      <div className="text-xs font-mono text-on-surface-variant space-y-0.5">
+      <div className="text-caption text-on-surface-variant space-y-0.5">
         <div>Opponent: <span className="text-on-surface font-semibold">{occurrence.opponentUsername || 'Unavailable'}</span></div>
         <div>Date: <span className="text-on-surface">{formatPlayedAt(occurrence.playedAt)}</span></div>
       </div>
@@ -242,19 +228,19 @@ export const LongDecisionListRow: React.FC<CardProps> = ({
         )}
         {onExplorePosition && (
           <button
-            className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-primary hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1 text-caption font-semibold text-primary hover:underline cursor-pointer"
             onClick={() => {
               const started = onExplorePosition(occurrence);
               setExplorationErrorId(started === false ? occurrence.id : null);
             }}
             type="button"
           >
-            <span className="material-symbols-outlined text-sm" aria-hidden="true">timer</span>
+            <span className="material-symbols-outlined text-body" aria-hidden="true">timer</span>
             <span>Practice this decision</span>
           </button>
         )}
         {explorationErrorId === occurrence.id && (
-          <p className="text-xs text-error font-mono" role="alert">
+          <p className="text-caption text-error" role="alert">
             Could not start practice for this decision.
           </p>
         )}

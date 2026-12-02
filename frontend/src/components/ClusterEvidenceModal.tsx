@@ -16,6 +16,7 @@ import {
 } from '../services/api';
 import { buildExactPlyChessComUrl } from '@/utils/urlUtils';
 import { Puzzle } from '@/types/puzzle';
+import { EVALUATION_LOSS_NAMES, EVALUATION_LOSS_SEVERITIES, evaluationLossLabel } from '@/utils/severityNames';
 import { EvidencePositionCard } from './EvidencePositionCard';
 
 export interface ClusterEvidenceModalProps {
@@ -27,15 +28,6 @@ export interface ClusterEvidenceModalProps {
   /** Receives the evidence page practice was launched from, so the caller can restore it. */
   onSelectPractice?: (puzzle: Puzzle, fullList: Puzzle[], evidencePage: number) => void;
 }
-
-const MISTAKE_SEVERITY_LABELS = {
-  NO_CONCERN: 'Played well',
-  INACCURACY: 'Inaccuracy',
-  MISTAKE: 'Mistake',
-  BLUNDER: 'Blunder',
-  UNEVALUATED: 'Not analysed',
-} as const;
-const MISTAKE_SEVERITIES = Object.keys(MISTAKE_SEVERITY_LABELS) as (keyof typeof MISTAKE_SEVERITY_LABELS)[];
 
 const EvidenceHeader: React.FC<{ cluster: RecurringWeaknessResponse; onClose: () => void }> = ({
   cluster,
@@ -50,14 +42,14 @@ const EvidenceHeader: React.FC<{ cluster: RecurringWeaknessResponse; onClose: ()
     <div className="p-4 sm:p-5 border-b border-outline-variant bg-surface-container-low flex items-start justify-between gap-4">
       <div className="space-y-1.5">
         <div className="flex items-center gap-2.5">
-          <h2 id="cluster-evidence-title" className="text-lg font-bold font-mono text-on-surface">
+          <h2 id="cluster-evidence-title" className="text-section font-bold text-on-surface">
             Cluster Evidence Inspection
           </h2>
-          <span className="px-2 py-0.5 rounded text-xs font-mono font-bold bg-primary/10 text-primary border border-primary/20">
+          <span className="px-2 py-0.5 rounded text-caption font-bold bg-primary/10 text-primary border border-primary/20">
             {cluster.clusterType}
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-outline">
+        <div className="flex flex-wrap items-center gap-3 text-caption text-outline">
           <span className="text-on-surface font-semibold">{cluster.memberPositionCount} variations</span>
           <span>•</span>
           <span>
@@ -66,7 +58,7 @@ const EvidenceHeader: React.FC<{ cluster: RecurringWeaknessResponse; onClose: ()
           <span>•</span>
           <span className="text-amber-accent font-semibold">{`Mistake Freq: ${mistakeFreqPercent}% ${evaluatedLabel}`}</span>
           <span>•</span>
-          <span className="text-error font-semibold">{`Blunder Rate: ${blunderRatePercent}% ${evaluatedLabel}`}</span>
+          <span className="text-error font-semibold">{`${EVALUATION_LOSS_NAMES.BLUNDER} Rate: ${blunderRatePercent}% ${evaluatedLabel}`}</span>
         </div>
       </div>
       <button
@@ -86,30 +78,30 @@ const EvidenceDistributions: React.FC<{ cluster: RecurringWeaknessResponse }> = 
     <div className="p-4 sm:p-5 border-b border-outline-variant bg-surface-container-low/50 space-y-4">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="bg-surface-container-low p-3.5 rounded-xl border border-outline-variant/80 space-y-2.5">
-          <div className="flex items-center justify-between text-xs font-mono">
+          <div className="flex items-center justify-between text-caption">
             <span className="font-bold text-on-surface uppercase tracking-wider">
               Mistake Severity Distribution
             </span>
-            <span className="text-outline text-[11px]">
+            <span className="text-outline text-caption">
               {`Evaluated: ${cluster.evaluatedOccurrences} / Unevaluated: ${cluster.unevaluatedOccurrences} · % of ${cluster.totalOccurrences} total`}
             </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {MISTAKE_SEVERITIES.map((severityKey) => {
+            {EVALUATION_LOSS_SEVERITIES.map((severityKey) => {
               const count = cluster.evalLossDistribution?.[severityKey] ?? 0;
               // Shares of all occurrences (unevaluated included), unlike the header's rates of evaluated ones.
               const percentage = Math.round(
                 cluster.evalLossPercentages?.[severityKey] ??
                   (cluster.totalOccurrences > 0 ? (count / cluster.totalOccurrences) * 100 : 0)
               );
-              const label = MISTAKE_SEVERITY_LABELS[severityKey];
+              const label = evaluationLossLabel(severityKey);
 
               return (
                 <div
                   key={severityKey}
-                  className="bg-surface-container-lowest p-2 rounded-lg border border-outline-variant text-xs font-mono"
+                  className="bg-surface-container-lowest p-2 rounded-lg border border-outline-variant text-caption"
                 >
-                  <span className="text-[11px] text-outline block">{label}</span>
+                  <span className="text-caption text-outline block">{label}</span>
                   <span className="font-bold text-on-surface">
                     {label}: {count} ({percentage}%)
                   </span>
@@ -120,7 +112,7 @@ const EvidenceDistributions: React.FC<{ cluster: RecurringWeaknessResponse }> = 
         </div>
 
         <div className="bg-surface-container-low p-3.5 rounded-xl border border-outline-variant/80 space-y-2.5">
-          <span className="font-bold text-on-surface uppercase tracking-wider text-xs font-mono block">
+          <span className="font-bold text-on-surface uppercase tracking-wider text-caption block">
             Time Control Breakdown
           </span>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -130,9 +122,9 @@ const EvidenceDistributions: React.FC<{ cluster: RecurringWeaknessResponse }> = 
                 return (
                   <div
                     key={tc}
-                    className="bg-surface-container-lowest p-2 rounded-lg border border-outline-variant text-xs font-mono"
+                    className="bg-surface-container-lowest p-2 rounded-lg border border-outline-variant text-caption"
                   >
-                    <span className="text-[11px] text-outline block">{label}</span>
+                    <span className="text-caption text-outline block">{label}</span>
                     <span className="font-bold text-on-surface">
                       {label}: {count}
                     </span>
@@ -155,7 +147,7 @@ const EvidencePagination: React.FC<{
   onPageChange: (newPage: number) => void;
 }> = ({ page, totalPages, totalElements, hasNext, isLoading, onPageChange }) => (
   <div className="p-3 sm:p-4 border-t border-outline-variant bg-surface-container-low flex items-center justify-between">
-    <div className="text-xs font-mono text-outline">
+    <div className="text-caption text-outline">
       Page {page + 1} of {Math.max(1, totalPages)}
       {totalElements > 0 && ` (${totalElements} total positions)`}
     </div>
@@ -204,13 +196,13 @@ const EvidenceContent: React.FC<EvidenceContentProps> = ({
       <div role="alert" className="p-5 rounded-xl border border-error/40 bg-error/10 text-error space-y-3">
         <div className="flex items-center gap-2">
           <AlertCircle className="w-5 h-5 text-error" />
-          <span className="text-sm font-bold font-mono">Error Loading Evidence</span>
+          <span className="text-body font-bold">Error Loading Evidence</span>
         </div>
-        <p className="text-xs font-mono">{error}</p>
+        <p className="text-caption">{error}</p>
         <button
           type="button"
           onClick={() => onRetry(page)}
-          className="px-3 py-1.5 bg-error text-on-error font-mono font-bold text-xs rounded-lg hover:bg-error/90 transition inline-flex items-center gap-1.5 cursor-pointer"
+          className="px-3 py-1.5 bg-error text-on-error font-bold text-caption rounded-lg hover:bg-error/90 transition inline-flex items-center gap-1.5 cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" />
           <span>Retry</span>
@@ -223,7 +215,7 @@ const EvidenceContent: React.FC<EvidenceContentProps> = ({
     return (
       <div className="py-20 text-center space-y-3">
         <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
-        <p className="text-xs font-mono text-outline">Loading cluster member positions...</p>
+        <p className="text-caption text-outline">Loading cluster member positions...</p>
       </div>
     );
   }
@@ -232,8 +224,8 @@ const EvidenceContent: React.FC<EvidenceContentProps> = ({
     return (
       <div className="py-16 text-center space-y-2 bg-surface-container-low p-6 rounded-xl border border-outline-variant">
         <HelpCircle className="w-8 h-8 text-outline mx-auto" />
-        <p className="text-sm font-bold text-on-surface">No Positions Found</p>
-        <p className="text-xs text-outline">No member positions were found for this cluster.</p>
+        <p className="text-body font-bold text-on-surface">No Positions Found</p>
+        <p className="text-caption text-outline">No member positions were found for this cluster.</p>
       </div>
     );
   }

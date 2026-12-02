@@ -297,7 +297,6 @@ test.describe('Journey J04: today', () => {
 
 test.describe('Journey J04: agreed game list', () => {
   test('step 1: no engine name on My Games', async ({ page }) => {
-    test.fail(true, 'Not built: engine name removed from My Games (F46)');
     await openMyGames(page);
     await expect(page.getByText(/Stockfish/i)).toHaveCount(0);
   });

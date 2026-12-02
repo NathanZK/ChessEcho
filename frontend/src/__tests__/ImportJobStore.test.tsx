@@ -424,7 +424,7 @@ describe('Issue 98 — import job restore and polling', () => {
     render(<ImportGamesView connectedUsername="hikaru" onNavigateTab={onNavigateTab} />);
 
     expect(screen.getByText(/Import Completed Successfully!/i)).toBeInTheDocument();
-    expect(screen.getByText(/Stockfish is analyzing/i)).toBeInTheDocument();
+    expect(screen.getByText(/Candidate positions are being analyzed/i)).toBeInTheDocument();
     expect(screen.queryByText(/Analysis complete/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Practice Puzzles/i }));
     expect(onNavigateTab).toHaveBeenLastCalledWith('puzzles');
@@ -433,7 +433,7 @@ describe('Issue 98 — import job restore and polling', () => {
       activeJobStore.set({ ...analyzingJob, analysisStatus: 'COMPLETED' });
     });
     expect(screen.getByText(/Analysis complete/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Stockfish is analyzing/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Candidate positions are being analyzed/i)).not.toBeInTheDocument();
 
     act(() => {
       activeJobStore.set({
@@ -495,7 +495,7 @@ describe('Issue 803 — on-demand engine analysis trigger', () => {
     renderWithJob(importedJob);
 
     expect(screen.queryByText(/continuously analyzing/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/engine analysis runs when you start it/i)).toBeInTheDocument();
+    expect(screen.getByText(/analysis\s+runs when you start it/i)).toBeInTheDocument();
   });
 
   it('sends a single trigger request on double click and disables the button while in flight', async () => {
@@ -535,7 +535,7 @@ describe('Issue 803 — on-demand engine analysis trigger', () => {
       fireEvent.click(screen.getByRole('button', { name: /Analyze imported positions/i }));
     });
 
-    expect(screen.getByText(/engine analysis active/i)).toBeInTheDocument();
+    expect(screen.getByText(/analysis active in background/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Analyze imported positions/i })).not.toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem('chessecho_active_job') ?? '{}').analysisStatus).toBe('ANALYZING');
 

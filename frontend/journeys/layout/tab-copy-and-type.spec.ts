@@ -43,7 +43,6 @@ test.describe('Every tab follows the shared copy and type rules', () => {
   test.use({ viewport: VIEWPORT });
 
   test('no tab names the engine', async ({ page }) => {
-    test.fail(true, 'Not built: engine name removed from every page (F58)');
     await setupJourneyApiMocks(page, MOCKS);
     for (const tab of TABS) {
       await openTab(page, tab);
@@ -52,7 +51,6 @@ test.describe('Every tab follows the shared copy and type rules', () => {
   });
 
   test('no tab uses the old evaluation-loss names', async ({ page }) => {
-    test.fail(true, 'Not built: Inaccuracy / Mistake / Blunder names everywhere (F78, F79)');
     await setupJourneyApiMocks(page, MOCKS);
     for (const tab of TABS) {
       await openTab(page, tab);
@@ -62,7 +60,6 @@ test.describe('Every tab follows the shared copy and type rules', () => {
   });
 
   test('text on every tab uses only the five sizes of the type scale', async ({ page }) => {
-    test.fail(true, 'Not built: five-step type scale on every tab (F28)');
     await setupJourneyApiMocks(page, MOCKS);
     for (const tab of TABS) {
       await openTab(page, tab);
@@ -84,7 +81,6 @@ test.describe('Every tab follows the shared copy and type rules', () => {
   });
 
   test('monospace appears only on data values', async ({ page }) => {
-    test.fail(true, 'Not built: sans font for normal text and a shared "data" style for monospace (F70, F71)');
     await setupJourneyApiMocks(page, MOCKS);
     for (const tab of TABS) {
       await openTab(page, tab);
@@ -107,7 +103,6 @@ test.describe('Every tab follows the shared copy and type rules', () => {
   });
 
   test('fonts load from the app, not from Google Fonts', async ({ page }) => {
-    test.fail(true, 'Not built: fonts bundled with next/font (F29)');
     const external: string[] = [];
     page.on('request', (request) => {
       if (/fonts\.(googleapis|gstatic)\.com/.test(request.url())) external.push(request.url());

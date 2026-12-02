@@ -85,7 +85,7 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center space-x-8 h-full">
           {/* Exact Prototype ChessProbe Brand Logo */}
           <div
-            className="flex items-center space-x-2.5 font-bold tracking-tight text-primary text-lg cursor-pointer shrink-0"
+            className="flex items-center space-x-2.5 font-bold tracking-tight text-primary text-section cursor-pointer shrink-0"
             onClick={() => setActiveTab('weaknesses')}
           >
             <span className="w-8 h-8 rounded bg-surface-container-high border border-outline-variant flex items-center justify-center text-primary shadow-inner shrink-0">
@@ -93,11 +93,11 @@ export const Header: React.FC<HeaderProps> = ({
                 <path d="M19 22H5v-2h14v2m-1-4H6c-.5 0-.9-.3-1-.7-.4-1.7-.8-4.5 1-6.3 1.1-1.1 2.3-1.6 3-3.5.7-1.9.4-3.5 0-4.5-.1-.3 0-.6.2-.8.2-.2.5-.2.8-.1 1.7.7 3.5 2 4.5 4.4.4.9 1 1.5 1.5 2.5.5.9.8 2 .8 3.5 0 1.2-.5 2.1-1 2.8.5.5.8 1.1.9 1.7.2 1.3-.7 2.4-1.7 3M9.5 9c-.8 0-1.5.7-1.5 1.5s.7 1.5 1.5 1.5 1.5-.7 1.5-1.5S10.3 9 9.5 9z" />
               </svg>
             </span>
-            <h1 className="font-sans font-extrabold tracking-wide text-primary text-lg">ChessProbe</h1>
+            <h1 className="font-sans font-extrabold tracking-wide text-primary text-section">ChessProbe</h1>
           </div>
 
           {/* Primary Navigation Tabs */}
-          <nav className="hidden xl:flex space-x-6 h-full items-center text-xs font-mono">
+          <nav className="hidden xl:flex space-x-6 h-full items-center text-caption">
             {/* Primary Tab 1: Weakness Library */}
             <button
               type="button"
@@ -112,7 +112,7 @@ export const Header: React.FC<HeaderProps> = ({
               <Target className="w-3.5 h-3.5 shrink-0" />
               <span>Weakness Library</span>
               {weaknessCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-primary/20 text-primary border border-primary/30">
+                <span className="px-1.5 py-0.2 rounded-full text-caption font-bold bg-primary/20 text-primary border border-primary/30">
                   {weaknessCount}
                 </span>
               )}
@@ -182,7 +182,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <div
                   role="menu"
                   aria-label="Explore and tools"
-                  className="absolute left-0 top-[48px] w-48 py-1 bg-surface-container-high border border-outline-variant rounded-md shadow-lg z-50 text-xs font-mono"
+                  className="absolute left-0 top-[48px] w-48 py-1 bg-surface-container-high border border-outline-variant rounded-md shadow-lg z-50 text-caption"
                 >
                   <button
                     type="button"
@@ -270,7 +270,7 @@ export const Header: React.FC<HeaderProps> = ({
             {isMobileToolsOpen && (
               <div
                 role="menu"
-                className="absolute right-0 top-[42px] w-56 py-1 bg-surface-container-high border border-outline-variant rounded-md shadow-lg z-50 text-xs font-mono"
+                className="absolute right-0 top-[42px] w-56 py-1 bg-surface-container-high border border-outline-variant rounded-md shadow-lg z-50 text-caption"
               >
                 {/* Primary Core Tabs */}
                 <button
@@ -292,7 +292,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <span>Weakness Library</span>
                   </span>
                   {weaknessCount > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-primary/20 text-primary border border-primary/30">
+                    <span className="px-1.5 py-0.2 rounded-full text-caption font-bold bg-primary/20 text-primary border border-primary/30">
                       {weaknessCount}
                     </span>
                   )}

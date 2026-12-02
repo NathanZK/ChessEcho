@@ -11,6 +11,7 @@ import {
   type BlindfoldPlayerColor,
 } from '@/utils/blindfoldGameState';
 import { moveEvaluationService } from '@/services/continuationService';
+import { classifyEvaluationLoss, EVALUATION_LOSS_NAMES, evaluationLossName } from '@/utils/severityNames';
 
 export type RequestChessEchoMove = (fen: string) => Promise<string | null>;
 
@@ -127,7 +128,7 @@ export function useBlindfoldSession(requestChessEchoMove: RequestChessEchoMove):
             if (res.acceptable) {
               feedbackText = loss === 0 ? 'Best move!' : `Good move! (+${loss.toFixed(2)} pawns)`;
             } else {
-              feedbackText = `Inaccuracy (+${loss.toFixed(2)} pawns)`;
+              feedbackText = `${evaluationLossName(classifyEvaluationLoss(loss)) ?? EVALUATION_LOSS_NAMES.INACCURACY} (+${loss.toFixed(2)} pawns)`;
             }
             commit(setPlayerMoveEvaluation(stateRef.current, loss, res.acceptable, feedbackText));
           } else {

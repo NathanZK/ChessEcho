@@ -418,7 +418,6 @@ test.describe('Journey J02: weakness queue', () => {
   });
 
   test('step 1: no engine name or depth is shown while solving', async ({ page }) => {
-    test.fail(true, 'Not built: engine label removed while solving (F42)');
     await openQueue(page);
     await expect(page.locator('[data-testid="practice-board-area"]')).toBeVisible();
     // F42: today a fixed "Live Archive • Stockfish 16.1 depth 22" label shows here.

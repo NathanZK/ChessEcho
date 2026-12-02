@@ -267,24 +267,24 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
   const isAccountAvailable = Boolean(connectedAccount || guestUsername);
 
   return (
-    <div className="mx-auto w-full max-w-[1536px] p-4 sm:p-6 lg:p-8 space-y-6 text-on-surface">
+    <div className="space-y-6 text-on-surface">
       {/* Header & Overview */}
       <SectionHeader
         title="Find Similar Personal Positions"
         description="Enter an arbitrary FEN to retrieve positions from your personal games matching static pawn structures and piece relationship patterns."
         actions={
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-on-surface-variant font-mono">Target account:</span>
+          <div className="flex flex-wrap items-center gap-2 text-caption">
+            <span className="text-on-surface-variant">Target account:</span>
             {connectedAccount ? (
-              <span className="rounded-md bg-primary/10 border border-primary/30 px-2.5 py-1 text-primary font-mono font-medium">
+              <span className="rounded-md bg-primary/10 border border-primary/30 px-2.5 py-1 text-primary font-medium">
                 Connected: {connectedAccount.username} ({connectedAccount.platform})
               </span>
             ) : guestUsername ? (
-              <span className="rounded-md bg-surface-container border border-outline-variant px-2.5 py-1 text-on-surface font-mono font-medium">
+              <span className="rounded-md bg-surface-container border border-outline-variant px-2.5 py-1 text-on-surface font-medium">
                 Guest: {guestUsername} (Chess.com)
               </span>
             ) : (
-              <span className="rounded-md bg-amber-accent/15 border border-amber-accent/30 px-2.5 py-1 text-amber-accent font-mono font-medium">
+              <span className="rounded-md bg-amber-accent/15 border border-amber-accent/30 px-2.5 py-1 text-amber-accent font-medium">
                 No account selected
               </span>
             )}
@@ -298,20 +298,21 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
         className="rounded-2xl border border-outline-variant bg-surface-container-low p-6 space-y-4 shadow-xl"
       >
         <div className="space-y-2">
-          <label htmlFor="fen-input" className="block text-sm font-semibold font-mono text-on-surface flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary text-base" aria-hidden="true">hub</span>
+          <label htmlFor="fen-input" className="block text-body font-semibold text-on-surface flex items-center gap-2">
+            <span className="material-symbols-outlined text-primary text-emphasis" aria-hidden="true">hub</span>
             <span>FEN Position</span>
           </label>
           <div className="flex flex-col sm:flex-row gap-2.5">
             <div className="relative flex-1 flex items-center">
               <input
+                data-mono
                 id="fen-input"
                 aria-label="FEN Position"
                 type="text"
                 value={fenInput}
                 onChange={(e) => handleFenChange(e.target.value)}
                 placeholder="e.g. r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5"
-                className={`w-full rounded-xl border bg-surface-container-lowest px-4 py-2.5 pr-10 text-sm font-mono text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none transition ${
+                className={`w-full rounded-xl border bg-surface-container-lowest px-4 py-2.5 pr-10 text-body text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none transition ${
                   inputError
                     ? 'border-error focus:border-error'
                     : 'border-outline-variant focus:border-primary'
@@ -324,14 +325,14 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
                   aria-label="Clear FEN input"
                   className="absolute right-3 text-on-surface-variant hover:text-on-surface cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-sm" aria-hidden="true">close</span>
+                  <span className="material-symbols-outlined text-body" aria-hidden="true">close</span>
                 </button>
               )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <div
-                className="flex items-center rounded-xl bg-surface-container border border-outline-variant p-0.5 text-xs font-mono"
+                className="flex items-center rounded-xl bg-surface-container border border-outline-variant p-0.5 text-caption"
                 role="group"
                 aria-label="Retrieval Mode"
               >
@@ -361,7 +362,7 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
                 value={limit}
                 onChange={(e) => handleLimitChange(Number(e.target.value))}
                 disabled={isLoading}
-                className="bg-surface-container border border-outline-variant rounded-xl text-xs font-mono px-3 py-2.5 text-on-surface focus:outline-none focus:border-primary cursor-pointer disabled:opacity-50"
+                className="bg-surface-container border border-outline-variant rounded-xl text-caption px-3 py-2.5 text-on-surface focus:outline-none focus:border-primary cursor-pointer disabled:opacity-50"
               >
                 {SUPPORTED_LIMITS.map((option) => (
                   <option key={option} value={option}>
@@ -373,9 +374,9 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
               <button
                 type="submit"
                 disabled={isLoading || !fenInput.trim() || !isAccountAvailable}
-                className="inline-flex items-center gap-2 rounded-xl bg-primary-container hover:bg-primary px-5 py-2.5 text-sm font-semibold font-mono text-on-primary-container shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-xl bg-primary-container hover:bg-primary px-5 py-2.5 text-body font-semibold text-on-primary-container shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
               >
-                <span className={`material-symbols-outlined text-base ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true">
+                <span className={`material-symbols-outlined text-emphasis ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true">
                   {isLoading ? 'sync' : 'search'}
                 </span>
                 <span>{isLoading ? 'Searching...' : 'Search'}</span>
@@ -385,19 +386,19 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
 
           {inputError && (
             <div className="space-y-2 mt-1">
-              <p className="text-xs text-error font-mono flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-sm" aria-hidden="true">warning</span>
+              <p className="text-caption text-error flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-body" aria-hidden="true">warning</span>
                 <span>{inputError}</span>
               </p>
               {incompletePiecePlacement && (
                 <div className="flex items-center gap-2 pt-1">
-                  <span className="text-xs font-mono text-on-surface-variant">Set active color:</span>
+                  <span className="text-caption text-on-surface-variant">Set active color:</span>
                   {(['w', 'b'] as const).map((turn) => (
                     <button
                       key={turn}
                       type="button"
                       onClick={() => handleSelectActiveColor(turn)}
-                      className="rounded-lg border border-outline-variant bg-surface-container px-3 py-1 text-xs font-mono font-medium text-on-surface hover:border-primary transition cursor-pointer"
+                      className="rounded-lg border border-outline-variant bg-surface-container px-3 py-1 text-caption font-medium text-on-surface hover:border-primary transition cursor-pointer"
                     >
                       {turn === 'w' ? 'White to move' : 'Black to move'}
                     </button>
@@ -419,7 +420,7 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
 
         {/* Starter Sample Triggers */}
         <div className="space-y-1.5 pt-1">
-          <span className="text-xs font-mono text-on-surface-variant">Quick sample positions:</span>
+          <span className="text-caption text-on-surface-variant">Quick sample positions:</span>
           <div className="flex flex-wrap gap-2">
             {SAMPLE_POSITIONS.map((sample) => (
               <button
@@ -427,7 +428,7 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
                 type="button"
                 onClick={() => handleSampleClick(sample.fen)}
                 disabled={isLoading}
-                className="rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-xs font-mono text-on-surface-variant hover:text-on-surface hover:border-primary/50 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-caption text-on-surface-variant hover:text-on-surface hover:border-primary/50 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {sample.name}
               </button>
@@ -438,11 +439,11 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
 
       {/* Global Search Error */}
       {searchError && (
-        <div role="alert" className="rounded-2xl border border-error-container bg-error-container/20 p-4 text-sm text-error flex items-start gap-3">
-          <span className="material-symbols-outlined text-base text-error mt-0.5" aria-hidden="true">error</span>
+        <div role="alert" className="rounded-2xl border border-error-container bg-error-container/20 p-4 text-body text-error flex items-start gap-3">
+          <span className="material-symbols-outlined text-emphasis text-error mt-0.5" aria-hidden="true">error</span>
           <div>
-            <p className="font-semibold font-mono">Retrieval Error</p>
-            <p className="mt-1 text-xs font-mono">{searchError}</p>
+            <p className="font-semibold">Retrieval Error</p>
+            <p className="mt-1 text-caption">{searchError}</p>
           </div>
         </div>
       )}
@@ -450,8 +451,8 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
       {/* Account Missing State */}
       {!isAccountAvailable && (
         <div className="rounded-2xl border border-outline-variant bg-surface-container-low p-8 text-center space-y-3">
-          <p className="text-base font-semibold text-on-surface">No Target Account Selected</p>
-          <p className="text-sm text-on-surface-variant max-w-md mx-auto">
+          <p className="text-emphasis font-semibold text-on-surface">No Target Account Selected</p>
+          <p className="text-body text-on-surface-variant max-w-md mx-auto">
             Connect your Chess.com account or specify a guest username to search for similar positions in
             your games.
           </p>
@@ -463,11 +464,11 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
         <div className="space-y-4">
           {hasSearched && (
             <div className="flex items-center justify-between px-1">
-              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-container border border-outline-variant text-xs font-mono text-on-surface">
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-container border border-outline-variant text-caption text-on-surface">
                 <span className="w-1.5 h-1.5 rounded-full bg-primary" />
                 <span>Found <strong className="text-primary font-bold">{results.length}</strong> matching position{results.length === 1 ? '' : 's'}</span>
               </span>
-              <span className="text-xs font-mono text-on-surface-variant hidden sm:inline">
+              <span className="text-caption text-on-surface-variant hidden sm:inline">
                 Matches sorted by similarity to query FEN
               </span>
             </div>

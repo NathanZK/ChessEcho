@@ -42,6 +42,8 @@ import { soundService } from '@/services/soundService';
 import { useLineExploration, type PuzzleFeedbackState } from '@/hooks/useLineExploration';
 import { StopwatchTimer, CountdownTimer } from '@/utils/timedTraining';
 import { puzzleSettingsStore } from '@/utils/browserStores';
+import { EVALUATION_LOSS_THRESHOLD_OPTIONS } from '@/utils/severityNames';
+import { DEFAULT_EVAL_LOSS_THRESHOLD } from '@/utils/gameAnalysisFilters';
 
 type TimerAttempt = {
   puzzle: Puzzle;
@@ -190,7 +192,7 @@ export function PracticePuzzlesView({
 
   // Filter settings
   const [isSettingsInitialized, setIsSettingsInitialized] = useState<boolean>(false);
-  const [minEvalLoss, setMinEvalLoss] = useState<number>(0.8);
+  const [minEvalLoss, setMinEvalLoss] = useState<number>(DEFAULT_EVAL_LOSS_THRESHOLD);
   const [minMistakeCount, setMinMistakeCount] = useState<number>(3);
   const [puzzleColorFilter, setPuzzleColorFilter] = useState<'BOTH' | 'WHITE' | 'BLACK'>('BOTH');
   const [showPuzzleSettings, setShowPuzzleSettings] = useState<boolean>(false);
@@ -1602,7 +1604,7 @@ export function PracticePuzzlesView({
   return (
     <div
       hidden={hidden}
-      className={`max-w-[1536px] w-full mx-auto px-4 lg:px-8 2xl:max-w-none 2xl:px-4 flex-1 flex flex-col justify-start min-h-0 ${
+      className={`flex-1 flex flex-col justify-start min-h-0 ${
         hidden ? 'hidden' : ''
       }`}
     >
@@ -1611,7 +1613,7 @@ export function PracticePuzzlesView({
           <div className="flex-1 flex items-center justify-center py-16">
             <div className="flex items-center space-x-3 text-primary bg-surface-container-low px-5 py-3 rounded-2xl border border-outline-variant shadow-lg">
               <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-              <span className="text-xs font-bold text-on-surface-variant font-mono">
+              <span className="text-caption font-bold text-on-surface-variant">
                 Loading Practice Puzzles...
               </span>
             </div>
@@ -1619,17 +1621,17 @@ export function PracticePuzzlesView({
         ) : puzzleLoadError ? (
           <div className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-2xl border border-error/30 shadow-xl">
             <div className="w-14 h-14 rounded-2xl bg-error-container/20 border border-error/40 flex items-center justify-center mx-auto text-error">
-              <span className="text-3xl font-bold font-mono">!</span>
+              <span className="text-page font-bold">!</span>
             </div>
             <div>
-              <h3 className="text-lg font-bold text-on-surface">Couldn&apos;t Load Puzzles</h3>
-              <p className="text-xs text-error mt-1 font-mono">
+              <h3 className="text-section font-bold text-on-surface">Couldn&apos;t Load Puzzles</h3>
+              <p className="text-caption text-error mt-1">
                 We couldn&apos;t load your puzzles. Please try again.
               </p>
             </div>
             <button
               onClick={handleRetryPuzzleLoad}
-              className="px-5 py-2.5 bg-surface-container-high hover:bg-surface-bright text-on-surface font-bold text-xs font-mono rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-5 py-2.5 bg-surface-container-high hover:bg-surface-bright text-on-surface font-bold text-caption rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
             >
               <span>Retry</span>
             </button>
@@ -1637,11 +1639,11 @@ export function PracticePuzzlesView({
         ) : !activePuzzle && puzzlesList.length === 0 ? (
           <div className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-2xl border border-outline-variant shadow-xl">
             <div className="w-14 h-14 rounded-2xl bg-surface-container-lowest border border-outline-variant flex items-center justify-center mx-auto text-primary">
-              <span className="text-3xl font-bold">♟</span>
+              <span className="text-page font-bold">♟</span>
             </div>
             <div>
-              <h3 className="text-lg font-bold text-on-surface">No Practice Puzzles Available</h3>
-              <p className="text-xs text-on-surface-variant mt-1">
+              <h3 className="text-section font-bold text-on-surface">No Practice Puzzles Available</h3>
+              <p className="text-caption text-on-surface-variant mt-1">
                 {!activeUsername
                   ? 'Import your games using the Import Games tab to detect your opening habits and build your custom puzzle set.'
                   : `No weakness positions detected yet for ${activeUsername}. Import more games or adjust search criteria.`}
@@ -1649,21 +1651,21 @@ export function PracticePuzzlesView({
             </div>
             <button
               onClick={() => onNavigateTab('import')}
-              className="px-5 py-2.5 bg-primary-container hover:bg-primary text-on-primary-container font-bold text-xs font-mono rounded-xl transition shadow-lg cursor-pointer"
+              className="px-5 py-2.5 bg-primary-container hover:bg-primary text-on-primary-container font-bold text-caption rounded-xl transition shadow-lg cursor-pointer"
             >
               Import Your Games Now
             </button>
           </div>
         ) : viewMode === 'discovery' ? (
-          <div className="space-y-4 max-w-[1536px] w-full mx-auto py-2 pb-8">
+          <div className="space-y-4 py-2 pb-8">
             {/* Discovery Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant pb-4">
               <div className="space-y-1">
-                <h2 className="text-xl md:text-2xl font-bold text-on-surface tracking-tight flex items-center gap-2">
+                <h2 className="text-section md:text-page font-bold text-on-surface tracking-tight flex items-center gap-2">
                   <Swords className="w-6 h-6 text-primary" />
                   <span>Practice Puzzles</span>
                 </h2>
-                <p className="text-xs text-on-surface-variant max-w-2xl leading-relaxed">
+                <p className="text-caption text-on-surface-variant max-w-2xl leading-relaxed">
                   Strengthen your play by solving recurring mistake positions detected from your imported games.
                 </p>
               </div>
@@ -1674,23 +1676,23 @@ export function PracticePuzzlesView({
                   <button
                     type="button"
                     onClick={() => handleStartPractice()}
-                    className="px-3.5 py-1.5 bg-primary-container hover:bg-primary text-on-primary-container font-bold text-xs font-mono rounded-lg transition shadow-md flex items-center gap-1.5 cursor-pointer"
+                    className="px-3.5 py-1.5 bg-primary-container hover:bg-primary text-on-primary-container font-bold text-caption rounded-lg transition shadow-md flex items-center gap-1.5 cursor-pointer"
                   >
                     <Swords className="w-3.5 h-3.5" />
                     <span>Start Practice</span>
                   </button>
                 )}
-                <div className="px-2.5 py-1 rounded bg-surface-container border border-outline-variant text-xs font-mono">
+                <div className="px-2.5 py-1 rounded bg-surface-container border border-outline-variant text-caption">
                   <span className="text-outline">Loaded: </span>
                   <strong className="text-primary">{puzzlesList.length}</strong>
-                  <span className="text-outline text-[10px]"> puzzles</span>
+                  <span className="text-outline text-caption"> puzzles</span>
                 </div>
 
                 <div className="flex items-center bg-surface-container-lowest p-0.5 rounded border border-outline-variant">
                   <button
                     type="button"
                     onClick={() => setCatalogViewMode('grid')}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-mono transition cursor-pointer ${
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded text-caption transition cursor-pointer ${
                       catalogViewMode === 'grid'
                         ? 'bg-surface-container text-primary font-semibold'
                         : 'text-outline hover:text-on-surface'
@@ -1702,7 +1704,7 @@ export function PracticePuzzlesView({
                   <button
                     type="button"
                     onClick={() => setCatalogViewMode('list')}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-mono transition cursor-pointer ${
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded text-caption transition cursor-pointer ${
                       catalogViewMode === 'list'
                         ? 'bg-surface-container text-primary font-semibold'
                         : 'text-outline hover:text-on-surface'
@@ -1719,13 +1721,13 @@ export function PracticePuzzlesView({
             <div className="bg-surface-container-low border border-outline-variant rounded-xl p-3.5 space-y-2.5 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <div className="flex items-center space-x-1.5 text-xs font-mono font-semibold text-outline mr-1">
+                  <div className="flex items-center space-x-1.5 text-caption font-semibold text-outline mr-1">
                     <Filter className="w-3.5 h-3.5" />
                     <span>Filters:</span>
                   </div>
 
                   {/* Color Filter Segment */}
-                  <div className="flex bg-surface-container-lowest p-0.5 rounded-lg border border-outline-variant text-xs font-mono">
+                  <div className="flex bg-surface-container-lowest p-0.5 rounded-lg border border-outline-variant text-caption">
                     <button
                       type="button"
                       onClick={() => handleColorFilterChange('BOTH')}
@@ -1767,13 +1769,13 @@ export function PracticePuzzlesView({
                       aria-label="Filter by Threshold"
                       value={minEvalLoss}
                       onChange={(e) => handleMinEvalLossChange(Number(e.target.value))}
-                      className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-lg pl-2.5 pr-7 py-1 text-xs font-mono text-on-surface cursor-pointer outline-none"
+                      className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-lg pl-2.5 pr-7 py-1 text-caption text-on-surface cursor-pointer outline-none"
                     >
-                      <option value={0.3}>Threshold: 0.3 pawns (Strict)</option>
-                      <option value={0.5}>Threshold: 0.5 pawns (Moderate)</option>
-                      <option value={0.8}>Threshold: 0.8 pawns (Standard)</option>
-                      <option value={1.2}>Threshold: 1.2 pawns (Severe)</option>
-                      <option value={2.0}>Threshold: 2.0 pawns (Critical)</option>
+                      {EVALUATION_LOSS_THRESHOLD_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
                     </select>
                     <SlidersHorizontal className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-outline w-3.5 h-3.5" />
                   </div>
@@ -1784,7 +1786,7 @@ export function PracticePuzzlesView({
                       aria-label="Filter by Min Mistakes"
                       value={minMistakeCount}
                       onChange={(e) => handleMinMistakeCountChange(Number(e.target.value))}
-                      className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-lg pl-2.5 pr-7 py-1 text-xs font-mono text-on-surface cursor-pointer outline-none"
+                      className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-lg pl-2.5 pr-7 py-1 text-caption text-on-surface cursor-pointer outline-none"
                     >
                       <option value={1}>Min Mistakes: 1 (All)</option>
                       <option value={3}>Min Mistakes: 3 (Habits only)</option>
@@ -1809,10 +1811,10 @@ export function PracticePuzzlesView({
                   }
                   title={
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-on-surface text-sm truncate">
+                      <span className="font-bold text-on-surface text-body truncate">
                         {puzzle.openingTitle || `Puzzle #${idx + 1}`}
                       </span>
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider shrink-0 ${
+                      <span className={`px-2 py-0.5 rounded text-caption font-bold uppercase tracking-wider shrink-0 ${
                         puzzle.playerColor === 'WHITE'
                           ? 'bg-surface-container-high text-on-surface border border-outline-variant'
                           : 'bg-surface-container-highest text-primary border border-outline-variant'
@@ -1822,14 +1824,14 @@ export function PracticePuzzlesView({
                     </div>
                   }
                   metadata={
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                    <div className="flex flex-wrap items-center gap-2 text-caption">
                       {isWeaknessBacked(puzzle) && puzzle.mistakeCount != null && (
-                        <span className="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant border border-outline-variant text-[11px]">
+                        <span className="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant border border-outline-variant text-caption">
                           {puzzle.mistakeCount} {puzzle.mistakeCount === 1 ? 'mistake' : 'mistakes'}
                         </span>
                       )}
                       {isWeaknessBacked(puzzle) && puzzle.timesReached != null && (
-                        <span className="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant border border-outline-variant text-[11px]">
+                        <span className="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant border border-outline-variant text-caption">
                           {puzzle.timesReached} {puzzle.timesReached === 1 ? 'time' : 'times'} reached
                         </span>
                       )}
@@ -1840,13 +1842,13 @@ export function PracticePuzzlesView({
                       <button
                         type="button"
                         onClick={() => handleStartPractice(puzzle, idx)}
-                        className="px-3 py-1.5 bg-primary-container hover:bg-primary text-on-primary-container font-bold text-xs font-mono rounded-lg transition shadow-md flex items-center gap-1.5 cursor-pointer"
+                        className="px-3 py-1.5 bg-primary-container hover:bg-primary text-on-primary-container font-bold text-caption rounded-lg transition shadow-md flex items-center gap-1.5 cursor-pointer"
                       >
                         <Swords className="w-3.5 h-3.5" />
                         <span>Practice Puzzle</span>
                       </button>
                       {puzzle.gameUrls && puzzle.gameUrls.length > 0 && (
-                        <span className="text-[11px] font-mono text-outline">
+                        <span className="text-caption text-outline">
                           {puzzle.gameUrls.length} {puzzle.gameUrls.length === 1 ? 'game' : 'games'}
                         </span>
                       )}
@@ -1859,11 +1861,11 @@ export function PracticePuzzlesView({
         ) : !activePuzzle ? (
           <div className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-2xl border border-outline-variant shadow-xl">
             <div className="w-14 h-14 rounded-2xl bg-surface-container-lowest border border-outline-variant flex items-center justify-center mx-auto text-primary">
-              <span className="text-3xl font-bold">♟</span>
+              <span className="text-page font-bold">♟</span>
             </div>
             <div>
-              <h3 className="text-lg font-bold text-on-surface">No Practice Puzzles Available</h3>
-              <p className="text-xs text-on-surface-variant mt-1">
+              <h3 className="text-section font-bold text-on-surface">No Practice Puzzles Available</h3>
+              <p className="text-caption text-on-surface-variant mt-1">
                 {!activeUsername
                   ? 'Import your games using the Import Games tab to detect your opening habits and build your custom puzzle set.'
                   : `No weakness positions detected yet for ${activeUsername}. Import more games or adjust search criteria.`}
@@ -1871,7 +1873,7 @@ export function PracticePuzzlesView({
             </div>
             <button
               onClick={() => onNavigateTab('import')}
-              className="px-5 py-2.5 bg-primary-container hover:bg-primary text-on-primary-container font-bold text-xs font-mono rounded-xl transition shadow-lg cursor-pointer"
+              className="px-5 py-2.5 bg-primary-container hover:bg-primary text-on-primary-container font-bold text-caption rounded-xl transition shadow-lg cursor-pointer"
             >
               Import Your Games Now
             </button>
@@ -1884,7 +1886,7 @@ export function PracticePuzzlesView({
                   <button
                     type="button"
                     onClick={handleExitPractice}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container hover:bg-surface-container-high text-xs font-mono text-on-surface transition cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container hover:bg-surface-container-high text-caption text-on-surface transition cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5 text-primary" />
                     <span>{`Back to ${returnDestinationLabel}`}</span>
@@ -1893,34 +1895,31 @@ export function PracticePuzzlesView({
                 <button
                   type="button"
                   onClick={() => setViewMode('discovery')}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low hover:bg-surface-container text-xs font-mono text-outline hover:text-on-surface transition cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low hover:bg-surface-container text-caption text-outline hover:text-on-surface transition cursor-pointer"
                 >
                   <List className="w-3.5 h-3.5 text-primary" />
                   <span>Browse Puzzles</span>
                 </button>
                 <span className="hidden sm:inline text-outline-variant">|</span>
-                <div className="text-xs font-mono text-on-surface-variant flex items-center gap-1.5">
+                <div className="text-caption text-on-surface-variant flex items-center gap-1.5">
                   <span>Training Workspace</span>
                   <span>/</span>
                   <span className="text-primary font-semibold">Weakness Drill</span>
                 </div>
               </div>
-              <div className="flex items-center gap-3 text-xs font-mono text-outline">
-                <span className="hidden md:inline text-on-surface-variant/70">
-                  Live Archive &bull; Stockfish 16.1 depth 22
-                </span>
+              <div className="flex items-center gap-3 text-caption text-outline">
                 <span className="px-2.5 py-0.5 rounded-full bg-surface-container border border-outline-variant text-primary font-bold">
                   {`Puzzle ${currentPuzzleIndex + 1} of ${puzzlesList.length}`}
                 </span>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 w-full max-w-[1720px] mx-auto items-start">
-              {/* Left Stockfish Eval Bar & Center Interactive Chessboard */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 w-full items-start">
+              {/* Left Eval Bar & Center Interactive Chessboard */}
               <div data-testid="practice-board-column" className="lg:col-span-8 2xl:col-span-9 flex flex-col items-center">
                 <div className="flex items-start justify-center gap-3 w-full">
                   <div className="hidden sm:flex flex-col items-center pt-1 shrink-0">
-                    <span className="text-[10px] font-bold text-on-surface-variant mb-1.5 uppercase tracking-wider font-mono">
+                    <span className="text-caption font-bold text-on-surface-variant mb-1.5 uppercase tracking-wider">
                       Eval
                     </span>
                     <EvalBar
@@ -2012,7 +2011,7 @@ export function PracticePuzzlesView({
                     )}
 
                     {/* Keyboard Shortcuts Micro-Bar */}
-                    <div className="flex flex-wrap items-center justify-between text-[11px] font-mono text-on-surface-variant/70 border-t border-outline-variant/60 pt-2 px-1">
+                    <div className="flex flex-wrap items-center justify-between text-caption text-on-surface-variant/70 border-t border-outline-variant/60 pt-2 px-1">
                       <span>&larr; Prev Move &bull; &rarr; Next Move &bull; X Flip &bull; &crarr; Next Puzzle</span>
                       <span className="hidden sm:inline text-primary/80">&bull; Interactive analysis mode active</span>
                     </div>
