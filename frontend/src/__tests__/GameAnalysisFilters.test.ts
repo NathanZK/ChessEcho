@@ -36,7 +36,7 @@ describe('gameAnalysisFilters', () => {
       bestEvalCp: 35,
       evalCp: -120,
       evalLoss: 1.55,
-      weaknessSeverity: 'SIGNIFICANT',
+      weaknessSeverity: 'BLUNDER',
     },
     {
       plyNumber: 24,
@@ -49,7 +49,7 @@ describe('gameAnalysisFilters', () => {
       bestEvalCp: 150,
       evalCp: -350,
       evalLoss: 5.0,
-      weaknessSeverity: 'CRITICAL',
+      weaknessSeverity: 'BLUNDER',
     },
   ];
 

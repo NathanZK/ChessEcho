@@ -4,7 +4,7 @@ import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.DecisionSeverity
 import com.chessprobe.domain.DiscoveryJobStatus
 import com.chessprobe.domain.DiscoveryStage
-import com.chessprobe.domain.MistakeSeverity
+import com.chessprobe.domain.EvaluationLossSeverity
 import com.chessprobe.domain.Platform
 import com.chessprobe.domain.clustering.ClusterType
 import com.chessprobe.dto.ClusterMemberPositionDto
@@ -257,8 +257,8 @@ class RecurringWeaknessControllerTest {
                 blunderRate = 13.3,
                 evaluatedOccurrences = 15,
                 unevaluatedOccurrences = 0,
-                evalLossDistribution = mapOf("CRITICAL" to 2),
-                evalLossPercentages = mapOf("CRITICAL" to 13.3),
+                evalLossDistribution = mapOf("BLUNDER" to 2),
+                evalLossPercentages = mapOf("BLUNDER" to 13.3),
                 timingProfile = mapOf("BLITZ_DECISION" to 15),
                 formatBreakdown = mapOf("BLITZ" to 15),
             )
@@ -288,8 +288,8 @@ class RecurringWeaknessControllerTest {
                 blunderRate = 12.5,
                 evaluatedOccurrences = 8,
                 unevaluatedOccurrences = 0,
-                evalLossDistribution = mapOf("SIGNIFICANT" to 3),
-                evalLossPercentages = mapOf("SIGNIFICANT" to 37.5),
+                evalLossDistribution = mapOf("MISTAKE" to 3),
+                evalLossPercentages = mapOf("MISTAKE" to 37.5),
                 timingProfile = mapOf("RAPID_DECISION" to 8),
                 formatBreakdown = mapOf("RAPID" to 8),
             )
@@ -318,8 +318,8 @@ class RecurringWeaknessControllerTest {
                 blunderRate = 12.5,
                 evaluatedOccurrences = 8,
                 unevaluatedOccurrences = 0,
-                evalLossDistribution = mapOf("SIGNIFICANT" to 3),
-                evalLossPercentages = mapOf("SIGNIFICANT" to 37.5),
+                evalLossDistribution = mapOf("MISTAKE" to 3),
+                evalLossPercentages = mapOf("MISTAKE" to 37.5),
                 timingProfile = mapOf("RAPID_DECISION" to 8),
                 formatBreakdown = mapOf("RAPID" to 8),
             )
@@ -367,7 +367,7 @@ class RecurringWeaknessControllerTest {
                             movePlayed = "e5",
                             targetMove = "c5",
                             evalLoss = 0.5,
-                            mistakeSeverity = MistakeSeverity.MINOR,
+                            mistakeSeverity = EvaluationLossSeverity.INACCURACY,
                             decisionTimeMs = 4500L,
                             decisionSeverity = DecisionSeverity.NO_CONCERN,
                             timeControl = "BLITZ",
@@ -388,6 +388,7 @@ class RecurringWeaknessControllerTest {
         val body = response.body
         assertEquals(1L, body?.totalElements)
         assertEquals("e5", body?.positions?.firstOrNull()?.movePlayed)
+        assertEquals(EvaluationLossSeverity.INACCURACY, body?.positions?.firstOrNull()?.mistakeSeverity)
     }
 
     @Test

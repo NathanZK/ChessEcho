@@ -4,8 +4,8 @@ import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.CommunityPatternClassification
 import com.chessprobe.domain.DecisionSeverity
 import com.chessprobe.domain.EngineAnalysis
+import com.chessprobe.domain.EvaluationLossSeverity
 import com.chessprobe.domain.Game
-import com.chessprobe.domain.MistakeSeverity
 import com.chessprobe.domain.MoveEvaluation
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.PositionOccurrence
@@ -145,6 +145,9 @@ class RecurringWeaknessDiscoveryFilteringAndRankingTest {
         assertEquals(uuidB, weaknesses[0].clusterId)
         assertEquals(uuidC, weaknesses[1].clusterId)
         assertEquals(uuidA, weaknesses[2].clusterId)
+        // The response keys are the EvaluationLossSeverity names, as the profile's enum keys serialise.
+        assertEquals(mapOf("BLUNDER" to 1), weaknesses[0].evalLossDistribution)
+        assertEquals(mapOf("BLUNDER" to 50.0), weaknesses[0].evalLossPercentages)
     }
 
     @Test
@@ -153,8 +156,8 @@ class RecurringWeaknessDiscoveryFilteringAndRankingTest {
         val profileMinor =
             createProfile(cluster.id, size = 12, mistakeCount = 2, blunderRate = 0.0)
                 .copy(
-                    evalLossDistribution = mapOf(MistakeSeverity.MINOR to 2),
-                    evalLossPercentages = mapOf(MistakeSeverity.MINOR to 100.0),
+                    evalLossDistribution = mapOf(EvaluationLossSeverity.INACCURACY to 2),
+                    evalLossPercentages = mapOf(EvaluationLossSeverity.INACCURACY to 100.0),
                 )
         `when`(
             communityWeaknessService.profileCommunity(org.mockito.kotlin.eq(cluster), org.mockito.kotlin.any(), org.mockito.kotlin.any()),
@@ -163,7 +166,7 @@ class RecurringWeaknessDiscoveryFilteringAndRankingTest {
         val request =
             RecurringDiscoveryRequest(
                 clusterType = ClusterType.STRUCTURAL,
-                minMistakeSeverity = MistakeSeverity.MODERATE,
+                minMistakeSeverity = EvaluationLossSeverity.MISTAKE,
             )
         val response = service.triggerDiscovery(testAccount, request)
         service.awaitJobCompletion(response.jobId, timeoutMs = 5000)
@@ -201,7 +204,7 @@ class RecurringWeaknessDiscoveryFilteringAndRankingTest {
 
         val profile =
             createProfile(cluster.id, size = 12, mistakeCount = 1, blunderRate = 50.0)
-                .copy(evalLossDistribution = mapOf(MistakeSeverity.MODERATE to 1))
+                .copy(evalLossDistribution = mapOf(EvaluationLossSeverity.MISTAKE to 1))
         `when`(
             communityWeaknessService.profileCommunity(org.mockito.kotlin.eq(cluster), org.mockito.kotlin.any(), org.mockito.kotlin.any()),
         ).thenReturn(profile)
@@ -209,7 +212,7 @@ class RecurringWeaknessDiscoveryFilteringAndRankingTest {
         val request =
             RecurringDiscoveryRequest(
                 clusterType = ClusterType.STRUCTURAL,
-                minMistakeSeverity = MistakeSeverity.MODERATE,
+                minMistakeSeverity = EvaluationLossSeverity.MISTAKE,
                 minEvalLoss = 0.8,
             )
         val response = service.triggerDiscovery(testAccount, request)
@@ -241,12 +244,13 @@ class RecurringWeaknessDiscoveryFilteringAndRankingTest {
         val cluster = mockSnapshotAndClusterForType(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), ClusterType.STRUCTURAL)
         val profileUnevaluated =
             createProfile(cluster.id, size = 12, mistakeCount = 1, blunderRate = 0.0)
-                .copy(evalLossDistribution = mapOf(MistakeSeverity.UNEVALUATED to 1))
+                .copy(evalLossDistribution = mapOf(EvaluationLossSeverity.UNEVALUATED to 1))
         `when`(
             communityWeaknessService.profileCommunity(org.mockito.kotlin.eq(cluster), org.mockito.kotlin.any(), org.mockito.kotlin.any()),
         ).thenReturn(profileUnevaluated)
 
-        val request = RecurringDiscoveryRequest(clusterType = ClusterType.STRUCTURAL, minMistakeSeverity = MistakeSeverity.UNEVALUATED)
+        val request =
+            RecurringDiscoveryRequest(clusterType = ClusterType.STRUCTURAL, minMistakeSeverity = EvaluationLossSeverity.UNEVALUATED)
         val response = service.triggerDiscovery(testAccount, request)
         service.awaitJobCompletion(response.jobId, timeoutMs = 5000)
 
@@ -387,8 +391,8 @@ class RecurringWeaknessDiscoveryFilteringAndRankingTest {
             mistakeCount = mistakeCount,
             mistakeFrequency = 100.0,
             blunderRate = blunderRate,
-            evalLossDistribution = mapOf(MistakeSeverity.SEVERE to 1),
-            evalLossPercentages = mapOf(MistakeSeverity.SEVERE to 50.0),
+            evalLossDistribution = mapOf(EvaluationLossSeverity.BLUNDER to 1),
+            evalLossPercentages = mapOf(EvaluationLossSeverity.BLUNDER to 50.0),
             timingProfile = emptyMap(),
             formatBreakdown = mapOf("RAPID" to 2),
         )
@@ -576,7 +580,7 @@ class RecurringWeaknessDiscoveryFilteringAndRankingTest {
         assertEquals("e5", item.movePlayed)
         assertEquals("c5", item.targetMove)
         assertEquals(1.20, item.evalLoss)
-        assertEquals(MistakeSeverity.MODERATE, item.mistakeSeverity)
+        assertEquals(EvaluationLossSeverity.MISTAKE, item.mistakeSeverity)
         assertEquals(4500L, item.decisionTimeMs)
         assertEquals(DecisionSeverity.NO_CONCERN, item.decisionSeverity)
         assertEquals("RAPID", item.timeControl)
@@ -595,7 +599,7 @@ class RecurringWeaknessDiscoveryFilteringAndRankingTest {
         assertEquals("d5", item.movePlayed)
         assertNull(item.targetMove)
         assertNull(item.evalLoss)
-        assertNull(item.mistakeSeverity)
+        assertEquals(EvaluationLossSeverity.UNEVALUATED, item.mistakeSeverity)
         assertNull(item.decisionTimeMs)
         assertEquals(DecisionSeverity.UNKNOWN, item.decisionSeverity)
         assertEquals("BLITZ", item.timeControl)

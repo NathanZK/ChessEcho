@@ -1,7 +1,6 @@
 package com.chessprobe.service
 
-import com.chessprobe.domain.MistakeSeverity
-import com.chessprobe.domain.PositionWeaknessSeverity
+import com.chessprobe.domain.EvaluationLossSeverity
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -127,59 +126,29 @@ class EvaluationLossPolicyTest {
     }
 
     @Test
-    fun `classifySeverity classifies evaluation loss into PositionWeaknessSeverity`() {
-        assertEquals(PositionWeaknessSeverity.NO_CONCERN, EvaluationLossPolicy.classifySeverity(null))
-        assertEquals(PositionWeaknessSeverity.NO_CONCERN, EvaluationLossPolicy.classifySeverity(Double.NaN))
-        assertEquals(PositionWeaknessSeverity.NO_CONCERN, EvaluationLossPolicy.classifySeverity(-0.5))
-        assertEquals(PositionWeaknessSeverity.NO_CONCERN, EvaluationLossPolicy.classifySeverity(0.0))
-        assertEquals(PositionWeaknessSeverity.NO_CONCERN, EvaluationLossPolicy.classifySeverity(0.29))
+    fun `classify maps each band and its exact boundaries`() {
+        fun check(
+            expected: EvaluationLossSeverity,
+            vararg losses: Double,
+        ) = losses.forEach { assertEquals(expected, EvaluationLossPolicy.classify(it), "loss $it") }
 
-        assertEquals(PositionWeaknessSeverity.MINOR, EvaluationLossPolicy.classifySeverity(0.30))
-        assertEquals(PositionWeaknessSeverity.MINOR, EvaluationLossPolicy.classifySeverity(0.50))
-        assertEquals(PositionWeaknessSeverity.MINOR, EvaluationLossPolicy.classifySeverity(0.79))
-
-        assertEquals(PositionWeaknessSeverity.SIGNIFICANT, EvaluationLossPolicy.classifySeverity(0.80))
-        assertEquals(PositionWeaknessSeverity.SIGNIFICANT, EvaluationLossPolicy.classifySeverity(1.50))
-        assertEquals(PositionWeaknessSeverity.SIGNIFICANT, EvaluationLossPolicy.classifySeverity(1.99))
-
-        assertEquals(PositionWeaknessSeverity.CRITICAL, EvaluationLossPolicy.classifySeverity(2.00))
-        assertEquals(PositionWeaknessSeverity.CRITICAL, EvaluationLossPolicy.classifySeverity(5.00))
-        assertEquals(PositionWeaknessSeverity.CRITICAL, EvaluationLossPolicy.classifySeverity(20.0))
+        check(EvaluationLossSeverity.NO_CONCERN, 0.0, 0.15, 0.29)
+        check(EvaluationLossSeverity.INACCURACY, 0.30, 0.55, 0.79)
+        check(EvaluationLossSeverity.MISTAKE, 0.80, 1.0, 1.49)
+        check(EvaluationLossSeverity.BLUNDER, 1.50, 2.2, 3.0, 20.0)
     }
 
     @Test
-    fun `classifyMistakeSeverity classifies evaluation loss into dedicated MistakeSeverity domain taxonomy`() {
-        // Missing, non-finite, or negative evaluations strictly map to UNEVALUATED
-        assertEquals(MistakeSeverity.UNEVALUATED, EvaluationLossPolicy.classifyMistakeSeverity(null))
-        assertEquals(MistakeSeverity.UNEVALUATED, EvaluationLossPolicy.classifyMistakeSeverity(Double.NaN))
-        assertEquals(MistakeSeverity.UNEVALUATED, EvaluationLossPolicy.classifyMistakeSeverity(Double.POSITIVE_INFINITY))
-        assertEquals(MistakeSeverity.UNEVALUATED, EvaluationLossPolicy.classifyMistakeSeverity(Double.NEGATIVE_INFINITY))
-        assertEquals(MistakeSeverity.UNEVALUATED, EvaluationLossPolicy.classifyMistakeSeverity(-0.01))
-        assertEquals(MistakeSeverity.UNEVALUATED, EvaluationLossPolicy.classifyMistakeSeverity(-1.5))
+    fun `classify maps a missing, non-finite or negative loss to UNEVALUATED`() {
+        listOf(null, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, -0.01, -1.5).forEach {
+            assertEquals(EvaluationLossSeverity.UNEVALUATED, EvaluationLossPolicy.classify(it), "loss $it")
+        }
+    }
 
-        // Sub-threshold moves are NO_CONCERN
-        assertEquals(MistakeSeverity.NO_CONCERN, EvaluationLossPolicy.classifyMistakeSeverity(0.0))
-        assertEquals(MistakeSeverity.NO_CONCERN, EvaluationLossPolicy.classifyMistakeSeverity(0.15))
-        assertEquals(MistakeSeverity.NO_CONCERN, EvaluationLossPolicy.classifyMistakeSeverity(0.29))
-
-        // Minor loss [0.30, 0.80)
-        assertEquals(MistakeSeverity.MINOR, EvaluationLossPolicy.classifyMistakeSeverity(0.30))
-        assertEquals(MistakeSeverity.MINOR, EvaluationLossPolicy.classifyMistakeSeverity(0.55))
-        assertEquals(MistakeSeverity.MINOR, EvaluationLossPolicy.classifyMistakeSeverity(0.79))
-
-        // Moderate loss [0.80, 1.50)
-        assertEquals(MistakeSeverity.MODERATE, EvaluationLossPolicy.classifyMistakeSeverity(0.80))
-        assertEquals(MistakeSeverity.MODERATE, EvaluationLossPolicy.classifyMistakeSeverity(1.10))
-        assertEquals(MistakeSeverity.MODERATE, EvaluationLossPolicy.classifyMistakeSeverity(1.49))
-
-        // Significant loss [1.50, 3.00)
-        assertEquals(MistakeSeverity.SIGNIFICANT, EvaluationLossPolicy.classifyMistakeSeverity(1.50))
-        assertEquals(MistakeSeverity.SIGNIFICANT, EvaluationLossPolicy.classifyMistakeSeverity(2.20))
-        assertEquals(MistakeSeverity.SIGNIFICANT, EvaluationLossPolicy.classifyMistakeSeverity(2.99))
-
-        // Severe loss [3.00, +inf)
-        assertEquals(MistakeSeverity.SEVERE, EvaluationLossPolicy.classifyMistakeSeverity(3.00))
-        assertEquals(MistakeSeverity.SEVERE, EvaluationLossPolicy.classifyMistakeSeverity(5.00))
-        assertEquals(MistakeSeverity.SEVERE, EvaluationLossPolicy.classifyMistakeSeverity(20.0))
+    @Test
+    fun `thresholds are the lower bounds of the bands`() {
+        assertEquals(0.30, EvaluationLossPolicy.THRESHOLD_INACCURACY)
+        assertEquals(0.80, EvaluationLossPolicy.THRESHOLD_MISTAKE)
+        assertEquals(1.50, EvaluationLossPolicy.THRESHOLD_BLUNDER)
     }
 }

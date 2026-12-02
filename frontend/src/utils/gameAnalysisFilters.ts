@@ -14,7 +14,7 @@ export interface AnalyzedPly {
   bestEvalCp?: number | null;
   evalCp?: number | null;
   evalLoss?: number | null;
-  weaknessSeverity?: 'NO_CONCERN' | 'MINOR' | 'SIGNIFICANT' | 'CRITICAL' | null;
+  weaknessSeverity?: 'NO_CONCERN' | 'INACCURACY' | 'MISTAKE' | 'BLUNDER' | 'UNEVALUATED';
 }
 
 export function matchesDecisionTimingFilter(

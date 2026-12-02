@@ -2,7 +2,7 @@ package com.chessprobe.service.clustering
 
 import com.chessprobe.domain.CommunityPatternClassification
 import com.chessprobe.domain.DecisionSeverity
-import com.chessprobe.domain.MistakeSeverity
+import com.chessprobe.domain.EvaluationLossSeverity
 import com.chessprobe.domain.PositionOccurrence
 import com.chessprobe.domain.TimeControl
 import com.chessprobe.domain.clustering.PositionCluster
@@ -29,16 +29,16 @@ data class CommunityWeaknessProfile(
     val mistakeCount: Int,
     /** [mistakeCount] as a percentage (0-100, two decimals) of [evaluatedOccurrences]; 0.0 if none evaluated. */
     val mistakeFrequency: Double,
-    /** SEVERE occurrences as a percentage (0-100, two decimals) of [evaluatedOccurrences]; 0.0 if none evaluated. */
+    /** BLUNDER occurrences as a percentage (0-100, two decimals) of [evaluatedOccurrences]; 0.0 if none evaluated. */
     val blunderRate: Double,
     /** Occurrences with a usable eval loss (not UNEVALUATED). */
     val evaluatedOccurrences: Int = totalOccurrences,
     /** Occurrences whose eval loss is missing, negative or non-finite. */
     val unevaluatedOccurrences: Int = 0,
-    /** Occurrence count per severity, with every [MistakeSeverity] present (including UNEVALUATED). */
-    val evalLossDistribution: Map<MistakeSeverity, Int> = emptyMap(),
+    /** Occurrence count per severity, with every [EvaluationLossSeverity] present (including UNEVALUATED). */
+    val evalLossDistribution: Map<EvaluationLossSeverity, Int> = emptyMap(),
     /** [evalLossDistribution] as percentages (0-100, two decimals) of [totalOccurrences]. */
-    val evalLossPercentages: Map<MistakeSeverity, Double> = emptyMap(),
+    val evalLossPercentages: Map<EvaluationLossSeverity, Double> = emptyMap(),
     /** Occurrence count per decision-time severity; UNKNOWN when the move time is missing. */
     val timingProfile: Map<DecisionSeverity, Int> = emptyMap(),
     /** Occurrence count per time-control name, `UNKNOWN` when the game's time control is unrecognised. */
@@ -108,8 +108,8 @@ class CommunityWeaknessService(
         val blunderRate: Double,
         val evaluatedOccurrences: Int,
         val unevaluatedOccurrences: Int,
-        val distribution: Map<MistakeSeverity, Int>,
-        val percentages: Map<MistakeSeverity, Double>,
+        val distribution: Map<EvaluationLossSeverity, Int>,
+        val percentages: Map<EvaluationLossSeverity, Double>,
     )
 
     private fun computeLossMetrics(
@@ -119,13 +119,13 @@ class CommunityWeaknessService(
     ): LossMetrics {
         val severities =
             memberOccurrences.map { occ ->
-                EvaluationLossPolicy.classifyMistakeSeverity(occurrenceEvaluations[occ.id])
+                EvaluationLossPolicy.classify(occurrenceEvaluations[occ.id])
             }
-        val distribution = MistakeSeverity.entries.associateWith { s -> severities.count { it == s } }
-        val unevaluatedOccurrences = distribution[MistakeSeverity.UNEVALUATED] ?: 0
+        val distribution = EvaluationLossSeverity.entries.associateWith { s -> severities.count { it == s } }
+        val unevaluatedOccurrences = distribution[EvaluationLossSeverity.UNEVALUATED] ?: 0
         val evaluatedOccurrences = totalOccurrences - unevaluatedOccurrences
-        val severeCount = distribution[MistakeSeverity.SEVERE] ?: 0
-        val mistakeCount = evaluatedOccurrences - (distribution[MistakeSeverity.NO_CONCERN] ?: 0)
+        val blunderCount = distribution[EvaluationLossSeverity.BLUNDER] ?: 0
+        val mistakeCount = evaluatedOccurrences - (distribution[EvaluationLossSeverity.NO_CONCERN] ?: 0)
 
         val percentages =
             if (totalOccurrences > 0) {
@@ -145,7 +145,7 @@ class CommunityWeaknessService(
 
         val blunderRate =
             if (evaluatedOccurrences > 0) {
-                round((severeCount.toDouble() / evaluatedOccurrences) * 10000.0) / 100.0
+                round((blunderCount.toDouble() / evaluatedOccurrences) * 10000.0) / 100.0
             } else {
                 0.0
             }

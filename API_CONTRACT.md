@@ -956,7 +956,7 @@ Triggers on-demand move-by-move Stockfish evaluation for an imported game.
       "bestEvalCp": 25,
       "evalCp": 25,
       "evalLoss": 0.0,
-      "weaknessSeverity": null
+      "weaknessSeverity": "NO_CONCERN"
     }
   ]
 }
@@ -1079,8 +1079,12 @@ Retrieves the latest discovered recurring weakness clusters for the selected acc
 ```
 
 Rate fields are percentages in `[0, 100]`, already scaled by the backend. `mistakeFrequency` and
-`blunderRate` are shares of `evaluatedOccurrences`. `evalLossPercentages` are shares of all
-`totalOccurrences`, including unevaluated ones. `representativeFen` is the account's first occurrence
+`blunderRate` (losses of 1.50 pawns or more) are shares of `evaluatedOccurrences`.
+`evalLossPercentages` are shares of all `totalOccurrences`, including unevaluated ones. The keys of
+`evalLossDistribution` and `evalLossPercentages`, a position's `mistakeSeverity` and a game analysis
+ply's `weaknessSeverity` are all `EvaluationLossSeverity` values by evaluation loss in pawns:
+`NO_CONCERN` (below 0.30), `INACCURACY` (0.30 to 0.80), `MISTAKE` (0.80 to 1.50), `BLUNDER` (1.50
+or more) and `UNEVALUATED` (no evaluation). They are never null. `representativeFen` is the account's first occurrence
 in evidence order (`GET .../{clusterId}/positions`), before discovery's time-control and date filters.
 
 ### `GET /api/weaknesses/recurring/{clusterId}/positions`

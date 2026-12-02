@@ -82,7 +82,7 @@ describe('GameAnalysisView', () => {
         bestEvalCp: 35,
         evalCp: -120,
         evalLoss: 1.55,
-        weaknessSeverity: 'SIGNIFICANT',
+        weaknessSeverity: 'BLUNDER',
       },
       {
         plyNumber: 20,
@@ -95,7 +95,7 @@ describe('GameAnalysisView', () => {
         bestEvalCp: 40,
         evalCp: -200,
         evalLoss: 2.4,
-        weaknessSeverity: 'CRITICAL',
+        weaknessSeverity: 'BLUNDER',
       },
     ],
   };

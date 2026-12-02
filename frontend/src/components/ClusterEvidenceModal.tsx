@@ -28,7 +28,14 @@ export interface ClusterEvidenceModalProps {
   onSelectPractice?: (puzzle: Puzzle, fullList: Puzzle[], evidencePage: number) => void;
 }
 
-const MISTAKE_SEVERITIES = ['MINOR', 'MODERATE', 'SIGNIFICANT', 'SEVERE', 'UNEVALUATED'] as const;
+const MISTAKE_SEVERITY_LABELS = {
+  NO_CONCERN: 'Played well',
+  INACCURACY: 'Inaccuracy',
+  MISTAKE: 'Mistake',
+  BLUNDER: 'Blunder',
+  UNEVALUATED: 'Not analysed',
+} as const;
+const MISTAKE_SEVERITIES = Object.keys(MISTAKE_SEVERITY_LABELS) as (keyof typeof MISTAKE_SEVERITY_LABELS)[];
 
 const EvidenceHeader: React.FC<{ cluster: RecurringWeaknessResponse; onClose: () => void }> = ({
   cluster,
@@ -95,16 +102,7 @@ const EvidenceDistributions: React.FC<{ cluster: RecurringWeaknessResponse }> = 
                 cluster.evalLossPercentages?.[severityKey] ??
                   (cluster.totalOccurrences > 0 ? (count / cluster.totalOccurrences) * 100 : 0)
               );
-              const label =
-                severityKey === 'MINOR'
-                  ? 'Minor'
-                  : severityKey === 'MODERATE'
-                  ? 'Moderate'
-                  : severityKey === 'SIGNIFICANT'
-                  ? 'Significant'
-                  : severityKey === 'SEVERE'
-                  ? 'Severe'
-                  : 'Unevaluated';
+              const label = MISTAKE_SEVERITY_LABELS[severityKey];
 
               return (
                 <div

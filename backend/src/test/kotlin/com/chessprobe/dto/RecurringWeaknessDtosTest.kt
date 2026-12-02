@@ -99,8 +99,8 @@ class RecurringWeaknessDtosTest {
                 blunderRate = 20.0,
                 evaluatedOccurrences = 12,
                 unevaluatedOccurrences = 3,
-                evalLossDistribution = mapOf("CRITICAL" to 3, "SIGNIFICANT" to 7),
-                evalLossPercentages = mapOf("CRITICAL" to 20.0, "SIGNIFICANT" to 46.67),
+                evalLossDistribution = mapOf("BLUNDER" to 3, "MISTAKE" to 7),
+                evalLossPercentages = mapOf("BLUNDER" to 20.0, "MISTAKE" to 46.67),
                 timingProfile = mapOf("RAPID_DECISION" to 5),
                 formatBreakdown = mapOf("BLITZ" to 15),
             )
@@ -109,6 +109,25 @@ class RecurringWeaknessDtosTest {
         val deserialized = objectMapper.readValue<RecurringWeaknessResponse>(json)
 
         assertEquals(dto, deserialized)
+    }
+
+    @Test
+    fun `a position without engine analysis serialises mistakeSeverity as UNEVALUATED, never null`() {
+        val position =
+            ClusterMemberPositionDto(
+                positionId = UUID.randomUUID(),
+                fen = "fen",
+                playerColor = "WHITE",
+                movePlayed = "e4",
+                gameId = UUID.randomUUID(),
+                platformGameId = "chesscom_1",
+                plyNumber = 1,
+                moveNumber = 1,
+            )
+
+        val json = objectMapper.readTree(objectMapper.writeValueAsString(position))
+
+        assertEquals("UNEVALUATED", json["mistakeSeverity"].asText())
     }
 
     @Test

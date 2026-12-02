@@ -611,7 +611,7 @@ test.describe('Journey J04: agreed list size and guests', () => {
     // 1. One move in the game has no engine evaluation.
     const plies = [
       ...MOCK_GAME_ANALYSIS.plies,
-      { ...MOCK_GAME_ANALYSIS.plies[0], plyNumber: 11, movePlayed: 'Nc3', evalLoss: null, evalCp: null, bestEvalCp: null, weaknessSeverity: null, hasEvaluation: false },
+      { ...MOCK_GAME_ANALYSIS.plies[0], plyNumber: 11, movePlayed: 'Nc3', evalLoss: null, evalCp: null, bestEvalCp: null, weaknessSeverity: 'UNEVALUATED', hasEvaluation: false },
     ];
     await openAnalysis(page, { ...MOCKS, gameAnalysis: { ...MOCK_GAME_ANALYSIS, plies } });
 

@@ -241,7 +241,7 @@ A trailing `?` marks a nullable type; "default" means the property may be omitte
 | `bestEvalCp` | Int? | yes |  |  |
 | `evalCp` | Int? | yes |  |  |
 | `evalLoss` | Double? | yes |  |  |
-| `weaknessSeverity` | [PositionWeaknessSeverity](#positionweaknessseverity)? | yes |  |  |
+| `weaknessSeverity` | [EvaluationLossSeverity](#evaluationlossseverity) | no |  |  |
 
 ### AuthResponse
 
@@ -276,7 +276,7 @@ A trailing `?` marks a nullable type; "default" means the property may be omitte
 | `targetMove` | String? | yes | yes |  |
 | `acceptableMoves` | List&lt;[AcceptableMove](#acceptablemove)&gt;? | yes | yes |  |
 | `evalLoss` | Double? | yes | yes |  |
-| `mistakeSeverity` | [MistakeSeverity](#mistakeseverity)? | yes | yes |  |
+| `mistakeSeverity` | [EvaluationLossSeverity](#evaluationlossseverity) | no | yes |  |
 | `decisionTimeMs` | Long? | yes | yes |  |
 | `decisionSeverity` | [DecisionSeverity](#decisionseverity) | no | yes |  |
 | `timeControl` | String? | yes | yes |  |
@@ -366,6 +366,12 @@ Values: `ENGINE`
 `enum class` in [`backend/src/main/kotlin/com/chessprobe/domain/DecisionSeverity.kt`](../../backend/src/main/kotlin/com/chessprobe/domain/DecisionSeverity.kt)
 
 Values: `NO_CONCERN`, `MINOR`, `SIGNIFICANT`, `CRITICAL`, `UNKNOWN`
+
+### EvaluationLossSeverity
+
+`enum class` in [`backend/src/main/kotlin/com/chessprobe/domain/EvaluationLossSeverity.kt`](../../backend/src/main/kotlin/com/chessprobe/domain/EvaluationLossSeverity.kt)
+
+Values: `NO_CONCERN`, `INACCURACY`, `MISTAKE`, `BLUNDER`, `UNEVALUATED`
 
 ### EvidenceCombination
 
@@ -513,12 +519,6 @@ Values: `COMPLETE`, `CAPACITY_EXCEEDED`
 | `totalPages` | Int | no |  |  |
 | `hasNext` | Boolean | no |  |  |
 
-### MistakeSeverity
-
-`enum class` in [`backend/src/main/kotlin/com/chessprobe/domain/MistakeSeverity.kt`](../../backend/src/main/kotlin/com/chessprobe/domain/MistakeSeverity.kt)
-
-Values: `NO_CONCERN`, `MINOR`, `MODERATE`, `SIGNIFICANT`, `SEVERE`, `UNEVALUATED`
-
 ### MoveBreakdown
 
 `data class` in [`backend/src/main/kotlin/com/chessprobe/dto/MoveBreakdown.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/MoveBreakdown.kt)
@@ -583,12 +583,6 @@ Values: `CHESS_COM`
 `enum class` in [`backend/src/main/kotlin/com/chessprobe/domain/PlayerColor.kt`](../../backend/src/main/kotlin/com/chessprobe/domain/PlayerColor.kt)
 
 Values: `WHITE`, `BLACK`, `BOTH`
-
-### PositionWeaknessSeverity
-
-`enum class` in [`backend/src/main/kotlin/com/chessprobe/domain/PositionWeaknessSeverity.kt`](../../backend/src/main/kotlin/com/chessprobe/domain/PositionWeaknessSeverity.kt)
-
-Values: `NO_CONCERN`, `MINOR`, `SIGNIFICANT`, `CRITICAL`
 
 ### PracticalAssessment
 
@@ -780,7 +774,7 @@ Values: `NO_CHECKPOINT`, `OPEN_AWAITING_EVIDENCE`, `MEASURED_OPEN`
 | `username` | String? | yes | yes |  |
 | `clusterType` | [ClusterType](#clustertype)? | yes | yes |  |
 | `timeControls` | List&lt;String&gt; | no | yes |  |
-| `minMistakeSeverity` | [MistakeSeverity](#mistakeseverity)? | yes | yes |  |
+| `minMistakeSeverity` | [EvaluationLossSeverity](#evaluationlossseverity)? | yes | yes |  |
 | `minEvalLoss` | Double? | yes | yes |  |
 | `fromDate` | String? | yes | yes |  |
 | `toDate` | String? | yes | yes |  |

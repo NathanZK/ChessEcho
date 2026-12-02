@@ -4,8 +4,8 @@ import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.CommunityPatternClassification
 import com.chessprobe.domain.DiscoveryJobStatus
 import com.chessprobe.domain.DiscoveryStage
+import com.chessprobe.domain.EvaluationLossSeverity
 import com.chessprobe.domain.Game
-import com.chessprobe.domain.MistakeSeverity
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.PositionOccurrence
 import com.chessprobe.domain.clustering.ClusterType
@@ -517,8 +517,8 @@ class RecurringWeaknessDiscoveryHardeningTest {
                 mistakeCount = 2,
                 mistakeFrequency = 100.0,
                 blunderRate = 50.0,
-                evalLossDistribution = mapOf(MistakeSeverity.SEVERE to 1),
-                evalLossPercentages = mapOf(MistakeSeverity.SEVERE to 50.0),
+                evalLossDistribution = mapOf(EvaluationLossSeverity.BLUNDER to 1),
+                evalLossPercentages = mapOf(EvaluationLossSeverity.BLUNDER to 50.0),
                 timingProfile = emptyMap(),
                 formatBreakdown = emptyMap(),
             )
