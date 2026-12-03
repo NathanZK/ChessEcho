@@ -140,6 +140,7 @@ const RETURN_TAB_LABELS: Record<TabType, string | null> = {
   'long-decisions': 'Decision Timing',
   'similar-positions': 'Similar Positions',
   import: 'Import Games',
+  progress: 'Progress',
   'game-analysis': 'Game Analysis',
 };
 

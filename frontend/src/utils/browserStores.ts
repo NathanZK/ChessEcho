@@ -89,7 +89,8 @@ export type TabValue =
   | 'long-decisions'
   | 'similar-positions'
   | 'import'
-  | 'game-analysis';
+  | 'game-analysis'
+  | 'progress';
 
 const USERNAME_KEY = 'chessecho_username';
 const ACCOUNT_KEY = 'chessecho_active_account';
@@ -116,7 +117,8 @@ const isTab = (value: string | null): value is TabValue =>
   value === 'long-decisions' ||
   value === 'similar-positions' ||
   value === 'import' ||
-  value === 'game-analysis';
+  value === 'game-analysis' ||
+  value === 'progress';
 
 const readHashTab = (): TabValue | null => {
   const hash = window.location.hash.replace('#', '');

@@ -528,14 +528,14 @@ export async function fetchLongDecisions(
 
 export type ProgressIntervalState = 'NO_CHECKPOINT' | 'OPEN_AWAITING_EVIDENCE' | 'MEASURED_OPEN';
 
-export interface PositionProgressBaseline {
+interface PositionProgressBaseline {
   occurredAt: string;
   mistakeRate: number;
   winRate: number;
   sourceEncounterCount: number;
 }
 
-export interface PositionProgressPoint {
+interface PositionProgressPoint {
   checkpointId: string;
   occurredAt: string;
   mistakeRate: number;
@@ -554,6 +554,88 @@ export interface PositionProgressResponse {
   mistakeRateChange: number | null;
   winRateChange: number | null;
   assessment: string;
+}
+
+export type ProgressTrend = 'IMPROVING' | 'STEADY' | 'WORSE' | 'INSUFFICIENT_DATA';
+type HeadlineBand = 'INACCURACY' | 'MISTAKE' | 'BLUNDER';
+
+/** What a Progress row says about either a cluster weakness (#903) or an exact position (#904). Rates are percentages. */
+export interface PracticeProgressSummary {
+  rateBefore: number | null;
+  rateNow: number | null;
+  trend: ProgressTrend;
+  gamesBefore: number;
+  gamesAfter: number;
+}
+
+export interface ClusterProgressRow extends PracticeProgressSummary {
+  clusterId: string;
+  clusterType: 'DYNAMIC' | 'STRUCTURAL';
+  rank: number;
+  /** Null, with the rates, when no occurrence is analysed. */
+  headlineBand: HeadlineBand | null;
+  evaluatedOccurrences: number;
+  unevaluatedOccurrences: number;
+}
+
+export interface PracticedPosition extends PracticeProgressSummary {
+  positionId: string;
+  playerColor: 'WHITE' | 'BLACK';
+  fen: string;
+  headlineBand: HeadlineBand;
+}
+
+/** One period of a cluster's graph; the rates are exclusive shares, null when nothing in the period is analysed. */
+export interface ClusterProgressPoint {
+  startedAt: string;
+  inaccuracyRate: number | null;
+  mistakeRate: number | null;
+  blunderRate: number | null;
+  playedWellRate: number | null;
+  evaluatedOccurrences: number;
+  games: number;
+}
+
+export interface ClusterProgressResponse {
+  clusterId: string;
+  baseline: ClusterProgressPoint | null;
+  points: ClusterProgressPoint[];
+  currentIntervalState: ProgressIntervalState;
+  undatedExcluded: number;
+}
+
+export async function fetchClusterProgressRows(accountId: string): Promise<ClusterProgressRow[]> {
+  const params = new URLSearchParams({ accountId });
+  return fetchJsonArray<ClusterProgressRow>(`${API_BASE_URL}/progress/weaknesses?${params}`, 'weakness progress');
+}
+
+export async function fetchClusterProgress(clusterId: string, accountId: string): Promise<ClusterProgressResponse> {
+  const params = new URLSearchParams({ accountId });
+  const response = await apiFetch(`${API_BASE_URL}/progress/weaknesses/${encodeURIComponent(clusterId)}?${params}`, {
+    credentials: 'include',
+  });
+  if (!response.ok) throw new Error(`Failed to load weakness progress: ${response.status}`);
+  const body = (await response.json()) as ClusterProgressResponse | null;
+  if (!body || !Array.isArray(body.points)) throw new Error('Failed to load weakness progress: unexpected response body');
+  return body;
+}
+
+/** Every practised position, in the server's order. */
+export async function fetchPracticedPositions(accountId: string): Promise<PracticedPosition[]> {
+  const positions: PracticedPosition[] = [];
+  // shortcut: reads every page before showing any; page the list on screen if accounts practise thousands of positions.
+  for (let page = 0, hasNext = true; hasNext; page++) {
+    const params = new URLSearchParams({ accountId, page: String(page), size: '100' });
+    const response = await apiFetch(`${API_BASE_URL}/progress/positions?${params}`, { credentials: 'include' });
+    if (!response.ok) throw new Error(`Failed to load position progress: ${response.status}`);
+    const body = (await response.json()) as { positions?: PracticedPosition[]; hasNext?: boolean } | null;
+    if (!body || !Array.isArray(body.positions)) {
+      throw new Error('Failed to load position progress: unexpected response body');
+    }
+    positions.push(...body.positions);
+    hasNext = body.hasNext === true;
+  }
+  return positions;
 }
 
 export type ContinuationMode = 'ENGINE';

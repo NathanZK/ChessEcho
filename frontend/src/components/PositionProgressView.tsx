@@ -1,106 +1,76 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { authPageHrefForTab } from '@/utils/postAuthRedirect';
-import {
-  ProgressChart,
-  chartMeasurements,
-} from './PositionProgressChart';
-import {
-  fetchPositionProgress,
-  type PositionProgressBaseline,
-  type PositionProgressPoint,
-  type PositionProgressResponse,
-  type ProgressIntervalState,
-  type SessionState,
-} from '../services/api';
+import { ProgressChart } from './PositionProgressChart';
+import { positionReport, type ProgressReport } from './progressReports';
+import { fetchPositionProgress, type SessionState } from '../services/api';
 
-export interface PositionProgressViewProps {
-  positionId: string;
-  playerColor: 'WHITE' | 'BLACK';
-  minEvalLoss: number;
-  accountId?: string;
+interface ReportViewProps {
+  /** Must be stable (useCallback): a new function is a new request. */
+  load: () => Promise<ProgressReport>;
+  title: string;
+  subtitle: string;
+  /** What is loading, in the loading and failure lines. */
+  subject: string;
   sessionStatus: SessionState['status'];
+  hasAccount: boolean;
+  backLabel?: string;
   ecoCode?: string | null;
-  openingName?: string | null;
   onBack?: () => void;
   onClose?: () => void;
 }
 
+export interface PositionProgressViewProps
+  extends Pick<ReportViewProps, 'sessionStatus' | 'backLabel' | 'ecoCode' | 'onBack' | 'onClose'> {
+  positionId: string;
+  playerColor: 'WHITE' | 'BLACK';
+  minEvalLoss: number;
+  accountId?: string;
+  openingName?: string | null;
+}
+
 type LoadState =
-  | { requestKey: string; status: 'loading' }
-  | { requestKey: string; status: 'loaded'; progress: PositionProgressResponse }
-  | { requestKey: string; status: 'error' };
+  | { load: ReportViewProps['load']; status: 'loading' }
+  | { load: ReportViewProps['load']; status: 'loaded'; report: ProgressReport }
+  | { load: ReportViewProps['load']; status: 'error' };
 
-function changeText(value: number | null): string {
-  if (value === null) return 'Not available yet';
-  return `${value > 0 ? '+' : ''}${value}%`;
-}
+const CARD = 'rounded-xl border border-outline-variant bg-surface-container-low';
 
-function intervalStateText(state: ProgressIntervalState): string | null {
-  switch (state) {
-    case 'NO_CHECKPOINT':
-      return 'No solved puzzle checkpoint yet.';
-    case 'OPEN_AWAITING_EVIDENCE':
-      return 'Waiting for a dated game after the latest solve.';
-    case 'MEASURED_OPEN':
-      return null;
-  }
-}
-
-function formatRate(rate: number): string {
-  return `${Number(rate.toFixed(1))}%`;
-}
-
-function displayBaseline(progress: PositionProgressResponse): PositionProgressBaseline | null {
-  if (progress.baseline) return progress.baseline;
-  const firstInterval = progress.points[0];
-  if (!firstInterval) return null;
-  return {
-    occurredAt: firstInterval.occurredAt,
-    mistakeRate: firstInterval.mistakeRate,
-    winRate: firstInterval.winRate,
-    sourceEncounterCount: firstInterval.attempts,
-  };
-}
-
-function BaselineSummary({ baseline }: { baseline: PositionProgressBaseline | null }) {
+function BaselineSummary({ baseline, noBaselineText }: Pick<ProgressReport, 'baseline' | 'noBaselineText'>) {
   return (
-    <div className="rounded-xl border border-outline-variant bg-surface-container-low p-4 sm:p-5 shadow-sm">
+    <div className={`${CARD} p-4 sm:p-5 shadow-sm`}>
       <h2 className="text-caption font-semibold uppercase tracking-wide text-on-surface-variant flex items-center gap-1.5">
         <span className="material-symbols-outlined text-body text-outline" aria-hidden="true">history</span>
         Historical baseline
       </h2>
       {baseline === null ? (
-        <p className="mt-2 text-caption text-outline">No dated baseline evidence yet.</p>
+        <p className="mt-2 text-caption text-outline">{noBaselineText}</p>
       ) : (
         <>
-          <p className="mt-2 text-caption text-on-surface-variant">{baseline.sourceEncounterCount} dated encounters</p>
+          <p className="mt-2 text-caption text-on-surface-variant">{baseline.countText}</p>
           <dl className="mt-3 grid grid-cols-2 gap-3 text-caption">
-            <div className="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant">
-              <dt className="text-outline text-caption">Mistake rate</dt>
-              <dd data-mono className="mt-1 text-emphasis font-bold text-primary">{formatRate(baseline.mistakeRate)}</dd>
-            </div>
-            <div className="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant">
-              <dt className="text-outline text-caption">Win rate</dt>
-              <dd data-mono className="mt-1 text-emphasis font-bold text-sky-400">{formatRate(baseline.winRate)}</dd>
-            </div>
+            {baseline.metrics.map((metric) => <Metric key={metric.name} {...metric} />)}
           </dl>
-          <p className="mt-3 text-caption text-outline">
-            Dated through {new Date(baseline.occurredAt).toLocaleDateString()}
-          </p>
+          <p className="mt-3 text-caption text-outline">{baseline.dateText}</p>
         </>
       )}
     </div>
   );
 }
 
-function LatestIntervalSummary({ point }: { point: PositionProgressPoint | null }) {
+function Metric({ name, value, tone }: { name: string; value: string; tone: string }) {
   return (
-    <section
-      aria-labelledby="latest-interval-heading"
-      className="rounded-xl border border-outline-variant bg-surface-container-low p-4 sm:p-5 shadow-sm"
-    >
+    <div className="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant">
+      <dt className="text-outline text-caption">{name}</dt>
+      <dd data-mono className={`mt-1 text-emphasis font-bold ${tone}`}>{value}</dd>
+    </div>
+  );
+}
+
+function LatestIntervalSummary({ latest }: { latest: ProgressReport['latest'] }) {
+  return (
+    <section aria-labelledby="latest-interval-heading" className={`${CARD} p-4 sm:p-5 shadow-sm`}>
       <h2
         id="latest-interval-heading"
         className="text-caption font-semibold uppercase tracking-wide text-on-surface-variant flex items-center gap-1.5"
@@ -108,55 +78,93 @@ function LatestIntervalSummary({ point }: { point: PositionProgressPoint | null 
         <span className="material-symbols-outlined text-body text-outline" aria-hidden="true">update</span>
         Latest measured interval
       </h2>
-      {point === null ? (
+      {latest === null ? (
         <p className="mt-2 text-caption text-outline">No measured interval data yet.</p>
       ) : (
         <>
           <dl className="mt-3 grid grid-cols-2 gap-3 text-caption">
-            <div className="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant">
-              <dt className="text-outline text-caption">Mistake rate</dt>
-              <dd data-mono className="mt-1 text-emphasis font-bold text-primary">{formatRate(point.mistakeRate)}</dd>
-            </div>
-            <div className="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant">
-              <dt className="text-outline text-caption">Win rate</dt>
-              <dd data-mono className="mt-1 text-emphasis font-bold text-sky-400">{formatRate(point.winRate)}</dd>
-            </div>
-            <div className="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant">
-              <dt className="text-outline text-caption">Attempts</dt>
-              <dd className="mt-1 font-semibold text-on-surface">
-                {point.attempts} {point.attempts === 1 ? 'attempt' : 'attempts'}
-              </dd>
-            </div>
-            <div className="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant">
-              <dt className="text-outline text-caption">Interval status</dt>
-              <dd className="mt-1 font-semibold text-on-surface">
-                {point.open ? 'Open interval' : 'Closed interval'}
-              </dd>
-            </div>
+            {latest.metrics.map((metric) => <Metric key={metric.name} {...metric} />)}
+            {latest.facts.map((fact) => (
+              <div key={fact.name} className="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant">
+                <dt className="text-outline text-caption">{fact.name}</dt>
+                <dd className="mt-1 font-semibold text-on-surface">{fact.value}</dd>
+              </div>
+            ))}
           </dl>
-          <p className="mt-3 text-caption text-outline">
-            Latest included game: {new Date(point.occurredAt).toLocaleDateString()}
-          </p>
+          <p className="mt-3 text-caption text-outline">{latest.dateText}</p>
         </>
       )}
     </section>
   );
 }
 
-export function PositionProgressView({
-  positionId,
-  playerColor,
-  minEvalLoss,
-  accountId,
+function ReportBody({ report }: { report: ProgressReport }) {
+  return (
+    <div className="space-y-5">
+      {/* Progress Assessment Card */}
+      <div className="rounded-xl border-l-4 border-l-amber-accent border border-outline-variant bg-surface-container-low p-5 shadow-sm space-y-2">
+        <div className="flex items-center gap-2 text-amber-accent text-caption font-semibold uppercase tracking-wider">
+          <span className="material-symbols-outlined text-emphasis" aria-hidden="true">schedule</span>
+          <h2>Progress assessment</h2>
+        </div>
+        <p className="text-on-surface font-sans text-body leading-relaxed">{report.assessment}</p>
+      </div>
+
+      {report.intervalNote !== null && (
+        <p className={`${CARD} p-4 text-caption text-on-surface-variant`} data-testid="progress-current-interval-state">
+          {report.intervalNote}
+        </p>
+      )}
+
+      {/* Baseline vs Latest Interval */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <BaselineSummary baseline={report.baseline} noBaselineText={report.noBaselineText} />
+        <LatestIntervalSummary latest={report.latest} />
+      </div>
+
+      {report.undatedNote !== null && (
+        <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-caption text-amber-400">
+          {report.undatedNote}
+        </p>
+      )}
+
+      {report.latest === null && (
+        <p className={`${CARD} p-5 text-caption text-on-surface-variant`}>No measured interval observations yet.</p>
+      )}
+      {report.measurements.length > 0 && (
+        <ProgressChart points={report.measurements} series={report.series} title={report.chartTitle} />
+      )}
+
+      {/* Metric Change Cards */}
+      {report.changes.length > 0 && (
+        <dl className="grid gap-4 sm:grid-cols-2">
+          {report.changes.map((change) => (
+            <div key={change.name} className={`${CARD} p-4 shadow-sm`}>
+              <dt className="text-caption font-semibold uppercase tracking-wide text-outline">{change.name}</dt>
+              <dd data-mono className={`mt-2 text-section font-bold ${change.tone}`}>{change.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
+  );
+}
+
+/** The one progress dialog, for an exact position and for a cluster weakness. */
+export function ProgressReportView({
+  load,
+  title,
+  subtitle,
+  subject,
   sessionStatus,
+  hasAccount,
+  backLabel = 'Back to weaknesses',
   ecoCode,
   onBack,
   onClose,
-}: PositionProgressViewProps) {
+}: ReportViewProps) {
   const [loadState, setLoadState] = useState<LoadState | null>(null);
   const [retryToken, setRetryToken] = useState(0);
-  const modalRef = useRef<HTMLDivElement>(null);
-  const requestKey = `${positionId}:${playerColor}:${accountId ?? ''}:${minEvalLoss}`;
 
   const handleClose = React.useCallback(() => {
     if (onClose) {
@@ -183,32 +191,24 @@ export function PositionProgressView({
     };
   }, [handleClose]);
 
-  const visibleLoadState =
-    loadState?.requestKey === requestKey ? loadState : { status: 'loading' as const };
-  const intervalStateMessage =
-    visibleLoadState.status === 'loaded'
-      ? intervalStateText(visibleLoadState.progress.currentIntervalState)
-      : null;
-  const loadedProgress = visibleLoadState.status === 'loaded' ? visibleLoadState.progress : null;
-  const measurements = loadedProgress ? chartMeasurements(loadedProgress) : [];
-  const baseline = loadedProgress ? displayBaseline(loadedProgress) : null;
+  const visibleLoadState = loadState?.load === load ? loadState : { status: 'loading' as const };
 
   useEffect(() => {
-    if (sessionStatus !== 'authenticated' || !accountId) return;
+    if (sessionStatus !== 'authenticated' || !hasAccount) return;
 
     let isCurrentRequest = true;
-    fetchPositionProgress(positionId, playerColor, accountId, minEvalLoss)
-      .then((progress) => {
-        if (isCurrentRequest) setLoadState({ requestKey, status: 'loaded', progress });
+    load()
+      .then((report) => {
+        if (isCurrentRequest) setLoadState({ load, status: 'loaded', report });
       })
       .catch(() => {
-        if (isCurrentRequest) setLoadState({ requestKey, status: 'error' });
+        if (isCurrentRequest) setLoadState({ load, status: 'error' });
       });
 
     return () => {
       isCurrentRequest = false;
     };
-  }, [positionId, playerColor, accountId, minEvalLoss, requestKey, retryToken, sessionStatus]);
+  }, [load, hasAccount, retryToken, sessionStatus]);
 
   return (
     <div
@@ -221,7 +221,6 @@ export function PositionProgressView({
       }}
     >
       <div
-        ref={modalRef}
         className="w-[95vw] max-w-4xl max-h-[90vh] rounded-2xl border border-outline-variant bg-surface-container shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150"
       >
         {/* Modal Header */}
@@ -233,7 +232,7 @@ export function PositionProgressView({
             <div>
               <div className="flex items-center gap-2">
                 <h2 id="progress-heading" className="text-section font-bold text-on-surface">
-                  Position Progress
+                  {title}
                 </h2>
                 {ecoCode && (
                   <span className="px-2 py-0.5 rounded-full bg-secondary/10 border border-secondary/20 text-secondary text-caption font-semibold">
@@ -242,7 +241,7 @@ export function PositionProgressView({
                 )}
               </div>
               <p className="text-caption text-on-surface-variant mt-0.5">
-                Your {playerColor.toLowerCase()}-side history at this exact position.
+                {subtitle}
               </p>
             </div>
           </div>
@@ -253,7 +252,7 @@ export function PositionProgressView({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-caption font-semibold text-outline hover:text-on-surface hover:bg-surface-container transition cursor-pointer"
             >
               <span className="material-symbols-outlined text-body" aria-hidden="true">arrow_back</span>
-              <span>Back to weaknesses</span>
+              <span>{backLabel}</span>
             </button>
             <button
               type="button"
@@ -295,25 +294,25 @@ export function PositionProgressView({
             </div>
           )}
 
-          {sessionStatus === 'authenticated' && !accountId && (
+          {sessionStatus === 'authenticated' && !hasAccount && (
             <p role="status" className="rounded-xl border border-outline-variant bg-surface-container-low p-5 text-caption text-on-surface-variant">
               Connect a Chess.com account to view position progress.
             </p>
           )}
 
-          {sessionStatus === 'authenticated' && accountId && visibleLoadState.status === 'loading' && (
+          {sessionStatus === 'authenticated' && hasAccount && visibleLoadState.status === 'loading' && (
             <p role="status" className="rounded-xl border border-outline-variant bg-surface-container-low p-5 text-caption text-on-surface-variant">
-              Loading position progress…
+              Loading {subject}…
             </p>
           )}
 
-          {sessionStatus === 'authenticated' && accountId && visibleLoadState.status === 'error' && (
+          {sessionStatus === 'authenticated' && hasAccount && visibleLoadState.status === 'error' && (
             <div role="alert" className="rounded-xl border border-error-container bg-surface-container-low p-5 text-center space-y-3">
-              <p className="text-caption text-error">We couldn&apos;t load position progress. Please try again.</p>
+              <p className="text-caption text-error">We couldn&apos;t load {subject}. Please try again.</p>
               <button
                 type="button"
                 onClick={() => {
-                  setLoadState({ requestKey, status: 'loading' });
+                  setLoadState({ load, status: 'loading' });
                   setRetryToken((token) => token + 1);
                 }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-surface-container-high hover:bg-surface-bright text-on-surface text-caption font-bold rounded-xl border border-outline-variant transition cursor-pointer"
@@ -324,80 +323,8 @@ export function PositionProgressView({
             </div>
           )}
 
-          {sessionStatus === 'authenticated' && accountId && visibleLoadState.status === 'loaded' && (
-            <div className="space-y-5">
-              {/* Progress Assessment Card */}
-              <div className="rounded-xl border-l-4 border-l-amber-accent border border-outline-variant bg-surface-container-low p-5 shadow-sm space-y-2">
-                <div className="flex items-center gap-2 text-amber-accent text-caption font-semibold uppercase tracking-wider">
-                  <span className="material-symbols-outlined text-emphasis" aria-hidden="true">schedule</span>
-                  <h2>Progress assessment</h2>
-                </div>
-                <p className="text-on-surface font-sans text-body leading-relaxed">{visibleLoadState.progress.assessment}</p>
-              </div>
-
-              {intervalStateMessage !== null && (
-                <p
-                  className="rounded-xl border border-outline-variant bg-surface-container-low p-4 text-caption text-on-surface-variant"
-                  data-testid="progress-current-interval-state"
-                >
-                  {intervalStateMessage}
-                </p>
-              )}
-
-              {/* Baseline vs Latest Interval */}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <BaselineSummary baseline={baseline} />
-                <LatestIntervalSummary
-                  point={visibleLoadState.progress.points.at(-1) ?? null}
-                />
-              </div>
-
-              {visibleLoadState.progress.excludedUndatedEncounters > 0 && (
-                <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-caption text-amber-400">
-                  {visibleLoadState.progress.excludedUndatedEncounters} undated encounters excluded because
-                  game date is unavailable.
-                </p>
-              )}
-
-              {visibleLoadState.progress.points.length === 0 && (
-                <p className="rounded-xl border border-outline-variant bg-surface-container-low p-5 text-caption text-on-surface-variant">
-                  No measured interval observations yet.
-                </p>
-              )}
-              {measurements.length > 0 && <ProgressChart points={measurements} />}
-
-              {/* Metric Change Cards */}
-              <dl className="grid gap-4 sm:grid-cols-2">
-                <div className="rounded-xl border border-outline-variant bg-surface-container-low p-4 shadow-sm">
-                  <dt className="text-caption font-semibold uppercase tracking-wide text-outline">
-                    Mistake-rate change
-                  </dt>
-                  <dd data-mono className={`mt-2 text-section font-bold ${
-                    visibleLoadState.progress.mistakeRateChange !== null && visibleLoadState.progress.mistakeRateChange < 0
-                      ? 'text-primary'
-                      : visibleLoadState.progress.mistakeRateChange !== null && visibleLoadState.progress.mistakeRateChange > 0
-                        ? 'text-rose-400'
-                        : 'text-on-surface'
-                  }`}>
-                    {changeText(visibleLoadState.progress.mistakeRateChange)}
-                  </dd>
-                </div>
-                <div className="rounded-xl border border-outline-variant bg-surface-container-low p-4 shadow-sm">
-                  <dt className="text-caption font-semibold uppercase tracking-wide text-outline">
-                    Win-rate change
-                  </dt>
-                  <dd data-mono className={`mt-2 text-section font-bold ${
-                    visibleLoadState.progress.winRateChange !== null && visibleLoadState.progress.winRateChange > 0
-                      ? 'text-primary'
-                      : visibleLoadState.progress.winRateChange !== null && visibleLoadState.progress.winRateChange < 0
-                        ? 'text-rose-400'
-                        : 'text-on-surface'
-                  }`}>
-                    {changeText(visibleLoadState.progress.winRateChange)}
-                  </dd>
-                </div>
-              </dl>
-            </div>
+          {sessionStatus === 'authenticated' && hasAccount && visibleLoadState.status === 'loaded' && (
+            <ReportBody report={visibleLoadState.report} />
           )}
         </div>
 
@@ -414,5 +341,31 @@ export function PositionProgressView({
         </div>
       </div>
     </div>
+  );
+}
+
+export function PositionProgressView({
+  positionId,
+  playerColor,
+  minEvalLoss,
+  accountId,
+  ...view
+}: PositionProgressViewProps) {
+  const load = useCallback(
+    () =>
+      fetchPositionProgress(positionId, playerColor, accountId, minEvalLoss).then((progress) =>
+        positionReport(progress, minEvalLoss),
+      ),
+    [positionId, playerColor, accountId, minEvalLoss],
+  );
+  return (
+    <ProgressReportView
+      {...view}
+      load={load}
+      hasAccount={Boolean(accountId)}
+      title="Position Progress"
+      subtitle={`Your ${playerColor.toLowerCase()}-side history at this exact position.`}
+      subject="position progress"
+    />
   );
 }

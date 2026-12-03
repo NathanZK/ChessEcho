@@ -11,7 +11,7 @@ describe('Header Navigation Redesign (#808)', () => {
     accountStatus: 'unconnected' as const,
   };
 
-  it('renders primary desktop navigation with correct order: Weakness, Practice Puzzles, My Games, Import Games, Explore/Tools', () => {
+  it('renders primary desktop navigation with correct order: Weakness, Practice Puzzles, My Games, Import Games, Progress, Explore/Tools', () => {
     const { container } = render(<Header {...defaultProps} weaknessCount={3} />);
 
     const nav = container.querySelector('nav.hidden.xl\\:flex');
@@ -25,13 +25,15 @@ describe('Header Navigation Redesign (#808)', () => {
     // 2. Practice Puzzles
     // 3. My Games
     // 4. Import Games (immediately right of My Games)
-    // 5. Explore / Tools (secondary tools dropdown)
+    // 5. Progress
+    // 6. Explore / Tools (secondary tools dropdown)
     const buttonTexts = Array.from(buttons ?? []).map((b) => b.textContent?.trim());
     expect(buttonTexts[0]).toMatch(/Weakness/i);
     expect(buttonTexts[1]).toMatch(/Practice Puzzles/i);
     expect(buttonTexts[2]).toMatch(/My Games/i);
     expect(buttonTexts[3]).toMatch(/Import Games/i);
-    expect(buttonTexts[4]).toMatch(/Explore \/ Tools/i);
+    expect(buttonTexts[4]).toBe('Progress');
+    expect(buttonTexts[5]).toMatch(/Explore \/ Tools/i);
   });
 
   it('renders Weakness direct button with badge and switches to weaknesses on click', () => {

@@ -3,13 +3,33 @@
 import React from 'react';
 import type { PositionProgressResponse } from '../services/api';
 
+export interface ChartSeries {
+  /** Also names the series' test ids. */
+  key: string;
+  name: string;
+  color: string;
+  colorName: string;
+}
+
 export interface ChartMeasurement {
   key: string;
   label: string;
   occurredAt: string;
-  mistakeRate: number;
-  winRate: number;
-  attempts: number;
+  /** Percentage per series key. */
+  values: Record<string, number>;
+  count: number;
+  /** What `count` counts, singular. */
+  unit: string;
+}
+
+export const POSITION_SERIES: ChartSeries[] = [
+  { key: 'mistake-rate', name: 'Mistake rate', color: '#34d399', colorName: 'green' },
+  { key: 'win-rate', name: 'Win rate', color: '#38bdf8', colorName: 'blue' },
+];
+
+/** The measurement labels: the baseline first when there is one, then the intervals in order. */
+function intervalLabel(hasBaseline: boolean, index: number): string {
+  return hasBaseline || index > 0 ? `Interval ${index + 1}` : `Baseline · Interval ${index + 1}`;
 }
 
 export function chartMeasurements(progress: PositionProgressResponse): ChartMeasurement[] {
@@ -18,20 +38,24 @@ export function chartMeasurements(progress: PositionProgressResponse): ChartMeas
         key: 'baseline',
         label: 'Historical baseline',
         occurredAt: progress.baseline.occurredAt,
-        mistakeRate: progress.baseline.mistakeRate,
-        winRate: progress.baseline.winRate,
-        attempts: progress.baseline.sourceEncounterCount,
+        values: { 'mistake-rate': progress.baseline.mistakeRate, 'win-rate': progress.baseline.winRate },
+        count: progress.baseline.sourceEncounterCount,
+        unit: 'encounter',
       }]
     : [];
   const intervals = progress.points.map((point, index) => ({
     key: point.checkpointId,
-    label: progress.baseline || index > 0 ? `Interval ${index + 1}` : `Baseline · Interval ${index + 1}`,
+    label: intervalLabel(progress.baseline !== null, index),
     occurredAt: point.occurredAt,
-    mistakeRate: point.mistakeRate,
-    winRate: point.winRate,
-    attempts: point.attempts,
+    values: { 'mistake-rate': point.mistakeRate, 'win-rate': point.winRate },
+    count: point.attempts,
+    unit: 'encounter',
   }));
   return [...baseline, ...intervals];
+}
+
+function countText(point: ChartMeasurement): string {
+  return `${point.count} ${point.unit}${point.count === 1 ? '' : 's'}`;
 }
 
 function chartX(index: number, points: ChartMeasurement[]): number {
@@ -46,38 +70,44 @@ function chartY(rate: number): number {
   return 220 - ((rate / 100) * 180);
 }
 
-function seriesPoints(
-  points: ChartMeasurement[],
-  key: 'mistakeRate' | 'winRate',
-): string {
-  return points.map((point, index) => `${chartX(index, points)},${chartY(point[key])}`).join(' ');
+function seriesPoints(points: ChartMeasurement[], key: string): string {
+  return points.map((point, index) => `${chartX(index, points)},${chartY(point.values[key])}`).join(' ');
 }
 
-export function ProgressChart({ points }: { points: ChartMeasurement[] }) {
+export function ProgressChart({
+  points,
+  series = POSITION_SERIES,
+  title = 'Position progress over time',
+}: {
+  points: ChartMeasurement[];
+  series?: ChartSeries[];
+  title?: string;
+}) {
   return (
-    <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-3 sm:p-5 shadow-sm">
+    <div
+      data-testid="progress-chart"
+      className="rounded-xl border border-outline-variant bg-surface-container-lowest p-3 sm:p-5 shadow-sm"
+    >
       <div className="mb-3 flex flex-wrap gap-x-5 gap-y-2 text-caption">
-        <span className="flex items-center gap-2 text-primary font-semibold">
-          <span className="h-2 w-2 rounded-full bg-primary" />
-          Mistake rate
-        </span>
-        <span className="flex items-center gap-2 text-sky-400 font-semibold">
-          <span className="h-2 w-2 rounded-full bg-sky-400" />
-          Win rate
-        </span>
+        {series.map((line) => (
+          <span key={line.key} className="flex items-center gap-2 font-semibold" style={{ color: line.color }}>
+            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: line.color }} />
+            {line.name}
+          </span>
+        ))}
       </div>
       <svg
         viewBox="0 0 600 270"
         role="img"
-        aria-label="Position progress over time"
+        aria-label={title}
         aria-describedby="progress-chart-description"
         className="h-auto w-full"
         preserveAspectRatio="none"
       >
-        <title>Position progress over time</title>
+        <title>{title}</title>
         <desc>
-          Mistake rate and win rate by measurement, shown as percentages from 0 to 100. The first point
-          is the historical baseline when available, followed by measured intervals.
+          {series.map((line) => line.name).join(', ')} by measurement, shown as percentages from 0 to 100. The first
+          point is the historical baseline when available, followed by measured intervals.
         </desc>
         {[0, 50, 100].map((rate) => {
           const y = chartY(rate);
@@ -90,55 +120,37 @@ export function ProgressChart({ points }: { points: ChartMeasurement[] }) {
             </g>
           );
         })}
-        <polyline
-          data-testid="progress-series-mistake-rate"
-          points={seriesPoints(points, 'mistakeRate')}
-          fill="none"
-          stroke="#34d399"
-          strokeWidth="3"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-        <polyline
-          data-testid="progress-series-win-rate"
-          points={seriesPoints(points, 'winRate')}
-          fill="none"
-          stroke="#38bdf8"
-          strokeWidth="3"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-        {points.map((point, index) => {
-          const x = chartX(index, points);
-          return (
-            <g key={point.key}>
+        {series.map((line) => (
+          <polyline
+            key={line.key}
+            data-testid={`progress-series-${line.key}`}
+            points={seriesPoints(points, line.key)}
+            fill="none"
+            stroke={line.color}
+            strokeWidth="3"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+        ))}
+        {points.map((point, index) => (
+          <g key={point.key}>
+            {series.map((line) => (
               <circle
-                data-testid="progress-point-mistake-rate"
-                cx={x}
-                cy={chartY(point.mistakeRate)}
+                key={line.key}
+                data-testid={`progress-point-${line.key}`}
+                cx={chartX(index, points)}
+                cy={chartY(point.values[line.key])}
                 r="4"
-                fill="#34d399"
+                fill={line.color}
               >
                 <title>
-                  {point.attempts} encounters, {new Date(point.occurredAt).toLocaleDateString()}:
-                  mistake rate {point.mistakeRate}%
+                  {countText(point)}, {new Date(point.occurredAt).toLocaleDateString()}: {line.name.toLowerCase()}{' '}
+                  {Math.round(point.values[line.key] * 10) / 10}%
                 </title>
               </circle>
-              <circle
-                data-testid="progress-point-win-rate"
-                cx={x}
-                cy={chartY(point.winRate)}
-                r="4"
-                fill="#38bdf8"
-              >
-                <title>
-                  {point.attempts} encounters, {new Date(point.occurredAt).toLocaleDateString()}:
-                  win rate {point.winRate}%
-                </title>
-              </circle>
-            </g>
-          );
-        })}
+            ))}
+          </g>
+        ))}
         <text x="42" y="254" fill="#7e998c" fontSize="11" data-mono>
           {new Date(points[0].occurredAt).toLocaleDateString()}
         </text>
@@ -159,14 +171,13 @@ export function ProgressChart({ points }: { points: ChartMeasurement[] }) {
             className="rounded-full border border-outline-variant bg-surface-container-low px-3 py-1"
             data-testid={`progress-interval-label-${point.key}`}
           >
-            {point.label} · {point.attempts} {point.attempts === 1 ? 'encounter' : 'encounters'} ·{' '}
-            {new Date(point.occurredAt).toLocaleDateString()}
+            {point.label} · {countText(point)} · {new Date(point.occurredAt).toLocaleDateString()}
           </li>
         ))}
       </ul>
       <p id="progress-chart-description" className="sr-only">
-        Mistake rate is green and win rate is blue. The horizontal axis is the latest included
-        game date for each training interval, and the vertical axis is percentage.
+        {series.map((line) => `${line.name} is ${line.colorName}`).join(' and ')}. The horizontal axis is the date of each
+        measurement, and the vertical axis is percentage.
       </p>
     </div>
   );
