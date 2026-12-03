@@ -1,19 +1,8 @@
 package com.chessprobe.service
 
 import com.chessprobe.domain.Game
+import com.chessprobe.domain.PracticalOutcome
 import org.springframework.stereotype.Component
-
-/** Game result from the account's side, as produced by [GameOutcomeNormalizer.normalize]. */
-enum class PracticalOutcome {
-    /** The account's side won. */
-    WIN,
-
-    /** The game was drawn. */
-    DRAW,
-
-    /** The account's side lost (including resignation, timeout, abandonment). */
-    LOSS,
-}
 
 /** Why a game's outcome could not be trusted as practical evidence; the game yields no outcome. */
 enum class PracticalEvidenceExclusionReason {

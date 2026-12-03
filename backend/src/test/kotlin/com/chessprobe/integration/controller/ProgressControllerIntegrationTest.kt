@@ -14,6 +14,7 @@ import com.chessprobe.domain.SchedulingEventType
 import com.chessprobe.domain.TrainingAttempt
 import com.chessprobe.domain.TrainingAttemptMode
 import com.chessprobe.domain.TrainingAttemptOutcome
+import com.chessprobe.domain.withStoredOutcome
 import com.chessprobe.dto.AccountAssociationRequest
 import com.chessprobe.repository.AccountConnectionRepository
 import com.chessprobe.repository.AppUserRepository
@@ -239,7 +240,7 @@ class ProgressControllerIntegrationTest {
                         playedAt = Instant.parse("2026-09-01T12:00:00Z").plusSeconds(index.toLong()),
                         whiteUsername = subject,
                         blackUsername = "opponent",
-                    ),
+                    ).withStoredOutcome(),
                 )
             occurrenceRepository.save(
                 PositionOccurrence(
@@ -282,7 +283,7 @@ class ProgressControllerIntegrationTest {
                         playedAt = firstPlayedAt.plusSeconds(index * 60L),
                         whiteUsername = if (color == PlayerColor.WHITE) account.username else "opponent",
                         blackUsername = if (color == PlayerColor.BLACK) account.username else "opponent",
-                    ),
+                    ).withStoredOutcome(),
                 )
             occurrenceRepository.save(
                 PositionOccurrence(
@@ -322,7 +323,7 @@ class ProgressControllerIntegrationTest {
                         playedAt = null,
                         whiteUsername = occAccount.username,
                         blackUsername = "opponent",
-                    ),
+                    ).withStoredOutcome(),
                 )
             occurrenceRepository.save(
                 PositionOccurrence(
@@ -444,7 +445,7 @@ class ProgressControllerIntegrationTest {
                     playedAt = firstCheckpointAt,
                     whiteUsername = if (color == PlayerColor.WHITE) account.username else "opponent",
                     blackUsername = if (color == PlayerColor.BLACK) account.username else "opponent",
-                ),
+                ).withStoredOutcome(),
             )
         occurrenceRepository.save(
             PositionOccurrence(

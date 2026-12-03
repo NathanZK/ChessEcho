@@ -1,8 +1,8 @@
 package com.chessprobe.service
 
-import com.chessprobe.domain.EngineAnalysis
 import com.chessprobe.domain.PlayerColor
 import com.chessprobe.domain.PositionOccurrence
+import com.chessprobe.domain.PracticalOutcome
 import com.chessprobe.domain.SchedulingEventType
 import com.chessprobe.dto.ProgressBaseline
 import com.chessprobe.dto.ProgressIntervalState
@@ -27,7 +27,6 @@ class ProgressService(
     private val positionOccurrenceRepository: PositionOccurrenceRepository,
     private val puzzleSchedulingEventRepository: PuzzleSchedulingEventRepository,
     private val engineAnalysisRepository: EngineAnalysisRepository,
-    private val gameOutcomeNormalizer: GameOutcomeNormalizer,
 ) {
     /**
      * Builds the progress timeline for [positionId] as [playerColor] in [accountId]'s games.
@@ -55,141 +54,101 @@ class ProgressService(
         val occurrences = positionOccurrenceRepository.findProgressOccurrences(account.id, positionId, playerColor.name)
         val checkpoints = fetchCheckpoints(principal.appUserId, account.id, positionId, playerColor)
         val analysis = engineAnalysisRepository.findByPositionIdWithMoveEvaluations(positionId)
-        val (baselineAccumulator, intervalAccumulators) =
-            accumulateOccurrences(
-                occurrences = occurrences,
-                checkpoints = checkpoints,
-                analysis = analysis,
-                accountUsername = account.username,
-                minEvalLoss = minEvalLoss,
-            )
-
-        val baseline = baselineAccumulator.toBaseline()
-        val points = toIntervalPoints(intervalAccumulators, checkpoints.lastOrNull())
-        val latestMeasured = intervalAccumulators.lastOrNull { it.accumulator.attempts > 0 }?.accumulator
+        val evaluations = analysis?.moveEvaluations?.associateBy { it.move }.orEmpty()
+        val encounters =
+            occurrences.map { occurrence ->
+                ProgressEncounter(
+                    gameId = occurrence.game.id,
+                    playedAt = occurrence.game.playedAt,
+                    evalLoss =
+                        evaluations[occurrence.movePlayed]?.weaknessEvaluationLoss(
+                            analysis?.bestMoveEvalCp,
+                            analysis?.bestMoveEvalMate,
+                        ),
+                    won = occurrence.won(),
+                )
+            }
+        val timeline = timeline(encounters, checkpoints, minEvalLoss)
 
         return ProgressResponse(
             positionId = positionId,
             playerColor = playerColor.name,
-            baseline = baseline,
-            points = points,
-            currentIntervalState = resolveIntervalState(checkpoints, intervalAccumulators),
-            excludedUndatedEncounters = occurrences.count { it.game.playedAt == null },
-            mistakeRateChange = relativeChange(baseline?.mistakeRate, latestMeasured?.mistakeRate()),
-            winRateChange = relativeChange(baseline?.winRate, latestMeasured?.winRate()),
-            assessment = assessment(baseline, latestMeasured),
+            baseline = timeline.baseline,
+            points = timeline.points,
+            currentIntervalState = timeline.currentIntervalState,
+            excludedUndatedEncounters = timeline.excludedUndatedEncounters,
+            mistakeRateChange = timeline.mistakeRateChange,
+            winRateChange = relativeChange(timeline.baseline?.winRate, timeline.latest?.winRate),
+            assessment = assessment(timeline.baseline, timeline.latest),
         )
     }
+
+    /**
+     * The interval computation behind [getProgress], shared with the practised-positions list so both report the same
+     * figures. [checkpoints] must be oldest first. Pure: reads nothing.
+     */
+    internal fun timeline(
+        encounters: List<ProgressEncounter>,
+        checkpoints: List<ProgressCheckpoint>,
+        minEvalLoss: Double,
+    ): PositionTimeline {
+        val baseline = Accumulator()
+        val intervals = checkpoints.map { Accumulator() }
+        encounters.forEach { encounter ->
+            val playedAt = encounter.playedAt ?: return@forEach
+            val index = checkpoints.indexOfLast { !it.occurredAt.isAfter(playedAt) }
+            val loss = encounter.evalLoss
+            (if (index < 0) baseline else intervals[index])
+                .add(encounter.gameId, playedAt, loss != null && loss.isFinite() && loss >= minEvalLoss, encounter.won)
+        }
+        val points =
+            intervals.mapIndexedNotNull { index, interval ->
+                interval.toPoint(checkpointId = checkpoints[index].id, open = index == checkpoints.lastIndex)
+            }
+        val latestInterval = intervals.lastOrNull { it.attempts > 0 }
+        val baselineResponse = baseline.toBaseline()
+
+        return PositionTimeline(
+            baseline = baselineResponse,
+            points = points,
+            currentIntervalState =
+                when {
+                    checkpoints.isEmpty() -> ProgressIntervalState.NO_CHECKPOINT
+                    intervals.last().attempts == 0 -> ProgressIntervalState.OPEN_AWAITING_EVIDENCE
+                    else -> ProgressIntervalState.MEASURED_OPEN
+                },
+            excludedUndatedEncounters = encounters.count { it.playedAt == null },
+            mistakeRateChange = relativeChange(baselineResponse?.mistakeRate, points.lastOrNull()?.mistakeRate),
+            baselineGames = baseline.games,
+            latestGames = latestInterval?.games ?: 0,
+        )
+    }
+
+    private fun PositionOccurrence.won(): Boolean =
+        game.whiteOutcome == if (playerColor == PlayerColor.WHITE.name) PracticalOutcome.WIN else PracticalOutcome.LOSS
 
     private fun fetchCheckpoints(
         appUserId: UUID,
         accountId: UUID,
         positionId: UUID,
         playerColor: PlayerColor,
-    ): List<Checkpoint> =
+    ): List<ProgressCheckpoint> =
         puzzleSchedulingEventRepository
             .findHistory(appUserId, accountId, listOf(positionId), playerColor.name)
-            .asSequence()
             .filter { it.eventType == SchedulingEventType.SOLVED }
-            .map { Checkpoint(it.id, it.occurredAt) }
-            .sortedWith(compareBy<Checkpoint> { it.occurredAt }.thenBy { it.id.toString() })
-            .toList()
-
-    private fun accumulateOccurrences(
-        occurrences: List<PositionOccurrence>,
-        checkpoints: List<Checkpoint>,
-        analysis: EngineAnalysis?,
-        accountUsername: String,
-        minEvalLoss: Double,
-    ): AccumulatedProgress {
-        val evaluations = analysis?.moveEvaluations?.associateBy { it.move }.orEmpty()
-        val baselineAccumulator = Accumulator()
-        val intervalAccumulators = checkpoints.map { IntervalAccumulator(it, Accumulator()) }
-        val datedOccurrences =
-            occurrences
-                .mapNotNull { occurrence ->
-                    occurrence.game.playedAt?.let { DatedOccurrence(occurrence, it) }
-                }.sortedWith(
-                    compareBy<DatedOccurrence> { it.playedAt }
-                        .thenBy { it.occurrence.createdAt }
-                        .thenBy { it.occurrence.id.toString() },
-                )
-
-        var latestCheckpointIndex = -1
-        datedOccurrences.forEach { datedOccurrence ->
-            while (
-                latestCheckpointIndex + 1 < checkpoints.size &&
-                !checkpoints[latestCheckpointIndex + 1].occurredAt.isAfter(datedOccurrence.playedAt)
-            ) {
-                latestCheckpointIndex++
-            }
-
-            val occurrence = datedOccurrence.occurrence
-            val loss =
-                evaluations[occurrence.movePlayed]?.weaknessEvaluationLoss(
-                    analysis?.bestMoveEvalCp,
-                    analysis?.bestMoveEvalMate,
-                )
-            val won =
-                gameOutcomeNormalizer
-                    .normalize(
-                        occurrence.game,
-                        occurrence.playerColor,
-                        accountUsername,
-                    ).outcome == PracticalOutcome.WIN
-            val accumulator =
-                if (latestCheckpointIndex < 0) {
-                    baselineAccumulator
-                } else {
-                    intervalAccumulators[latestCheckpointIndex].accumulator
-                }
-            accumulator.add(datedOccurrence.playedAt, loss != null && loss.isFinite() && loss >= minEvalLoss, won)
-        }
-
-        return AccumulatedProgress(baselineAccumulator, intervalAccumulators)
-    }
-
-    private fun toIntervalPoints(
-        intervalAccumulators: List<IntervalAccumulator>,
-        lastCheckpoint: Checkpoint?,
-    ): List<ProgressPoint> =
-        intervalAccumulators.mapNotNull { interval ->
-            interval.accumulator.toPoint(
-                checkpointId = interval.checkpoint.id,
-                open = interval.checkpoint == lastCheckpoint,
-            )
-        }
-
-    private fun resolveIntervalState(
-        checkpoints: List<Checkpoint>,
-        intervalAccumulators: List<IntervalAccumulator>,
-    ): ProgressIntervalState =
-        when {
-            checkpoints.isEmpty() -> ProgressIntervalState.NO_CHECKPOINT
-            intervalAccumulators.last().accumulator.attempts == 0 -> ProgressIntervalState.OPEN_AWAITING_EVIDENCE
-            else -> ProgressIntervalState.MEASURED_OPEN
-        }
-
-    private fun relativeChange(
-        baselineRate: Double?,
-        measuredRate: Double?,
-    ): Double? =
-        if (baselineRate == null || measuredRate == null || baselineRate == 0.0) {
-            null
-        } else {
-            (measuredRate - baselineRate) / baselineRate * 100
-        }
+            .map { ProgressCheckpoint(it.id, it.occurredAt) }
+            .sortedWith(ProgressCheckpoint.OLDEST_FIRST)
 
     private fun assessment(
         baseline: ProgressBaseline?,
-        latestMeasured: Accumulator?,
+        latest: ProgressPoint?,
     ): String {
-        if (baseline == null || latestMeasured == null) {
+        if (baseline == null || latest == null) {
             return "More played encounters are needed to assess progress."
         }
 
-        val mistakeTrend = latestMeasured.mistakeRate().compareTo(baseline.mistakeRate)
-        val winTrend = latestMeasured.winRate().compareTo(baseline.winRate)
+        val mistakeTrend = latest.mistakeRate.compareTo(baseline.mistakeRate)
+        val winTrend = latest.winRate.compareTo(baseline.winRate)
         if (mistakeTrend == 0 && winTrend == 0) {
             return "Your mistake rate and win rate stayed the same."
         }
@@ -211,27 +170,9 @@ class ProgressService(
         return "$mistakeClause, $conjunction $winClause."
     }
 
-    private data class Checkpoint(
-        val id: UUID,
-        val occurredAt: Instant,
-    )
-
-    private data class DatedOccurrence(
-        val occurrence: PositionOccurrence,
-        val playedAt: Instant,
-    )
-
-    private data class IntervalAccumulator(
-        val checkpoint: Checkpoint,
-        val accumulator: Accumulator,
-    )
-
-    private data class AccumulatedProgress(
-        val baselineAccumulator: Accumulator,
-        val intervalAccumulators: List<IntervalAccumulator>,
-    )
-
     private class Accumulator {
+        private val gameIds = mutableSetOf<UUID>()
+        val games: Int get() = gameIds.size
         var occurredAt: Instant? = null
             private set
         var attempts: Int = 0
@@ -240,11 +181,13 @@ class ProgressService(
         private var wins: Int = 0
 
         fun add(
+            gameId: UUID,
             playedAt: Instant,
             mistake: Boolean,
             win: Boolean,
         ) {
             occurredAt = occurredAt?.let { maxOf(it, playedAt) } ?: playedAt
+            gameIds.add(gameId)
             attempts++
             if (mistake) mistakes++
             if (win) wins++
@@ -280,3 +223,43 @@ class ProgressService(
             }
     }
 }
+
+/** One time a position was reached. [evalLoss] is in pawns, null when the move is unevaluated. */
+internal data class ProgressEncounter(
+    val gameId: UUID,
+    val playedAt: Instant?,
+    val evalLoss: Double?,
+    val won: Boolean,
+)
+
+/** A solved puzzle that opens an interval. */
+internal data class ProgressCheckpoint(
+    val id: UUID,
+    val occurredAt: Instant,
+) {
+    /** Holds the interval order. */
+    companion object {
+        val OLDEST_FIRST: Comparator<ProgressCheckpoint> =
+            compareBy<ProgressCheckpoint> { it.occurredAt }.thenBy { it.id.toString() }
+    }
+}
+
+/** Intervals of one position; rates are percentages and games are distinct games with a dated encounter. */
+internal data class PositionTimeline(
+    val baseline: ProgressBaseline?,
+    val points: List<ProgressPoint>,
+    val currentIntervalState: ProgressIntervalState,
+    val excludedUndatedEncounters: Int,
+    val mistakeRateChange: Double?,
+    val baselineGames: Int,
+    val latestGames: Int,
+) {
+    /** The latest interval with encounters; [points] holds no empty intervals. */
+    val latest: ProgressPoint? get() = points.lastOrNull()
+}
+
+/** Relative change in percent; null without both rates or with a zero [before]. */
+internal fun relativeChange(
+    before: Double?,
+    now: Double?,
+): Double? = if (before == null || now == null || before == 0.0) null else (now - before) / before * 100

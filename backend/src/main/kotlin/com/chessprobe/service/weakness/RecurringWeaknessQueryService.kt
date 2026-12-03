@@ -90,7 +90,7 @@ class RecurringWeaknessQueryService(
             .mapNotNull { cluster ->
                 // Newest first, so the card's position is the first row of its positions list (#828).
                 val occurrences = occurrencesByCluster[cluster.id] ?: return@mapNotNull null
-                val losses = occurrences.associate { it.id to lossOf(it, analyses[it.position.id]) }
+                val losses = occurrences.associate { it.id to clusterLossOf(it.movePlayed, analyses[it.position.id]) }
                 val profile = communityWeaknessService.profileCommunity(cluster, occurrences, losses, account.username)
                 if (profile == null || profile.classification != CommunityPatternClassification.RECURRING_WEAKNESS) {
                     return@mapNotNull null
@@ -197,7 +197,7 @@ class RecurringWeaknessQueryService(
 
         val occurrences =
             played.map { occurrence ->
-                val loss = lossOf(occurrence, analysis)
+                val loss = clusterLossOf(occurrence.movePlayed, analysis)
                 ClusterOccurrenceDto(
                     gameId = occurrence.game.id,
                     platformGameId = occurrence.game.platformGameId,
@@ -253,14 +253,14 @@ class RecurringWeaknessQueryService(
     }
 }
 
-/** The loss of the move played, in pawns; null unless the engine gave it a usable evaluation. */
-private fun lossOf(
-    occurrence: PositionOccurrence,
+/** A cluster occurrence's loss in pawns: the stored engine loss of [movePlayed], null when unevaluated. */
+internal fun clusterLossOf(
+    movePlayed: String,
     analysis: EngineAnalysis?,
 ): Double? =
     analysis
         ?.moveEvaluations
-        ?.firstOrNull { it.move == occurrence.movePlayed }
+        ?.firstOrNull { it.move == movePlayed }
         ?.evalLossFromBest
         ?.takeIf { EvaluationLossPolicy.classify(it) != EvaluationLossSeverity.UNEVALUATED }
 

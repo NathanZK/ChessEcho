@@ -115,6 +115,7 @@ class GameImportService(
             importedArchiveRepository = importedArchiveRepository,
             derivedProcessingCoordinator = this.derivedProcessingCoordinator,
             transactionTemplate = transactionTemplate,
+            gameOutcomeNormalizer = GameOutcomeNormalizer(PgnHeaderTagReader()),
         )
 
     /**

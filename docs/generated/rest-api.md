@@ -2,7 +2,7 @@
 
 # REST API reference (generated)
 
-32 endpoint mappings across 16 `@RestController` classes, extracted from the controller source.
+35 endpoint mappings across 17 `@RestController` classes, extracted from the controller source.
 This lists what the code maps; behaviour and access rules are documented by hand in
 [`API_CONTRACT.md`](../../API_CONTRACT.md) and the [backend architecture guide](../architecture/backend-architecture.md).
 
@@ -33,6 +33,9 @@ CSRF and filter rules are not visible here.
 | GET | `/api/positions/weaknesses` | [WeaknessController](#weaknesscontroller) |
 | GET | `/api/positions/{positionId}/occurrences` | [WeaknessController](#weaknesscontroller) |
 | GET | `/api/positions/{positionId}/progress` | [ProgressController](#progresscontroller) |
+| GET | `/api/progress/positions` | [PracticeProgressController](#practiceprogresscontroller) |
+| GET | `/api/progress/weaknesses` | [PracticeProgressController](#practiceprogresscontroller) |
+| GET | `/api/progress/weaknesses/{clusterId}` | [PracticeProgressController](#practiceprogresscontroller) |
 | GET | `/api/puzzles` | [PuzzleController](#puzzlecontroller) |
 | POST | `/api/puzzles/attempt` | [PuzzleController](#puzzlecontroller) |
 | GET | `/api/puzzles/continuation` | [PuzzleController](#puzzlecontroller) |
@@ -130,6 +133,16 @@ Source: [`backend/src/main/kotlin/com/chessprobe/controller/PositionSimilarityCo
 | Method | Path | Handler | Parameters | Request body | Response | Session |
 |---|---|---|---|---|---|---|
 | GET | `/api/positions/similar` | `getSimilarPositions` | query `fen` (String)<br>query `accountId` (UUID, optional)<br>query `username` (String, optional)<br>query `minScore` (Double, optional)<br>query `limit` (Int, optional, default `20`)<br>query `depth` (Int, optional, default `8`)<br>query `multiPv` (Int, optional, default `1`)<br>query `mode` (String, optional, default `STRUCTURAL`)<br>query `excludeGameId` (UUID, optional)<br>query `maxPositionsPerGame` (Int, optional, default `1`)<br>query `alpha` (Double, optional, default `0.60`) |  | [SimilarPositionsResponse](#similarpositionsresponse) | optional |
+
+### PracticeProgressController
+
+Source: [`backend/src/main/kotlin/com/chessprobe/controller/PracticeProgressController.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/PracticeProgressController.kt)
+
+| Method | Path | Handler | Parameters | Request body | Response | Session |
+|---|---|---|---|---|---|---|
+| GET | `/api/progress/positions` | `positions` | query `accountId` (UUID, optional)<br>query `page` (Int, optional, default `0`)<br>query `size` (Int, optional, default `50`) |  | [PracticedPositionsResponse](#practicedpositionsresponse) | required |
+| GET | `/api/progress/weaknesses` | `weaknesses` | query `accountId` (UUID, optional) |  | List&lt;[ClusterProgressRow](#clusterprogressrow)&gt; | required |
+| GET | `/api/progress/weaknesses/{clusterId}` | `weakness` | path `clusterId` (UUID)<br>query `accountId` (UUID, optional) |  | [ClusterProgressResponse](#clusterprogressresponse) | required |
 
 ### PreparationController
 
@@ -341,6 +354,52 @@ A trailing `?` marks a nullable type; "default" means the property may be omitte
 | `movePlayed` | String | no |  |  |
 | `evalLoss` | Double? | yes |  |  |
 | `severity` | [EvaluationLossSeverity](#evaluationlossseverity) | no |  |  |
+
+### ClusterProgressPoint
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/PracticeProgressDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/PracticeProgressDtos.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `startedAt` | Instant | no |  |  |
+| `inaccuracyRate` | Double? | yes |  |  |
+| `mistakeRate` | Double? | yes |  |  |
+| `blunderRate` | Double? | yes |  |  |
+| `playedWellRate` | Double? | yes |  |  |
+| `evaluatedOccurrences` | Int | no |  |  |
+| `games` | Int | no |  |  |
+
+### ClusterProgressResponse
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/PracticeProgressDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/PracticeProgressDtos.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `clusterId` | UUID | no |  |  |
+| `baseline` | [ClusterProgressPoint](#clusterprogresspoint)? | yes |  |  |
+| `points` | List&lt;[ClusterProgressPoint](#clusterprogresspoint)&gt; | no |  |  |
+| `currentIntervalState` | [ProgressIntervalState](#progressintervalstate) | no |  |  |
+| `undatedExcluded` | Int | no |  |  |
+
+### ClusterProgressRow
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/PracticeProgressDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/PracticeProgressDtos.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `clusterId` | UUID | no |  |  |
+| `clusterType` | [ClusterType](#clustertype) | no |  |  |
+| `rank` | Int | no |  |  |
+| `headlineBand` | [EvaluationLossSeverity](#evaluationlossseverity)? | yes |  |  |
+| `rateBefore` | Double? | yes |  |  |
+| `rateNow` | Double? | yes |  |  |
+| `change` | Double? | yes |  |  |
+| `trend` | [ProgressTrend](#progresstrend) | no |  |  |
+| `gamesBefore` | Int | no |  |  |
+| `gamesAfter` | Int | no |  |  |
+| `evaluatedOccurrences` | Int | no |  |  |
+| `unevaluatedOccurrences` | Int | no |  |  |
+| `undatedExcluded` | Int | no |  |  |
 
 ### ClusterResults
 
@@ -765,6 +824,37 @@ Values: `STANDARD_ALL_IMPORTED_TIME_CONTROLS`
 
 Values: `POSITION`, `DECISION`
 
+### PracticedPositionProgress
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/PracticeProgressDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/PracticeProgressDtos.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `positionId` | UUID | no |  |  |
+| `playerColor` | String | no |  |  |
+| `fen` | String | no |  |  |
+| `headlineBand` | [EvaluationLossSeverity](#evaluationlossseverity) | no |  |  |
+| `rateBefore` | Double? | yes |  |  |
+| `rateNow` | Double? | yes |  |  |
+| `change` | Double? | yes |  |  |
+| `trend` | [ProgressTrend](#progresstrend) | no |  |  |
+| `gamesBefore` | Int | no |  |  |
+| `gamesAfter` | Int | no |  |  |
+| `undatedExcluded` | Int | no |  |  |
+
+### PracticedPositionsResponse
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/PracticeProgressDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/PracticeProgressDtos.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `page` | Int | no |  |  |
+| `size` | Int | no |  |  |
+| `totalElements` | Long | no |  |  |
+| `totalPages` | Int | no |  |  |
+| `hasNext` | Boolean | no |  |  |
+| `positions` | List&lt;[PracticedPositionProgress](#practicedpositionprogress)&gt; | no |  |  |
+
 ### PreparationProgressResponse
 
 `data class` in [`backend/src/main/kotlin/com/chessprobe/dto/PreparationProgressResponse.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/PreparationProgressResponse.kt)
@@ -830,6 +920,12 @@ Values: `NO_CHECKPOINT`, `OPEN_AWAITING_EVIDENCE`, `MEASURED_OPEN`
 | `mistakeRateChange` | Double? | yes |  |  |
 | `winRateChange` | Double? | yes |  |  |
 | `assessment` | String | no |  |  |
+
+### ProgressTrend
+
+`enum class` in [`backend/src/main/kotlin/com/chessprobe/dto/PracticeProgressDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/PracticeProgressDtos.kt)
+
+Values: `IMPROVING`, `STEADY`, `WORSE`, `INSUFFICIENT_DATA`
 
 ### PuzzleAttemptCountResponse
 

@@ -196,6 +196,7 @@ CREATE TABLE game
     time_control     VARCHAR(50),
     played_at        TIMESTAMP WITH TIME ZONE,
     result           VARCHAR(50),
+    white_outcome    VARCHAR(4) CONSTRAINT ck_game_white_outcome CHECK (white_outcome IN ('WIN', 'DRAW', 'LOSS')),
     white_username   VARCHAR(255),
     black_username   VARCHAR(255),
     created_at       TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,

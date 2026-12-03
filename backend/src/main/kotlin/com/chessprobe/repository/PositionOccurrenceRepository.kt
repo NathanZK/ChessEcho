@@ -167,6 +167,24 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
         @Param("playerColor") playerColor: String,
     ): List<PositionOccurrence>
 
+    /**
+     * The columns progress needs for account [chessAccountId]'s occurrences of [positionIds], either color, unordered.
+     * Loads no entities, so no PGN.
+     */
+    @Query(
+        """
+        SELECT new com.chessprobe.repository.ProgressOccurrenceRow(
+            po.position.id, po.playerColor, po.movePlayed, po.game.id, po.game.playedAt)
+        FROM PositionOccurrence po
+        WHERE po.chessAccount.id = :chessAccountId
+          AND po.position.id IN :positionIds
+        """,
+    )
+    fun findProgressRows(
+        @Param("chessAccountId") chessAccountId: UUID,
+        @Param("positionIds") positionIds: Collection<UUID>,
+    ): List<ProgressOccurrenceRow>
+
     /** All of account [chessAccountId]'s occurrences as [playerColor] (literal match), in no defined order. */
     fun findByChessAccountIdAndPlayerColor(
         chessAccountId: UUID,
@@ -406,4 +424,13 @@ data class WeaknessAggregation(
     val mistakeCount: Long,
     val averageLoss: Double?,
     val rawTotalLoss: Double?,
+)
+
+/** One occurrence as progress reads it; [playedAt] is null for an undated game. */
+data class ProgressOccurrenceRow(
+    val positionId: UUID,
+    val playerColor: String,
+    val movePlayed: String,
+    val gameId: UUID,
+    val playedAt: Instant?,
 )

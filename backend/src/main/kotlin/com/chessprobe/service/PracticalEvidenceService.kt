@@ -2,6 +2,7 @@ package com.chessprobe.service
 
 import com.chessprobe.config.PracticalEvidenceProperties
 import com.chessprobe.domain.PositionOccurrence
+import com.chessprobe.domain.PracticalOutcome
 import com.chessprobe.domain.TimeControl
 import org.springframework.stereotype.Service
 import java.time.Instant
