@@ -6,7 +6,6 @@ import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
 import com.chessprobe.domain.TimeControl
 import com.chessprobe.dto.ImportGamesRequest
-import com.chessprobe.service.ActiveImportJobException
 import com.chessprobe.service.GameImportService
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -61,17 +60,20 @@ class AsyncJobConcurrencyIntegrationTest : AbstractIntegrationTest() {
                     pool.submit(
                         Callable {
                             start.await(10, TimeUnit.SECONDS)
-                            runCatching { gameImportService.createImportJob(request) }
+                            runCatching { gameImportService.startImportJob(request, null) }
                         },
                     )
                 }
             start.countDown()
             val outcomes = futures.map { it.get(30, TimeUnit.SECONDS) }
 
-            assertEquals(1, outcomes.count { it.isSuccess })
-            assertEquals(1, outcomes.count { it.exceptionOrNull() is ActiveImportJobException })
+            assertTrue(outcomes.all { it.isSuccess }, "both concurrent starts must succeed")
+            val starts = outcomes.map { it.getOrThrow() }
+            assertEquals(1, starts.map { it.job.id }.toSet().size, "both requests must receive the same job")
+            assertEquals(1, starts.count { !it.adopted }, "exactly one request creates the job")
+            assertEquals(1, starts.count { it.adopted }, "the other adopts it")
             val persisted = asyncJobRepository.findAll().filter { it.username == request.username }
-            assertEquals(1, persisted.size, "the rejected transaction must not leave an orphan job")
+            assertEquals(1, persisted.size, "no second job may be created")
             assertTrue(persisted.single().status in setOf("QUEUED", "PROCESSING"))
         } finally {
             pool.shutdownNow()
@@ -97,14 +99,14 @@ class AsyncJobConcurrencyIntegrationTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a rejected active creation is rolled back while a later terminal retry succeeds`() {
+    fun `a second start adopts the active job and a later terminal retry creates a new one`() {
         val request = request("rollback-${UUID.randomUUID()}")
         seedAccount(request.username!!)
         val first = gameImportService.createImportJob(request)
 
-        val rejected =
-            runCatching { gameImportService.createImportJob(request) }
-        assertTrue(rejected.exceptionOrNull() is ActiveImportJobException)
+        val adopted = gameImportService.startImportJob(request, null)
+        assertTrue(adopted.adopted)
+        assertEquals(first.id, adopted.job.id)
         assertEquals(1, asyncJobRepository.findAll().count { it.username == request.username })
 
         first.status = "FAILED"

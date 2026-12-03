@@ -26,6 +26,13 @@ const datedGames = fixtureData.games.map((game) => {
     game: { ...rest, end_time: endTime, pgn: rest.pgn.replace(/\[Date "[^"]*"\]/, `[Date "${yyyy}.${mm}.${dd}"]`) },
   };
 });
+// Names Chess.com "does not know": the player lookup and the archives both answer 404 for them.
+const unknownPlayers = new Set(
+  (process.env.TEST_DOUBLE_UNKNOWN_PLAYERS || 'unknown_player')
+    .split(',')
+    .map((name) => name.trim().toLowerCase())
+    .filter(Boolean),
+);
 const archiveMonths = [...new Set(datedGames.map((entry) => entry.month))].sort();
 
 const server = http.createServer((req, res) => {
@@ -44,10 +51,30 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Matches /pub/player/{username}: the player lookup that confirms an account exists.
+  const playerMatch = pathname.match(/^\/pub\/player\/([^/]+)$/i);
+  if (playerMatch) {
+    const username = playerMatch[1];
+    if (unknownPlayers.has(username.toLowerCase())) {
+      console.log(`[TEST-DOUBLE] Unknown player: ${username}`);
+      res.writeHead(404);
+      res.end(JSON.stringify({ code: 0, message: `User "${username}" not found.` }));
+      return;
+    }
+    res.writeHead(200);
+    res.end(JSON.stringify({ username: username.toLowerCase(), player_id: 1, status: 'basic' }));
+    return;
+  }
+
   // Matches /pub/player/{username}/games/archives
   const archivesMatch = pathname.match(/^\/pub\/player\/([^/]+)\/games\/archives$/i);
   if (archivesMatch) {
     const username = archivesMatch[1];
+    if (unknownPlayers.has(username.toLowerCase())) {
+      res.writeHead(404);
+      res.end(JSON.stringify({ code: 0, message: `User "${username}" not found.` }));
+      return;
+    }
     if (username.toLowerCase() === 'provider_fail_player') {
       console.log(`[TEST-DOUBLE] Simulating upstream 500 error for archives request: ${username}`);
       res.writeHead(500);

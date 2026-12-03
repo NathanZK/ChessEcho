@@ -1,13 +1,15 @@
 package com.chessprobe.integration.service
 
 import com.chessprobe.domain.AsyncJob
+import com.chessprobe.domain.ImportFailureReason
 import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
 import com.chessprobe.dto.ImportGamesRequest
 import com.chessprobe.service.GameImportService
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
-import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -39,7 +41,7 @@ class GameImportServiceAccountStateIntegrationTest : GameImportServiceBaseIntegr
         gameImportService.executeImportJob(job.id)
 
         val completed = awaitTerminalJob(job.id)
-        assertEquals("COMPLETED", completed.status, completed.errorMessage)
+        assertEquals("COMPLETED", completed.status, "failureReason=${completed.failureReason}")
         assertEquals(null, completed.workerToken)
         assertEquals(null, completed.leaseExpiresAt)
         assertTrue(positionOccurrenceRepository.count() > 0)
@@ -54,7 +56,7 @@ class GameImportServiceAccountStateIntegrationTest : GameImportServiceBaseIntegr
 
         assertEquals(listOf(job.id), recovered, "the abandoned job must be resumed by the recovery sweep alone")
         val completed = awaitTerminalJob(job.id)
-        assertEquals("COMPLETED", completed.status, completed.errorMessage)
+        assertEquals("COMPLETED", completed.status, "failureReason=${completed.failureReason}")
         assertTrue(positionOccurrenceRepository.count() > 0, "recovery must finish the derived work")
         assertEquals(emptyList(), gameImportService.recoverStaleImportJobs(), "a finished job is no longer a candidate")
     }
@@ -78,7 +80,7 @@ class GameImportServiceAccountStateIntegrationTest : GameImportServiceBaseIntegr
 
         assertTrue(job.id !in gameImportService.recoverStaleImportJobs())
         assertEquals("QUEUED", asyncJobRepository.findById(job.id).orElseThrow().status)
-        verifyNoInteractions(chessComClient)
+        verify(chessComClient, never()).fetchArchiveUrls(any())
     }
 
     @Test
@@ -143,7 +145,7 @@ class GameImportServiceAccountStateIntegrationTest : GameImportServiceBaseIntegr
         val untouched = asyncJobRepository.findById(job.id).orElseThrow()
         assertEquals("PROCESSING", untouched.status, "a live worker must not be displaced")
         assertEquals(liveToken, untouched.workerToken, "recovery must not steal a live worker's lease")
-        verifyNoInteractions(chessComClient)
+        verify(chessComClient, never()).fetchArchiveUrls(any())
         transactionTemplate.executeWithoutResult {
             untouched.status = "FAILED"
             asyncJobRepository.save(untouched)
@@ -161,6 +163,7 @@ class GameImportServiceAccountStateIntegrationTest : GameImportServiceBaseIntegr
                 org.springframework.test.util.AopTestUtils
                     .getUltimateTargetObject<GameImportService>(gameImportService),
                 displacedClaim,
+                99,
                 99,
                 99,
                 99,
@@ -199,7 +202,7 @@ class GameImportServiceAccountStateIntegrationTest : GameImportServiceBaseIntegr
 
         val stale = asyncJobRepository.findById(staleJob.id).orElseThrow()
         assertEquals("FAILED", stale.status)
-        assertEquals("STALE_PROCESSING_JOB_RECLAIMED", stale.errorMessage)
+        assertEquals(ImportFailureReason.INTERRUPTED, stale.failureReason)
         assertEquals("QUEUED", replacement.status)
         transactionTemplate.executeWithoutResult {
             val r = asyncJobRepository.findAnyByIdForUpdate(replacement.id) ?: return@executeWithoutResult
@@ -242,16 +245,16 @@ class GameImportServiceAccountStateIntegrationTest : GameImportServiceBaseIntegr
 
             gameImportService.executeImportJob(job.id)
             Thread.sleep(250)
-            verifyNoInteractions(chessComClient)
+            verify(chessComClient, never()).fetchArchiveUrls(any())
 
             releaseDeletion.countDown()
             deletion.get(5, TimeUnit.SECONDS)
             val failed = awaitTerminalJob(job.id)
             assertEquals("FAILED", failed.status)
-            assertEquals("INVALID_READY_JOB_CONFIGURATION", failed.errorMessage)
+            assertEquals(ImportFailureReason.INTERNAL, failed.failureReason)
             assertEquals(AsyncJob.CONFIGURATION_UNRESOLVED, failed.configurationState)
             assertEquals(null, failed.chessAccount)
-            verifyNoInteractions(chessComClient)
+            verify(chessComClient, never()).fetchArchiveUrls(any())
         } finally {
             releaseDeletion.countDown()
             pool.shutdownNow()

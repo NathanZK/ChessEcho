@@ -333,6 +333,7 @@ class GuestSchedulingClaimReplayPostgresIntegrationTest {
     }
 
     private fun stubChessComArchive() {
+        whenever(chessComClient.playerExists(any())).thenReturn(true)
         whenever(chessComClient.fetchArchiveUrls(any())).thenAnswer { invocation ->
             val username = invocation.getArgument<String>(0)
             listOf("https://api.chess.com/pub/player/$username/games/2024/01")

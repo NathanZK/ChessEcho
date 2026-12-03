@@ -320,14 +320,62 @@ class ChessComClientTest {
     }
 
     @Test
-    fun `fetchArchiveUrls returns emptyList when body is null or archives key is missing`() {
+    fun `fetchArchiveUrls throws PlayerNotFoundException on 404 and returns an empty list when the archives key is missing`() {
         whenever(mockResponseSpec.body(Map::class.java)).thenReturn(null)
-        val nullResult = client.fetchArchiveUrls("hikaru")
-        assertEquals(emptyList<String>(), nullResult)
+        assertThrows<PlayerNotFoundException> { client.fetchArchiveUrls("hikaru") }
 
         whenever(mockResponseSpec.body(Map::class.java)).thenReturn(mapOf("unrelated" to "data"))
         val missingKeyResult = client.fetchArchiveUrls("hikaru")
         assertEquals(emptyList<String>(), missingKeyResult)
+    }
+
+    @Test
+    fun `playerExists is true when Chess-com answers 200 and looks the name up in lower case`() {
+        whenever(mockResponseSpec.body(Map::class.java)).thenReturn(mapOf("username" to "hikaru"))
+
+        assertTrue(client.playerExists("Hikaru"))
+
+        val uri = argumentCaptor<String>()
+        verify(requestHeadersUriSpec).uri(uri.capture())
+        assertEquals("https://api.chess.com/pub/player/hikaru", uri.firstValue)
+    }
+
+    @Test
+    fun `playerExists is false when Chess-com answers 404`() {
+        whenever(mockResponseSpec.body(Map::class.java)).thenThrow(
+            HttpClientErrorException.create(HttpStatus.NOT_FOUND, "Not Found", HttpHeaders.EMPTY, ByteArray(0), null),
+        )
+
+        assertEquals(false, client.playerExists("nobody"))
+        verify(mockResponseSpec, times(1)).body(Map::class.java)
+    }
+
+    @Test
+    fun `playerExists reports Chess-com unavailable after retries on 429 instead of no such player`() {
+        whenever(mockResponseSpec.body(Map::class.java)).thenThrow(
+            HttpClientErrorException.create(HttpStatus.TOO_MANY_REQUESTS, "Too Many", HttpHeaders.EMPTY, ByteArray(0), null),
+        )
+        assertThrows<ChessComUnavailableException> { client.playerExists("hikaru") }
+        verify(mockResponseSpec, times(4)).body(Map::class.java) // 1 attempt + 3 retries
+    }
+
+    @Test
+    fun `playerExists reports Chess-com unavailable on a 5xx`() {
+        whenever(mockResponseSpec.body(Map::class.java)).thenThrow(
+            HttpServerErrorException.create(HttpStatus.INTERNAL_SERVER_ERROR, "Boom", HttpHeaders.EMPTY, ByteArray(0), null),
+        )
+        assertThrows<ChessComUnavailableException> { client.playerExists("hikaru") }
+    }
+
+    @Test
+    fun `playerExists reports Chess-com unavailable when it cannot be reached`() {
+        whenever(mockResponseSpec.body(Map::class.java))
+            .thenThrow(
+                org.springframework.web.client
+                    .ResourceAccessException("Connection refused"),
+            )
+
+        assertThrows<ChessComUnavailableException> { client.playerExists("hikaru") }
     }
 
     @Test

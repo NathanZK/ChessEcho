@@ -5,6 +5,8 @@ import jakarta.persistence.Column
 import jakarta.persistence.Convert
 import jakarta.persistence.Converter
 import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
 import jakarta.persistence.FetchType
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
@@ -52,8 +54,11 @@ class AsyncJob(
     var gamesProcessed: Int = 0,
     @Column(name = "analysis_status", nullable = false)
     var analysisStatus: String = "NOT_STARTED",
-    @Column(name = "error_message")
-    var errorMessage: String? = null,
+    @Column(name = "games_found", nullable = false)
+    var gamesFound: Int = 0,
+    @Enumerated(EnumType.STRING)
+    @Column(name = "failure_reason")
+    var failureReason: ImportFailureReason? = null,
     @Convert(converter = FailedPositionIdsConverter::class)
     @Column(name = "failed_position_ids", columnDefinition = "TEXT")
     var failedPositionIds: Set<UUID> = emptySet(),
@@ -118,7 +123,7 @@ class AsyncJob(
      * JPA update hook: throws [IllegalStateException] if any captured import option changed since the row was loaded or
      * inserted, then revalidates.
      *
-     * Validation is skipped for a row already marked `FAILED` with `INVALID_READY_JOB_CONFIGURATION`, so a
+     * Validation is skipped for a row already marked `FAILED` with [ImportFailureReason.INTERNAL], so a
      * malformed job can still be failed and saved.
      */
     @PreUpdate
@@ -127,7 +132,7 @@ class AsyncJob(
         if (previous != null && previous != currentConfiguration()) {
             throw IllegalStateException("Async job configuration is immutable after insertion")
         }
-        if (!(status == "FAILED" && errorMessage == "INVALID_READY_JOB_CONFIGURATION")) {
+        if (!(status == "FAILED" && failureReason == ImportFailureReason.INTERNAL)) {
             validateConfiguration()
         }
         persistedConfiguration = currentConfiguration()

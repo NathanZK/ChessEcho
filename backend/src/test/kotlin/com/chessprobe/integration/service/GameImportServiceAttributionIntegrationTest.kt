@@ -102,6 +102,7 @@ class GameImportServiceAttributionIntegrationTest {
         userA = appUserRepository.save(AppUser())
         userB = appUserRepository.save(AppUser())
 
+        whenever(chessComClient.playerExists(any())).thenReturn(true)
         whenever(chessComClient.fetchArchiveUrls(any())).thenAnswer { invocation ->
             listOf("https://api.chess.com/pub/player/${invocation.getArgument<String>(0)}/games/2024/01")
         }

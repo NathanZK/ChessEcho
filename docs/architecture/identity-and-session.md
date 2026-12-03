@@ -146,7 +146,7 @@ can never restore a prior user's data.
 | Capability | Guest | Authenticated |
 |---|---|---|
 | Import Chess.com games | Allowed by username with CSRF, regardless of connection state | Requires explicit ID of the caller's current connection |
-| Poll import jobs | Allowed for guest-started jobs, regardless of later connections | Allowed only for jobs initiated by the caller |
+| Poll import jobs | Allowed for any job by id | Allowed for jobs the caller started, and for any job of an account the caller is connected to |
 | Read games, puzzles, and weakness analysis | Allowed by username, regardless of connection state | Allowed for any existing account ID |
 | Read personal Progress | Sign-in required | Requires explicit ID of the caller's current connection |
 | Continue puzzles, evaluate moves, and use analysis UI | Allowed | Allowed |
@@ -175,9 +175,9 @@ player color. Workers reload that snapshot and fail closed with
 `READY`/`UNRESOLVED` state and the supported status, platform, color, date, and
 time-control checks are enforced by the baseline database and the domain.
 The active-job partial unique index permits only one queued or processing job
-per account. `GET /api/jobs/{id}` authorizes signed-in callers by immutable
-initiator and guests by guest initiation (`app_user_id IS NULL`), not by the
-account's current connections.
+per account. `GET /api/jobs/{id}` is open to any guest (the id is an unguessable UUID) and
+authorizes signed-in callers by initiator or by a current connection to the job's
+account. A start request that finds the active job adopts it instead of failing.
 
 `GET /api/me` returning `401` is a valid guest state, not an application error.
 Authentication gates must be applied only to capabilities that require durable

@@ -6,8 +6,8 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.HttpClientErrorException
-import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
 import java.time.Duration
 import java.time.Instant
@@ -23,7 +23,7 @@ import kotlin.math.pow
  * All requests, from every import thread, are serialized behind one lock and paced by
  * `chess.pubapi.delay-ms` to respect Chess.com's rate limits. The User-Agent is built lazily from
  * `chess.pubapi.user-agent-username` and `chess.pubapi.contact`; if either is blank the first request
- * throws [IllegalStateException]. A 404 yields null/empty results; 429 and 502-504 are retried up to
+ * throws [IllegalStateException]. A 404 yields null results (and [PlayerNotFoundException] from [fetchArchiveUrls]); 429 and 502-504 are retried up to
  * `max-retries` times with Retry-After or capped exponential backoff, and other errors are rethrown.
  */
 @Component
@@ -89,14 +89,33 @@ class ChessComClient(
         }
 
     /**
+     * Confirms that Chess.com knows a player called [username] (Chess.com ignores case). Goes through the same
+     * lock, pacing and retry as every other call.
+     *
+     * Throws [ChessComUnavailableException] when Chess.com cannot be reached or still answers 429 or 5xx after the
+     * retries, so an outage is never read as "no such player".
+     */
+    fun playerExists(username: String): Boolean {
+        val root = properties.baseUrl.trimEnd('/')
+        return try {
+            getJson("$root/pub/player/${username.lowercase()}", Map::class.java) != null
+        } catch (ex: RestClientException) {
+            throw ChessComUnavailableException(ex)
+        } catch (ex: ChessComBusyException) {
+            throw ChessComUnavailableException(ex)
+        }
+    }
+
+    /**
      * Retrieves the master list of monthly archive URLs for the given username.
+     * Throws [PlayerNotFoundException] when Chess.com answers 404 for the player.
      */
     fun fetchArchiveUrls(username: String): List<String> {
         val root = properties.baseUrl.trimEnd('/')
         val url = "$root/pub/player/${username.lowercase()}/games/archives"
 
         @Suppress("UNCHECKED_CAST")
-        val response = getJson(url, Map::class.java) as? Map<String, Any> ?: return emptyList()
+        val response = getJson(url, Map::class.java) as? Map<String, Any> ?: throw PlayerNotFoundException(username)
         @Suppress("UNCHECKED_CAST")
         return response["archives"] as? List<String> ?: emptyList()
     }
@@ -113,7 +132,7 @@ class ChessComClient(
 
     private fun <T> executeSerialized(action: () -> T): T {
         if (!lock.tryLock(properties.lockWaitMs, TimeUnit.MILLISECONDS)) {
-            throw ResourceAccessException("Timed out after ${properties.lockWaitMs}ms waiting for the Chess.com request lock")
+            throw ChessComBusyException("Timed out after ${properties.lockWaitMs}ms waiting for the Chess.com request lock")
         }
         try {
             return action()

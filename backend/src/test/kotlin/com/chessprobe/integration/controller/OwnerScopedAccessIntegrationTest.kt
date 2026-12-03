@@ -68,8 +68,8 @@ class OwnerScopedAccessIntegrationTest {
         assertEquals(HttpStatus.ACCEPTED, jobResponse.statusCode)
         val jobPath = "/api/jobs/${objectMapper.readTree(jobResponse.body).path("jobId").asText()}"
         assertEquals(HttpStatus.OK, get(jobPath, owner).statusCode)
-        assertEquals(HttpStatus.FORBIDDEN, get(jobPath, other).statusCode, "jobs remain owner-scoped")
-        assertEquals(HttpStatus.UNAUTHORIZED, get(jobPath, null).statusCode)
+        assertEquals(HttpStatus.FORBIDDEN, get(jobPath, other).statusCode, "jobs are readable only by their starter or a connected user")
+        assertEquals(HttpStatus.OK, get(jobPath, null).statusCode, "any guest may follow a job by its id")
         assertEquals(HttpStatus.NOT_FOUND, get("/api/jobs/${UUID.randomUUID()}", owner).statusCode)
     }
 

@@ -68,7 +68,7 @@ class Issue417AnalysisTerminalStateIntegrationTest : AbstractIntegrationTest() {
         verify(engineAnalysisService, atLeastOnce()).analyzePosition(any())
         assertEquals("COMPLETED", terminalJob.status)
         assertEquals("COMPLETED", terminalJob.analysisStatus)
-        assertEquals(null, terminalJob.errorMessage)
+        assertEquals(null, terminalJob.failureReason)
     }
 
     @Test
@@ -91,7 +91,7 @@ class Issue417AnalysisTerminalStateIntegrationTest : AbstractIntegrationTest() {
         assertTrue(calls > 1, "The real orchestrator must continue after a per-position failure")
         assertEquals("COMPLETED", terminalJob.status, "Import success is independent of analysis failure")
         assertEquals("FAILED", terminalJob.analysisStatus, "A swallowed per-position failure must fail analysis")
-        assertEquals(null, terminalJob.errorMessage)
+        assertEquals(null, terminalJob.failureReason)
         assertDurableFailureContract(terminalJob, failedPositionIds)
     }
 

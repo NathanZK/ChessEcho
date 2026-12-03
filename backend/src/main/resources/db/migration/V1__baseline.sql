@@ -85,8 +85,9 @@ CREATE TABLE async_job
     games_imported       INT         NOT NULL DEFAULT 0,
     games_skipped        INT         NOT NULL DEFAULT 0,
     games_processed      INT         NOT NULL DEFAULT 0,
+    games_found          INT         NOT NULL DEFAULT 0,
     analysis_status      VARCHAR(20) NOT NULL DEFAULT 'NOT_STARTED',
-    error_message        TEXT,
+    failure_reason       VARCHAR(30),
     failed_position_ids  TEXT,
     from_date            VARCHAR(7),
     to_date              VARCHAR(7),
@@ -103,6 +104,9 @@ CREATE TABLE async_job
     updated_at           TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT ck_async_job_status
         CHECK (status IN ('QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED')),
+    CONSTRAINT ck_async_job_failure_reason
+        CHECK (failure_reason IS NULL OR failure_reason IN
+            ('CHESS_COM_UNREACHABLE', 'CHESS_COM_BUSY', 'PLAYER_NOT_FOUND', 'INTERRUPTED', 'INTERNAL')),
     CONSTRAINT ck_async_job_platform
         CHECK (platform IN ('CHESS_COM')),
     CONSTRAINT ck_async_job_username

@@ -133,6 +133,46 @@ class AccountControllerTest {
     }
 
     @Test
+    fun `POST accounts returns 404 PLAYER_NOT_FOUND when Chess-com has no such player`() {
+        val principal = AuthenticatedPrincipal(UUID.randomUUID(), devPrincipal = false)
+        whenever(identitySessionService.resolveSession("good-secret")).thenReturn(principal)
+        doThrow(com.chessprobe.service.PlayerNotFoundException("carlsenxyz"))
+            .whenever(accountOwnershipService)
+            .associate(any(), any<AccountAssociationRequest>())
+
+        mockMvc
+            .post("/api/accounts") {
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"platform":"CHESS_COM","username":"carlsenxyz"}"""
+                cookie(Cookie("CHESSPROBE_SESSION", "good-secret"), Cookie("XSRF-TOKEN", "csrf-1"))
+                header("X-XSRF-TOKEN", "csrf-1")
+            }.andExpect {
+                status { isNotFound() }
+                jsonPath("$.error") { value("PLAYER_NOT_FOUND") }
+            }
+    }
+
+    @Test
+    fun `POST accounts returns 503 CHESS_COM_UNAVAILABLE when Chess-com cannot be reached`() {
+        val principal = AuthenticatedPrincipal(UUID.randomUUID(), devPrincipal = false)
+        whenever(identitySessionService.resolveSession("good-secret")).thenReturn(principal)
+        doThrow(com.chessprobe.service.ChessComUnavailableException(RuntimeException("down")))
+            .whenever(accountOwnershipService)
+            .associate(any(), any<AccountAssociationRequest>())
+
+        mockMvc
+            .post("/api/accounts") {
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"platform":"CHESS_COM","username":"carlsenxyz"}"""
+                cookie(Cookie("CHESSPROBE_SESSION", "good-secret"), Cookie("XSRF-TOKEN", "csrf-1"))
+                header("X-XSRF-TOKEN", "csrf-1")
+            }.andExpect {
+                status { isServiceUnavailable() }
+                jsonPath("$.error") { value("CHESS_COM_UNAVAILABLE") }
+            }
+    }
+
+    @Test
     fun `POST account association without the CSRF token is rejected with 403`() {
         mockMvc
             .post("/api/accounts") {

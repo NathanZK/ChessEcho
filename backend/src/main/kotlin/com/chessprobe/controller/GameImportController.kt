@@ -34,7 +34,9 @@ class GameImportController(
 ) {
     /**
      * Initiates an asynchronous game import job for the requested player and platform.
-     * Returns 202 Accepted with the created job ID.
+     * Returns 202 Accepted with the job ID. When the account already has an active import, that job is returned
+     * instead (with its own period, time controls and colour) and `adopted` is true.
+     * 404 `PLAYER_NOT_FOUND` / 503 `CHESS_COM_UNAVAILABLE` when a new guest account's player cannot be confirmed.
      */
     @PostMapping("/games/import")
     fun importGames(
@@ -43,22 +45,19 @@ class GameImportController(
         principal: AuthenticatedPrincipal?,
         @Valid @RequestBody request: ImportGamesRequest,
     ): ResponseEntity<ImportJobResponse> {
-        val job =
-            if (principal == null) {
-                gameImportService.createImportJob(request)
-            } else {
-                gameImportService.createImportJob(request, principal)
-            } ?: when {
-                request.isAuthenticatedForm() && request.normalizedUsername() != null ->
-                    throw com.chessprobe.service.AccountSelectionMismatchException()
-                accountOwnershipService == null ->
-                    throw com.chessprobe.service.AccountSelectionRequiredException()
-                else -> throw com.chessprobe.service.AccountNotFoundException("Import job could not be created")
-            }
-        gameImportService.executeImportJob(job.id)
+        val start =
+            gameImportService.startImportJob(request, principal)
+                ?: when {
+                    request.isAuthenticatedForm() && request.normalizedUsername() != null ->
+                        throw com.chessprobe.service.AccountSelectionMismatchException()
+                    accountOwnershipService == null ->
+                        throw com.chessprobe.service.AccountSelectionRequiredException()
+                    else -> throw com.chessprobe.service.AccountNotFoundException("Import job could not be created")
+                }
+        if (!start.adopted) gameImportService.executeImportJob(start.job.id)
         return ResponseEntity
             .status(HttpStatus.ACCEPTED)
-            .body(job.toImportJobResponse())
+            .body(start.job.toImportJobResponse(start.adopted))
     }
 
     /**
@@ -81,7 +80,7 @@ class GameImportController(
             if (!job.isReady()) {
                 throw com.chessprobe.service.AccountNotFoundException("Import job is unresolved")
             }
-            accountOwnershipService.authorizeJob(job, principal)
+            accountOwnershipService.authorizeJobRead(job, principal)
         }
         return ResponseEntity.ok(
             JobStatusResponse(
@@ -90,7 +89,8 @@ class GameImportController(
                 gamesImported = job.gamesImported,
                 gamesSkipped = job.gamesSkipped,
                 gamesProcessed = job.gamesProcessed,
-                errorMessage = job.errorMessage,
+                gamesFound = job.gamesFound,
+                failureReason = job.failureReason,
                 analysisStatus = job.analysisStatus,
                 accountId = job.chessAccount?.id,
                 platform = job.chessAccount?.platform,
@@ -108,7 +108,7 @@ class GameImportController(
         )
     }
 
-    private fun com.chessprobe.domain.AsyncJob.toImportJobResponse(): ImportJobResponse =
+    private fun com.chessprobe.domain.AsyncJob.toImportJobResponse(adopted: Boolean): ImportJobResponse =
         ImportJobResponse(
             jobId = id,
             status = status,
@@ -123,5 +123,6 @@ class GameImportController(
             configurationState = configurationState.takeIf { chessAccount != null },
             derivedStatus = importJobStatusService.derivedStatusFor(this),
             maxEligibleGames = maxEligibleGames,
+            adopted = adopted,
         )
 }

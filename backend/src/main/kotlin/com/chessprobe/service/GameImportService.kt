@@ -2,6 +2,7 @@ package com.chessprobe.service
 
 import com.chessprobe.domain.AsyncJob
 import com.chessprobe.domain.ChessAccount
+import com.chessprobe.domain.ImportFailureReason
 import com.chessprobe.domain.ImportedArchive
 import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
@@ -128,44 +129,54 @@ class GameImportService(
     }
 
     /**
-     * Creates a new QUEUED import job for the specified user and platform.
-     * Throws ActiveImportJobException if an active job already exists.
+     * Starts an import for [request] and returns the job; see [startImportJob]. Kept for callers that only need the job.
      */
-    fun createImportJob(request: ImportGamesRequest): AsyncJob = createImportJob(request, null)
+    fun createImportJob(request: ImportGamesRequest): AsyncJob = startImportJob(request, null).job
 
-    /**
-     * Resolves and authorizes the import account via [AccountOwnershipService.resolveImportAccount]
-     * (null [principal] means a guest import) and persists a QUEUED job for it; does not start it.
-     *
-     * Runs in one transaction with the account row locked. An existing PROCESSING job whose lease
-     * expired is marked FAILED and replaced; any other active job causes [ActiveImportJobException]
-     * (HTTP 409). Ownership and validation failures propagate from the resolver.
-     */
+    /** As [startImportJob] for [principal], returning only the job. */
     fun createImportJob(
         request: ImportGamesRequest,
         principal: AuthenticatedPrincipal?,
-    ): AsyncJob =
-        transactionTemplate.execute {
+    ): AsyncJob = startImportJob(request, principal).job
+
+    /**
+     * Resolves and authorizes the import account via [AccountOwnershipService.resolveImportAccount]
+     * (null [principal] means a guest import) and returns the account's import job; does not run it.
+     *
+     * A guest import of a name with no shared account yet first confirms the player with Chess.com, outside any
+     * transaction ([PlayerNotFoundException], [ChessComUnavailableException]); nothing is created on failure.
+     *
+     * The rest runs in one transaction with the account row locked, so concurrent starts for one account get one job.
+     * An existing PROCESSING job whose lease expired is marked FAILED ([ImportFailureReason.INTERRUPTED]) and replaced.
+     * Any other active job (QUEUED, or PROCESSING with a live lease) is adopted: it is returned unchanged, with the
+     * period, time controls and colour of whoever started it, and `adopted = true`. Otherwise a QUEUED job is persisted.
+     * Ownership and validation failures propagate from the resolver.
+     */
+    fun startImportJob(
+        request: ImportGamesRequest,
+        principal: AuthenticatedPrincipal?,
+    ): ImportJobStart {
+        if (principal == null && !request.isAuthenticatedForm()) {
+            accountOwnershipService.confirmPlayerExists(request.platform?.name, request.username)
+        }
+        return transactionTemplate.execute {
             val account = accountOwnershipService.resolveImportAccount(request, principal)
             val lockedAccount =
                 chessAccountRepository.findByIdForUpdate(account.id)
                     ?: throw AccountNotFoundException("Import account not found: ${account.id}")
-            asyncJobRepository
-                .findByChessAccountIdAndStatusIn(lockedAccount.id, ACTIVE_STATUSES)
-                ?.let {
-                    if (it.status == "PROCESSING" && isAsyncJobLeaseStale(it, Instant.now())) {
-                        it.status = "FAILED"
-                        it.errorMessage = "STALE_PROCESSING_JOB_RECLAIMED"
-                        it.workerToken = null
-                        it.leaseExpiresAt = null
-                        it.updatedAt = Instant.now()
-                        asyncJobRepository.saveAndFlush(it)
-                    } else {
-                        throw ActiveImportJobException(
-                            "An active import job already exists for account '${lockedAccount.id}' (jobId=${it.id})",
-                        )
-                    }
+            val active = asyncJobRepository.findByChessAccountIdAndStatusIn(lockedAccount.id, ACTIVE_STATUSES)
+            if (active != null) {
+                if (active.status == "PROCESSING" && isAsyncJobLeaseStale(active, Instant.now())) {
+                    active.status = "FAILED"
+                    active.failureReason = ImportFailureReason.INTERRUPTED
+                    active.workerToken = null
+                    active.leaseExpiresAt = null
+                    active.updatedAt = Instant.now()
+                    asyncJobRepository.saveAndFlush(active)
+                } else {
+                    return@execute ImportJobStart(active, adopted = true)
                 }
+            }
 
             val job =
                 AsyncJob(
@@ -183,11 +194,12 @@ class GameImportService(
                     configurationState = AsyncJob.CONFIGURATION_READY,
                 )
             try {
-                asyncJobRepository.saveAndFlush(job)
+                ImportJobStart(asyncJobRepository.saveAndFlush(job), adopted = false)
             } catch (_: org.springframework.dao.DataIntegrityViolationException) {
                 throw ActiveImportJobException("An active import job already exists for account '${lockedAccount.id}'")
             }
         }!!
+    }
 
     /**
      * Asynchronously executes a game import job by ID.
@@ -212,7 +224,7 @@ class GameImportService(
             log.error("Import job ${job.id} failed", ex)
             transactionTemplate.executeWithoutResult {
                 val current = claimLockedJob(claim) ?: return@executeWithoutResult
-                current.errorMessage = ex.message
+                current.failureReason = importFailureReasonOf(ex)
                 current.workerToken = null
                 current.leaseExpiresAt = null
                 updateJobStatus(current, "FAILED")
@@ -233,6 +245,7 @@ class GameImportService(
         var imported = 0
         var skipped = 0
         var processed = 0
+        var found = 0
         var eligibleSelected = job.eligibleGamesSelected
         val maxEligible = job.maxEligibleGames
 
@@ -252,10 +265,11 @@ class GameImportService(
                     importedArchive.gameCount,
                 )
                 skipped += importedArchive.gameCount
+                found += importedArchive.gameCount
                 processed += importedArchive.gameCount
                 derivedProcessingCoordinator.processDerivedArchive(account, job.appUser, importedArchive)
                 transactionTemplate.executeWithoutResult {
-                    persistImportProgress(claim, imported, skipped, processed, eligibleSelected)
+                    persistImportProgress(claim, imported, skipped, processed, found, eligibleSelected)
                 }
                 continue
             }
@@ -265,13 +279,14 @@ class GameImportService(
             imported += res.imported
             skipped += res.skipped
             processed += res.processed
+            found += res.found
             eligibleSelected += res.imported
             transactionTemplate.executeWithoutResult {
-                persistImportProgress(claim, imported, skipped, processed, eligibleSelected)
+                persistImportProgress(claim, imported, skipped, processed, found, eligibleSelected)
             }
         }
 
-        completeJobImport(claim, imported, skipped, processed, eligibleSelected)
+        completeJobImport(claim, imported, skipped, processed, found, eligibleSelected)
         log.info("Import job {} completed: {} imported, {} already imported / skipped", job.id, imported, skipped)
         prepareSimilarityTokens(account)
     }
@@ -303,6 +318,7 @@ class GameImportService(
         imported: Int,
         skipped: Int,
         processed: Int,
+        found: Int,
         eligibleSelected: Int,
     ) {
         transactionTemplate.executeWithoutResult {
@@ -310,6 +326,7 @@ class GameImportService(
             current.gamesImported = imported
             current.gamesSkipped = skipped
             current.gamesProcessed = processed
+            current.gamesFound = found
             current.eligibleGamesSelected = eligibleSelected
             current.workerToken = null
             current.leaseExpiresAt = null
@@ -375,7 +392,7 @@ class GameImportService(
             }
             if (!isExecutable(job)) {
                 job.status = "FAILED"
-                job.errorMessage = "INVALID_READY_JOB_CONFIGURATION"
+                job.failureReason = ImportFailureReason.INTERNAL
                 job.workerToken = null
                 job.leaseExpiresAt = null
                 job.updatedAt = Instant.now()
@@ -439,12 +456,14 @@ class GameImportService(
         imported: Int,
         skipped: Int,
         processed: Int,
+        found: Int,
         eligibleSelected: Int,
     ) {
         val job = claimLockedJob(claim) ?: return
         job.gamesImported = imported
         job.gamesSkipped = skipped
         job.gamesProcessed = processed
+        job.gamesFound = found
         job.eligibleGamesSelected = eligibleSelected
         renewJobLease(job)
         asyncJobRepository.save(job)
@@ -506,7 +525,19 @@ class GameImportService(
     }
 }
 
-/** The account already has a QUEUED or live PROCESSING import job; mapped to HTTP 409 `CONFLICT`. */
+/**
+ * Outcome of [GameImportService.startImportJob]: the account's import [job], and whether the request [adopted] one
+ * that was already active (`true`) instead of creating it (`false`).
+ */
+data class ImportJobStart(
+    val job: AsyncJob,
+    val adopted: Boolean,
+)
+
+/**
+ * The unique index on active jobs rejected an insert, which the account row lock should make impossible;
+ * mapped to HTTP 409 `CONFLICT`.
+ */
 class ActiveImportJobException(
     message: String,
 ) : RuntimeException(message)

@@ -8,6 +8,7 @@ import com.chessprobe.repository.ArchiveDerivedStatusView
 import com.chessprobe.repository.AsyncJobRepository
 import com.chessprobe.service.ActiveImportJobException
 import com.chessprobe.service.GameImportService
+import com.chessprobe.service.ImportJobStart
 import com.chessprobe.service.auth.AuthenticatedPrincipal
 import com.chessprobe.service.auth.IdentitySessionService
 import com.chessprobe.web.SessionAuthenticationFilter
@@ -15,6 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import jakarta.servlet.http.Cookie
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.verify
@@ -89,7 +91,7 @@ class GameImportControllerTest {
     @Test
     fun `POST games import returns 202 with jobId on valid request`() {
         val job = AsyncJob(username = "hikaru", platform = "CHESS_COM")
-        whenever(gameImportService.createImportJob(any())).thenReturn(job)
+        whenever(gameImportService.startImportJob(any(), anyOrNull())).thenReturn(ImportJobStart(job, adopted = false))
 
         mockMvc
             .post("/api/games/import") {
@@ -115,7 +117,7 @@ class GameImportControllerTest {
                 chessAccount = account,
                 configurationState = AsyncJob.CONFIGURATION_READY,
             )
-        whenever(gameImportService.createImportJob(any())).thenReturn(job)
+        whenever(gameImportService.startImportJob(any(), anyOrNull())).thenReturn(ImportJobStart(job, adopted = false))
 
         mockMvc
             .post("/api/games/import") {
@@ -175,7 +177,7 @@ class GameImportControllerTest {
     @Test
     fun `POST games import accepts equal fromDate and toDate`() {
         val job = AsyncJob(username = "hikaru", platform = "CHESS_COM", fromDate = "2024-01", toDate = "2024-01")
-        whenever(gameImportService.createImportJob(any())).thenReturn(job)
+        whenever(gameImportService.startImportJob(any(), anyOrNull())).thenReturn(ImportJobStart(job, adopted = false))
 
         val request = validRequest + ("fromDate" to "2024-01") + ("toDate" to "2024-01")
 
@@ -205,7 +207,7 @@ class GameImportControllerTest {
                     multiPvParameter to 1,
                 ),
             )
-        whenever(gameImportService.createImportJob(any())).thenReturn(job)
+        whenever(gameImportService.startImportJob(any(), anyOrNull())).thenReturn(ImportJobStart(job, adopted = false))
 
         mockMvc
             .post("/api/games/import") {
@@ -244,7 +246,7 @@ class GameImportControllerTest {
                     maxEligibleGamesParameter to 500,
                 ),
             )
-        whenever(gameImportService.createImportJob(any())).thenReturn(job)
+        whenever(gameImportService.startImportJob(any(), anyOrNull())).thenReturn(ImportJobStart(job, adopted = false))
 
         mockMvc
             .post("/api/games/import") {
@@ -259,7 +261,7 @@ class GameImportControllerTest {
     @Test
     fun `POST games import omits maxEligibleGames from the response when not supplied`() {
         val job = AsyncJob(username = "hikaru", platform = "CHESS_COM")
-        whenever(gameImportService.createImportJob(any())).thenReturn(job)
+        whenever(gameImportService.startImportJob(any(), anyOrNull())).thenReturn(ImportJobStart(job, adopted = false))
 
         val result =
             mockMvc
@@ -345,7 +347,7 @@ class GameImportControllerTest {
     fun `POST games import returns 409 when active job exists for username`() {
         doThrow(ActiveImportJobException("Active job exists for hikaru"))
             .whenever(gameImportService)
-            .createImportJob(any())
+            .startImportJob(any(), anyOrNull())
 
         mockMvc
             .post("/api/games/import") {
@@ -355,6 +357,57 @@ class GameImportControllerTest {
                 status { isConflict() }
                 jsonPath("$.error") { value("CONFLICT") }
             }
+    }
+
+    @Test
+    fun `POST games import returns 404 PLAYER_NOT_FOUND when Chess-com has no such player`() {
+        doThrow(com.chessprobe.service.PlayerNotFoundException("hikaru"))
+            .whenever(gameImportService)
+            .startImportJob(any(), anyOrNull())
+
+        mockMvc
+            .post("/api/games/import") {
+                contentType = MediaType.APPLICATION_JSON
+                content = objectMapper.writeValueAsString(validRequest)
+            }.andExpect {
+                status { isNotFound() }
+                jsonPath("$.error") { value("PLAYER_NOT_FOUND") }
+            }
+    }
+
+    @Test
+    fun `POST games import returns 503 CHESS_COM_UNAVAILABLE and hides the cause`() {
+        doThrow(com.chessprobe.service.ChessComUnavailableException(RuntimeException("secret internal host")))
+            .whenever(gameImportService)
+            .startImportJob(any(), anyOrNull())
+
+        mockMvc
+            .post("/api/games/import") {
+                contentType = MediaType.APPLICATION_JSON
+                content = objectMapper.writeValueAsString(validRequest)
+            }.andExpect {
+                status { isServiceUnavailable() }
+                jsonPath("$.error") { value("CHESS_COM_UNAVAILABLE") }
+                content { string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("secret"))) }
+            }
+    }
+
+    @Test
+    fun `POST games import returns the adopted job with adopted true and does not run it again`() {
+        val job = AsyncJob(username = "hikaru", platform = "CHESS_COM", fromDate = "2024-01", toDate = "2024-03")
+        whenever(gameImportService.startImportJob(any(), anyOrNull())).thenReturn(ImportJobStart(job, adopted = true))
+
+        mockMvc
+            .post("/api/games/import") {
+                contentType = MediaType.APPLICATION_JSON
+                content = objectMapper.writeValueAsString(validRequest)
+            }.andExpect {
+                status { isAccepted() }
+                jsonPath("$.jobId") { value(job.id.toString()) }
+                jsonPath("$.fromDate") { value("2024-01") }
+                jsonPath("$.adopted") { value(true) }
+            }
+        verify(gameImportService, org.mockito.kotlin.never()).executeImportJob(job.id)
     }
 
     @Test
@@ -396,6 +449,7 @@ class GameImportControllerTest {
                 "gamesImported",
                 "gamesSkipped",
                 "gamesProcessed",
+                "gamesFound",
                 "errorMessage",
                 "analysisStatus",
             ),

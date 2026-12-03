@@ -7,7 +7,9 @@ import com.chessprobe.service.AccountSelectionMismatchException
 import com.chessprobe.service.AccountSelectionRequiredException
 import com.chessprobe.service.ActiveImportJobException
 import com.chessprobe.service.AnalysisNotTriggerableException
+import com.chessprobe.service.ChessComUnavailableException
 import com.chessprobe.service.ForbiddenAccountException
+import com.chessprobe.service.PlayerNotFoundException
 import com.chessprobe.service.PuzzleSubmissionConflictException
 import com.chessprobe.service.auth.DuplicateRegistrationException
 import com.chessprobe.service.auth.InvalidCredentialsException
@@ -101,6 +103,20 @@ class GlobalExceptionHandler {
         ResponseEntity
             .status(HttpStatus.NOT_FOUND)
             .body(ErrorResponse(error = "ACCOUNT_NOT_FOUND", details = listOf(ex.message ?: "Account not found")))
+
+    /** 404 `PLAYER_NOT_FOUND` when Chess.com has no player of the requested name. */
+    @ExceptionHandler(PlayerNotFoundException::class)
+    fun handlePlayerNotFound(ex: PlayerNotFoundException): ResponseEntity<ErrorResponse> =
+        ResponseEntity
+            .status(HttpStatus.NOT_FOUND)
+            .body(ErrorResponse(error = "PLAYER_NOT_FOUND", details = listOf("Chess.com has no player called ${ex.username}.")))
+
+    /** 503 `CHESS_COM_UNAVAILABLE` when Chess.com cannot be reached to confirm the player; the cause is not exposed. */
+    @ExceptionHandler(ChessComUnavailableException::class)
+    fun handleChessComUnavailable(): ResponseEntity<ErrorResponse> =
+        ResponseEntity
+            .status(HttpStatus.SERVICE_UNAVAILABLE)
+            .body(ErrorResponse(error = "CHESS_COM_UNAVAILABLE", details = listOf("Chess.com did not answer. Try again in a few minutes.")))
 
     /** 403 `FORBIDDEN` when the principal is not connected to the requested chess account or job. */
     @ExceptionHandler(ForbiddenAccountException::class)

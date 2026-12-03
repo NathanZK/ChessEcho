@@ -46,7 +46,7 @@ contract:
   - **Import and jobs**:
     - Authenticated imports require `accountId` for the caller's current connection.
     - Guests import by username regardless of connection state.
-    - Authenticated job polling is initiator-only; guest jobs remain pollable after connections change.
+    - Any guest can poll any job by id; a signed-in user can poll jobs they started or jobs of an account they are connected to. Starting analysis stays initiator-only.
   - **Account data access**:
     - Authenticated shared-data reads select any existing account by `accountId`.
     - Guest imports and username-based reads ignore connection state.
@@ -91,8 +91,8 @@ invariant:
   - Authenticated shared reads select an existing account by UUID; personal history is scoped to `(app_user_id, chess_account_id)`.
   - The Header shows “No Chess.com account connected” only after account loading confirms the user has no connections; authenticated users always retain Sign out.
   - Each user has at most one active connection; multiple users may connect a shared Chess.com identity.
-  - Authenticated imports require the explicit current connection; authenticated status reads require the immutable initiator.
-  - Guest username reads/imports ignore connection state; guest jobs remain pollable after connections change.
+  - Authenticated imports require the explicit current connection; authenticated status reads require the initiator or a connection to the job's account.
+  - Guest username reads/imports ignore connection state. A start request for an account with an active job adopts that job (`adopted: true`) instead of failing. A new guest account name and `POST /api/accounts` are first confirmed with Chess.com (404 `PLAYER_NOT_FOUND`, 503 `CHESS_COM_UNAVAILABLE`).
   - Position Progress uses the selected weakness threshold and requires an explicit currently connected account.
   - Decision-time results require complete usable account-player clock data for a game; an ineligible game contributes no decision durations, and move quality does not affect qualification.
   - Inverted index candidate generation filters to $\le 200$ positions and guarantees $\ge 90\%$ recall of top-20 exhaustive candidates.
@@ -117,7 +117,7 @@ convention:
   - **Quality checks**: backend `./gradlew ktlintCheck`, `./gradlew detektMain detektTest`, and `./gradlew test` from `backend/`; frontend `npm run lint`, `npx tsc --noEmit`, `npm run test`, and `npm run build` from `frontend/`.
   - **Error handling**: exceptions map to structured JSON errors with codes in `GlobalExceptionHandler`; codes are listed in `API_CONTRACT.md`.
   - **Security**: server-side sessions, double-submit CSRF on state changes, and connection checks for authenticated imports and Progress.
-  - **Access control**: authenticated job status is initiator-only; personal state is scoped per user. See `docs/architecture/identity-and-session.md` and `docs/architecture/backend-architecture.md`.
+  - **Access control**: job status is readable by any guest, and by the initiator or a connected user; personal state is scoped per user. See `docs/architecture/identity-and-session.md` and `docs/architecture/backend-architecture.md`.
   - **Tests**: backend tests under `src/test/kotlin/com/chessprobe/{controller,service,repository,integration,...}`; integration tests use Testcontainers PostgreSQL.
   - **Mutation testing**: opt-in PIT audits per `docs/engineering/mutation-testing.md`; verified audit records indexed in `docs/engineering/audit/index.md`.
   - **CI**: `.github/workflows/ci.yml` runs backend ktlint, Detekt, and tests (Java 21) and frontend lint, typecheck, Vitest, and build (Node 20). `.github/workflows/journey-tests.yml` executes journey tests with `retries: 0` against the pre-built Next.js production server (`npx next start -p 3000`).
