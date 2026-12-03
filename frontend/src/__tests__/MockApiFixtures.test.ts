@@ -14,7 +14,8 @@ import {
  * the mock matches the real contract for the fields they read. This test checks every field of the main fixtures
  * against the backend's own DTOs, listed in docs/generated/rest-api.md (generated from the Kotlin source and already
  * gated against drift by docs.yml): a fixture field the DTO does not have fails here, unless it is listed as
- * PROVISIONAL with the backend issue that is expected to add it.
+ * PROVISIONAL with the backend issue that is expected to add it, or as RETIRED with the frontend issue that is
+ * expected to remove it.
  *
  * A fixture field that means something different from the backend's is not caught by this test; see the happy paths.
  */
@@ -46,10 +47,20 @@ const PROVISIONAL: Record<string, Record<string, string>> = {
   GameDto: {},
 };
 
+/** Fields the backend no longer sends that the current screens still read, each with the issue that removes them. */
+const RETIRED: Record<string, Record<string, string>> = {
+  RecurringWeaknessResponse: {
+    recommendationPriority: '#851',
+    mistakeFrequency: '#851',
+    blunderRate: '#851',
+    timingProfile: '#851',
+  },
+};
+
 function unexplained(dto: string, fixture: Record<string, unknown>): string[] {
   const known = dtoProperties(dto);
-  const provisional = PROVISIONAL[dto] ?? {};
-  return Object.keys(fixture).filter((key) => !known.has(key) && !(key in provisional));
+  const expected = { ...PROVISIONAL[dto], ...RETIRED[dto] };
+  return Object.keys(fixture).filter((key) => !known.has(key) && !(key in expected));
 }
 
 describe('journey mocks match the backend DTOs', () => {

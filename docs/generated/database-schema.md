@@ -2,7 +2,7 @@
 
 # Database schema reference (generated)
 
-22 tables and 47 explicit indexes, after applying in Flyway order: [`V1__baseline.sql`](../../backend/src/main/resources/db/migration/V1__baseline.sql).
+23 tables and 48 explicit indexes, after applying in Flyway order: [`V1__baseline.sql`](../../backend/src/main/resources/db/migration/V1__baseline.sql).
 Implicit indexes created by `PRIMARY KEY` and `UNIQUE` constraints are not listed separately.
 Design rationale for the schema is documented by hand in the [backend architecture guide](../architecture/backend-architecture.md).
 
@@ -41,6 +41,8 @@ erDiagram
     position_cluster_snapshot ||--o{ position_cluster_assignment : "snapshot_id"
     position ||--o{ position_cluster_assignment : "position_id"
     position_cluster |o--o{ position_cluster_assignment : "cluster_id"
+    position_cluster_snapshot ||--o{ position_cluster_snapshot_game : "snapshot_id"
+    game ||--o{ position_cluster_snapshot_game : "game_id"
     position ||--o{ position_continuation_artifact : "position_id"
 ```
 
@@ -570,6 +572,21 @@ Constraints:
 Indexes:
 
 - `idx_position_cluster_assignment_cluster`: `(cluster_id)`
+
+### position_cluster_snapshot_game
+
+| Column | Type | Nullable | Default | Keys |
+|---|---|---|---|---|
+| `snapshot_id` | `UUID` | no |  | PK<br>FK → `position_cluster_snapshot.id` (ON DELETE CASCADE) |
+| `game_id` | `UUID` | no |  | PK<br>FK → `game.id` (ON DELETE CASCADE) |
+
+Constraints:
+
+- `PRIMARY KEY (snapshot_id, game_id)`
+
+Indexes:
+
+- `idx_position_cluster_snapshot_game_game_id`: `(game_id)`
 
 ### position_continuation_artifact
 

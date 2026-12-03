@@ -37,6 +37,7 @@ class RecurringWeaknessControllerTest {
     private val discoveryService = mock(RecurringWeaknessDiscoveryService::class.java)
     private val accountOwnershipService = mock(AccountOwnershipService::class.java)
 
+    private val queryService = org.mockito.Mockito.mock(com.chessprobe.service.weakness.RecurringWeaknessQueryService::class.java)
     private lateinit var controller: RecurringWeaknessController
 
     private val testAccount =
@@ -51,13 +52,14 @@ class RecurringWeaknessControllerTest {
         controller =
             RecurringWeaknessController(
                 discoveryService = discoveryService,
+                queryService = queryService,
                 accountOwnershipService = accountOwnershipService,
             )
     }
 
     @Test
     fun `POST discover returns 202 Accepted on valid request`() {
-        val request = RecurringDiscoveryRequest(username = "testplayer", timeControls = listOf("RAPID"))
+        val request = RecurringDiscoveryRequest(username = "testplayer")
         `when`(accountOwnershipService.resolvePrivateRead(Platform.CHESS_COM, "testplayer", null)).thenReturn(testAccount)
 
         val jobResponse =
@@ -81,7 +83,7 @@ class RecurringWeaknessControllerTest {
     @Test
     fun `POST discover returns 202 Accepted when authenticated caller provides accountId exclusively`() {
         val principal = AuthenticatedPrincipal(appUserId = UUID.randomUUID(), devPrincipal = false)
-        val request = RecurringDiscoveryRequest(accountId = testAccount.id, username = null, timeControls = listOf("RAPID"))
+        val request = RecurringDiscoveryRequest(accountId = testAccount.id, username = null)
         `when`(accountOwnershipService.resolvePrivateRead(testAccount.id, principal)).thenReturn(testAccount)
 
         val jobResponse =
@@ -105,7 +107,7 @@ class RecurringWeaknessControllerTest {
     @Test
     fun `POST discover throws AccountSelectionRequiredException when authenticated caller provides username`() {
         val principal = AuthenticatedPrincipal(appUserId = UUID.randomUUID(), devPrincipal = false)
-        val request = RecurringDiscoveryRequest(accountId = testAccount.id, username = "testplayer", timeControls = listOf("RAPID"))
+        val request = RecurringDiscoveryRequest(accountId = testAccount.id, username = "testplayer")
 
         assertThrows<AccountSelectionRequiredException> {
             controller.triggerDiscovery(request, principal)
@@ -114,7 +116,7 @@ class RecurringWeaknessControllerTest {
 
     @Test
     fun `POST discover throws UnauthenticatedException when unauthenticated caller provides accountId`() {
-        val request = RecurringDiscoveryRequest(accountId = testAccount.id, username = null, timeControls = listOf("RAPID"))
+        val request = RecurringDiscoveryRequest(accountId = testAccount.id, username = null)
 
         assertThrows<UnauthenticatedException> {
             controller.triggerDiscovery(request, null)
@@ -247,22 +249,24 @@ class RecurringWeaknessControllerTest {
             RecurringWeaknessResponse(
                 clusterId = UUID.randomUUID(),
                 clusterType = ClusterType.STRUCTURAL,
-                recommendationPriority = 13.3,
                 representativeFen = "fen1",
                 memberPositionCount = 12,
                 totalOccurrences = 15,
                 distinctGamesCount = 3,
                 mistakeCount = 5,
-                mistakeFrequency = 33.3,
-                blunderRate = 13.3,
+                rates = null,
+                meanMistakeLoss = null,
+                criticality = null,
+                timeControlDecisionStats = emptyList(),
+                playablePositionCount = 0,
+                results = com.chessprobe.dto.ClusterResults(0, 0, 0, null),
                 evaluatedOccurrences = 15,
                 unevaluatedOccurrences = 0,
                 evalLossDistribution = mapOf("BLUNDER" to 2),
                 evalLossPercentages = mapOf("BLUNDER" to 13.3),
-                timingProfile = mapOf("BLITZ_DECISION" to 15),
                 formatBreakdown = mapOf("BLITZ" to 15),
             )
-        `when`(discoveryService.getLatestRecurringWeaknesses(testAccount)).thenReturn(listOf(weakness))
+        `when`(queryService.getRecurringWeaknesses(testAccount)).thenReturn(listOf(weakness))
 
         val response = controller.getRecurringWeaknesses(null, "testplayer", null, null)
         assertEquals(HttpStatus.OK, response.statusCode)
@@ -278,22 +282,24 @@ class RecurringWeaknessControllerTest {
             RecurringWeaknessResponse(
                 clusterId = UUID.randomUUID(),
                 clusterType = ClusterType.STRUCTURAL,
-                recommendationPriority = 10.0,
                 representativeFen = "fen2",
                 memberPositionCount = 5,
                 totalOccurrences = 8,
                 distinctGamesCount = 2,
                 mistakeCount = 3,
-                mistakeFrequency = 37.5,
-                blunderRate = 12.5,
+                rates = null,
+                meanMistakeLoss = null,
+                criticality = null,
+                timeControlDecisionStats = emptyList(),
+                playablePositionCount = 0,
+                results = com.chessprobe.dto.ClusterResults(0, 0, 0, null),
                 evaluatedOccurrences = 8,
                 unevaluatedOccurrences = 0,
                 evalLossDistribution = mapOf("MISTAKE" to 3),
                 evalLossPercentages = mapOf("MISTAKE" to 37.5),
-                timingProfile = mapOf("RAPID_DECISION" to 8),
                 formatBreakdown = mapOf("RAPID" to 8),
             )
-        `when`(discoveryService.getLatestRecurringWeaknesses(testAccount)).thenReturn(listOf(weakness))
+        `when`(queryService.getRecurringWeaknesses(testAccount)).thenReturn(listOf(weakness))
 
         val response = controller.getRecurringWeaknesses(testAccount.id, null, null, principal)
         assertEquals(HttpStatus.OK, response.statusCode)
@@ -308,22 +314,24 @@ class RecurringWeaknessControllerTest {
             RecurringWeaknessResponse(
                 clusterId = UUID.randomUUID(),
                 clusterType = ClusterType.STRUCTURAL,
-                recommendationPriority = 10.0,
                 representativeFen = "fen3",
                 memberPositionCount = 5,
                 totalOccurrences = 8,
                 distinctGamesCount = 2,
                 mistakeCount = 3,
-                mistakeFrequency = 37.5,
-                blunderRate = 12.5,
+                rates = null,
+                meanMistakeLoss = null,
+                criticality = null,
+                timeControlDecisionStats = emptyList(),
+                playablePositionCount = 0,
+                results = com.chessprobe.dto.ClusterResults(0, 0, 0, null),
                 evaluatedOccurrences = 8,
                 unevaluatedOccurrences = 0,
                 evalLossDistribution = mapOf("MISTAKE" to 3),
                 evalLossPercentages = mapOf("MISTAKE" to 37.5),
-                timingProfile = mapOf("RAPID_DECISION" to 8),
                 formatBreakdown = mapOf("RAPID" to 8),
             )
-        `when`(discoveryService.getLatestRecurringWeaknesses(testAccount, ClusterType.STRUCTURAL)).thenReturn(listOf(weakness))
+        `when`(queryService.getRecurringWeaknesses(testAccount, ClusterType.STRUCTURAL)).thenReturn(listOf(weakness))
 
         val response = controller.getRecurringWeaknesses(testAccount.id, null, ClusterType.STRUCTURAL, principal)
         assertEquals(HttpStatus.OK, response.statusCode)
@@ -379,9 +387,9 @@ class RecurringWeaknessControllerTest {
                     ),
             )
 
-        `when`(discoveryService.getClusterAccountId(clusterId)).thenReturn(testAccount.id)
+        `when`(queryService.getClusterAccountId(clusterId)).thenReturn(testAccount.id)
         `when`(accountOwnershipService.resolvePrivateRead(testAccount.id, principal)).thenReturn(testAccount)
-        `when`(discoveryService.getClusterPositions(clusterId, testAccount, 0, 20, false)).thenReturn(expectedResponse)
+        `when`(queryService.getClusterPositions(clusterId, testAccount, 0, 20, false)).thenReturn(expectedResponse)
 
         val response = controller.getClusterPositions(clusterId, 0, 20, false, null, principal)
         assertEquals(HttpStatus.OK, response.statusCode)
@@ -429,7 +437,7 @@ class RecurringWeaknessControllerTest {
         val clusterId = UUID.randomUUID()
         val principal = AuthenticatedPrincipal(appUserId = UUID.randomUUID(), devPrincipal = false)
 
-        `when`(discoveryService.getClusterAccountId(clusterId)).thenReturn(null)
+        `when`(queryService.getClusterAccountId(clusterId)).thenReturn(null)
 
         val ex =
             assertThrows<ResponseStatusException> {
@@ -442,7 +450,7 @@ class RecurringWeaknessControllerTest {
     fun `GET cluster positions returns 403 for an authenticated non-owner`() {
         val clusterId = UUID.randomUUID()
         val principal = principal()
-        `when`(discoveryService.getClusterAccountId(clusterId)).thenReturn(testAccount.id)
+        `when`(queryService.getClusterAccountId(clusterId)).thenReturn(testAccount.id)
         `when`(accountOwnershipService.resolvePrivateRead(testAccount.id, principal))
             .thenThrow(ForbiddenAccountException("not owner"))
 
@@ -480,9 +488,9 @@ class RecurringWeaknessControllerTest {
                 positions = emptyList(),
             )
 
-        `when`(discoveryService.getClusterAccountId(clusterId)).thenReturn(testAccount.id)
+        `when`(queryService.getClusterAccountId(clusterId)).thenReturn(testAccount.id)
         `when`(accountOwnershipService.resolvePrivateRead(testAccount.id, principal)).thenReturn(testAccount)
-        `when`(discoveryService.getClusterPositions(clusterId, testAccount, 0, 100, true)).thenReturn(expectedResponse)
+        `when`(queryService.getClusterPositions(clusterId, testAccount, 0, 100, true)).thenReturn(expectedResponse)
 
         val response = controller.getClusterPositions(clusterId, 0, 100, true, null, principal)
         assertEquals(HttpStatus.OK, response.statusCode)
@@ -497,7 +505,7 @@ class RecurringWeaknessControllerTest {
         accountId = testAccount.id,
         status = status.name,
         progressPercent = 40,
-        stage = DiscoveryStage.EVALUATION.name,
+        stage = DiscoveryStage.CLUSTERING.name,
         errorMessage = null,
         createdAt = Instant.now(),
         updatedAt = Instant.now(),

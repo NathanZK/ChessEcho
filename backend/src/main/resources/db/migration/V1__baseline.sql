@@ -491,6 +491,15 @@ CREATE TABLE position_cluster_assignment (
 
 CREATE INDEX idx_position_cluster_assignment_cluster ON position_cluster_assignment (cluster_id);
 
+-- Games that were analysed when a snapshot was built; later analysed games make the snapshot stale (#887).
+CREATE TABLE position_cluster_snapshot_game (
+    snapshot_id         UUID NOT NULL REFERENCES position_cluster_snapshot(id) ON DELETE CASCADE,
+    game_id             UUID NOT NULL REFERENCES game(id) ON DELETE CASCADE,
+    PRIMARY KEY (snapshot_id, game_id)
+);
+
+CREATE INDEX idx_position_cluster_snapshot_game_game_id ON position_cluster_snapshot_game (game_id);
+
 -- Dynamic Continuation Artifact Schema (Issue #793)
 CREATE TABLE position_continuation_artifact (
     id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),

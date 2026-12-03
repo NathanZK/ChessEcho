@@ -1085,29 +1085,43 @@ Returned when all engine analysis worker permits are currently in use.
 
 ## 15. Thematic Recurring Weakness Discovery
 
-Discovers thematic weakness clusters across account positions using graph community detection (CWTS Leiden modularity optimization over a Relaxed Mutual Nearest Neighbor graph).
+Clusters of similar positions across an account's games, found by graph community detection (CWTS Leiden over a
+Relaxed Mutual Nearest Neighbor graph). A discovery job builds the clusters; the reads below serve them from storage.
+
+**Account selection.** Signed-in callers send an `accountId` they are connected to (`403` otherwise, `404` if unknown;
+a `username` gives `400 ACCOUNT_SELECTION_REQUIRED`). Guests send a Chess.com `username` (`401` with an `accountId`,
+`404` if unknown). `400` when neither is given.
 
 ### `POST /api/weaknesses/recurring/discover`
-Triggers an asynchronous discovery job.
+Starts an asynchronous job. Requires the CSRF header.
 
 #### Request Body
 ```json
 {
-  "accountId": "UUID (required if authenticated)",
-  "username": "string (optional for guest)",
-  "clusterType": "STRUCTURAL | DYNAMIC (optional, default STRUCTURAL)",
-  "minSize": 10
+  "accountId": "UUID (signed-in callers)",
+  "username": "string (guests)",
+  "clusterType": "STRUCTURAL | DYNAMIC (optional; omitted builds both)",
+  "rebuild": false
 }
 ```
+Without `rebuild`, a type that already has clusters is reused (an empty build made before any games were imported is
+replaced). With `rebuild: true` the targeted types are generated again. The new clusters replace the old ones together,
+only when the job completes; until then, and after a failed or cancelled job, the old ones stay. Unknown properties are
+ignored. Imports and analyses never start a job.
 
 #### `202 Accepted`
 ```json
 {
   "jobId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
   "accountId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-  "status": "QUEUED | RUNNING",
-  "clusterType": "STRUCTURAL",
+  "status": "QUEUED",
+  "progressPercent": 0,
+  "stage": "INITIALIZING",
+  "errorMessage": null,
+  "warningMessage": null,
   "createdAt": "2026-11-11T20:00:00Z",
+  "updatedAt": "2026-11-11T20:00:00Z",
+  "failedClusterTypes": [],
   "guestAccessToken": "43-char base64url secret (guest-started jobs only)"
 }
 ```
@@ -1115,12 +1129,12 @@ Triggers an asynchronous discovery job.
 Starting discovery while another discovery job for the same account is still active returns
 `409 Conflict` with `error: "DISCOVERY_JOB_CONFLICT"`. The one exception: a signed-in owner (who must
 own the `accountId`) starting discovery pre-empts an active guest-started job, which becomes
-`CANCELLED`. A guest can never pre-empt an active job.
+`CANCELLED`. A guest can never pre-empt an active job. A job started while a cancelled one is still
+generating waits for it.
 
-Guests may start discovery with `username`. The `202` response for a guest job includes
-`guestAccessToken`, returned only this once. The guest sends it in the `X-Discovery-Job-Token`
-header to poll or cancel that job. Jobs started by a signed-in user carry no token and are
-initiator-only.
+The `202` response for a guest job includes `guestAccessToken`, returned only this once. The guest sends it in the
+`X-Discovery-Job-Token` header to find, poll or cancel that job. Jobs started by a signed-in user carry no token and
+are initiator-only.
 
 ### `GET /api/weaknesses/recurring/jobs/{jobId}`
 Polls discovery job progress. Allowed for:
@@ -1137,17 +1151,16 @@ Responses:
 - `404`: a signed-in caller asking for a job that does not exist.
 
 #### `200 OK`
-```json
-{
-  "jobId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-  "accountId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-  "status": "COMPLETED | RUNNING | FAILED | CANCELLED",
-  "clusterType": "STRUCTURAL",
-  "totalPositions": 150,
-  "clustersFound": 8,
-  "completedAt": "2026-11-11T20:02:15Z"
-}
-```
+The job response above, without `guestAccessToken`. `status` is `QUEUED`, `PROCESSING`, `COMPLETED`, `FAILED` or
+`CANCELLED`; `stage` is `INITIALIZING`, `CLUSTERING`, `COMPLETE`, `FAILED` or `CANCELLED`. `failedClusterTypes` lists
+the types whose clusters were not replaced: the job is `COMPLETED` with a `warningMessage` if another type succeeded or
+was reused, otherwise `FAILED` with an `errorMessage`. Jobs are held in memory, so a restart forgets them.
+
+### `GET /api/weaknesses/recurring/jobs/active`
+The account's running job. Account selection as above; job visibility as for the status endpoint.
+
+- `200 OK`: the job response, without `guestAccessToken`.
+- `204 No Content`: no job is running, or the caller may not see it.
 
 ### `POST /api/weaknesses/recurring/jobs/{jobId}/cancel`
 Cancels an in-flight discovery job. Uses the same access rule and `401`/`403`/`404` responses as
@@ -1156,74 +1169,134 @@ Cancelling a job that has already finished (completed, failed, or cancelled) is 
 the job is left unchanged and its current state is returned.
 
 #### `200 OK`
-Returns `RecurringDiscoveryJobResponse` with `status: "CANCELLED"`, or the job's existing terminal
-status (`COMPLETED`, `FAILED`, `CANCELLED`) when it had already finished.
+The job response with `status: "CANCELLED"`, or the job's existing terminal status when it had already finished.
+
+### `GET /api/weaknesses/recurring/freshness`
+How current the account's clusters are. Account selection as above.
+
+#### `200 OK`
+```json
+{
+  "types": {
+    "STRUCTURAL": { "built": true, "completedAt": "2026-11-11T20:02:15Z" },
+    "DYNAMIC": { "built": true, "completedAt": "2026-11-11T20:03:40Z" }
+  },
+  "built": true,
+  "completedAt": "2026-11-11T20:02:15Z",
+  "newAnalyzedGames": 12
+}
+```
+A type is `built` even when no cluster reached the minimum size. The top-level `built` is true only when both are;
+`completedAt` is then the older of the two and `newAnalyzedGames` the analysed games that older build did not include.
+Both are `null` otherwise. A game is analysed when every one of its positions that qualifies for engine analysis has
+one.
 
 ### `GET /api/weaknesses/recurring`
-Retrieves the latest discovered recurring weakness clusters for the selected account.
+The account's recurring weaknesses (clusters of at least 10 positions seen in two or more games), computed on each
+read over all of the account's current games.
 
 #### Query Parameters
-- `accountId` (UUID, optional)
-- `username` (string, optional)
+- `accountId` or `username` (account selection as above)
+- `clusterType` (`STRUCTURAL` or `DYNAMIC`, optional; omitted lists both in one ranking)
 
 #### `200 OK`
 ```json
 [
   {
     "clusterId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-    "clusterName": "Sicilian Defense: Scheveningen Structure",
     "clusterType": "STRUCTURAL",
-    "memberCount": 14,
     "representativeFen": "r1bqkb1r/pp1p1ppp/2n1pn2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq - 1 6",
-    "averageEvalLoss": 1.25,
-    "mistakeCount": 18
+    "memberPositionCount": 14,
+    "totalOccurrences": 12,
+    "distinctGamesCount": 10,
+    "mistakeCount": 8,
+    "rates": { "inaccuracy": 20.0, "mistake": 40.0, "blunder": 20.0 },
+    "evaluatedOccurrences": 10,
+    "unevaluatedOccurrences": 2,
+    "evalLossDistribution": { "NO_CONCERN": 2, "INACCURACY": 2, "MISTAKE": 4, "BLUNDER": 2, "UNEVALUATED": 2 },
+    "evalLossPercentages": { "NO_CONCERN": 20.0, "INACCURACY": 20.0, "MISTAKE": 40.0, "BLUNDER": 20.0 },
+    "meanMistakeLoss": 1.1,
+    "criticality": "MISTAKE",
+    "timeControlDecisionStats": [
+      { "timeControl": "RAPID", "occurrences": 12, "averageDecisionTimeMs": 125000, "decisionSeverity": "CRITICAL" }
+    ],
+    "playablePositionCount": 14,
+    "results": { "wins": 4, "draws": 1, "losses": 5, "scoreRate": 45.0 },
+    "formatBreakdown": { "RAPID": 12 }
   }
 ]
 ```
 
-Rate fields are percentages in `[0, 100]`, already scaled by the backend. `mistakeFrequency` and
-`blunderRate` (losses of 1.50 pawns or more) are shares of `evaluatedOccurrences`.
-`evalLossPercentages` are shares of all `totalOccurrences`, including unevaluated ones. The keys of
-`evalLossDistribution` and `evalLossPercentages`, a position's `mistakeSeverity` and a game analysis
-ply's `weaknessSeverity` are all `EvaluationLossSeverity` values by evaluation loss in pawns:
-`NO_CONCERN` (below 0.30), `INACCURACY` (0.30 to 0.80), `MISTAKE` (0.80 to 1.50), `BLUNDER` (1.50
-or more) and `UNEVALUATED` (no evaluation). They are never null. `representativeFen` is the account's first occurrence
-in evidence order (`GET .../{clusterId}/positions`), before discovery's time-control and date filters.
+An **error** is an evaluated occurrence losing 0.30 pawns or more; `mistakeCount` counts them and `meanMistakeLoss` is
+their mean in pawns, whose band is `criticality`. The list is ordered by `meanMistakeLoss`, highest first (both fields
+`null` and last without an error), then `totalOccurrences` (more first), then `clusterId`. `rates` and
+`evalLossPercentages` are percentages from 0 to 100, unrounded, of `evaluatedOccurrences`, and are `null` when nothing
+is evaluated. `results` counts each game once, from the account's side, leaving out games without a usable result;
+`scoreRate` is `null` when none is left. `representativeFen` is the first row of the positions endpoint.
+
+The keys of `evalLossDistribution` and `evalLossPercentages`, a position's `mistakeSeverity` and a game analysis ply's
+`weaknessSeverity` are all `EvaluationLossSeverity` values by evaluation loss in pawns: `NO_CONCERN` (below 0.30),
+`INACCURACY` (0.30 to 0.80), `MISTAKE` (0.80 to 1.50), `BLUNDER` (1.50 or more) and `UNEVALUATED` (no evaluation).
 
 ### `GET /api/weaknesses/recurring/{clusterId}/positions`
-Retrieves paginated member positions within a recurring weakness cluster. Requires a session (`401`
-otherwise) and that the caller is connected to the cluster's account (`403` otherwise). Returns `404`
-when the cluster or the requested `accountId` does not exist.
+The cluster's member positions, each with every time the account played it, newest first. Requires a session (`401`
+otherwise) and that the caller is connected to the cluster's account (`403` otherwise).
+
+- `404` when the cluster or the requested `accountId` does not exist.
+- `404` with `error: "CLUSTER_SUPERSEDED"` when a rebuild replaced the cluster.
 
 #### Query Parameters
 - `clusterId` (UUID, path parameter, required)
-- `page` (integer, default `0`)
-- `size` (integer, default `20`)
-- `playableOnly` (boolean, default `false`)
+- `page` (integer, default `0`) and `size` (integer 1 to 100, default `20`), paging positions
+- `playableOnly` (boolean, default `false`): skip positions without an engine best move
 - `accountId` (UUID, optional)
 
 #### `200 OK`
 ```json
 {
-  "clusterId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "page": 0,
+  "size": 20,
+  "totalElements": 14,
+  "totalPages": 1,
+  "hasNext": false,
   "positions": [
     {
       "positionId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
       "fen": "r1bqkb1r/pp1p1ppp/2n1pn2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq - 1 6",
-      "evalLoss": 1.25,
-      "mistakeCount": 4,
-      "timesReached": 6,
-      "acceptableMoves": [
-        { "move": "Be2", "evalLoss": 0.05 }
+      "playerColor": "WHITE",
+      "movePlayed": "f3",
+      "targetMove": "Be3",
+      "acceptableMoves": [{ "move": "Be3", "evalLoss": 0.0 }],
+      "evalLoss": 0.9,
+      "mistakeSeverity": "MISTAKE",
+      "decisionTimeMs": 125000,
+      "decisionSeverity": "CRITICAL",
+      "timeControl": "RAPID",
+      "gameId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+      "platformGameId": "https://www.chess.com/game/live/1001",
+      "plyNumber": 11,
+      "moveNumber": 6,
+      "occurrenceCount": 1,
+      "lastPlayedAt": "2026-11-01T18:00:00Z",
+      "headlineBand": "MISTAKE",
+      "occurrences": [
+        {
+          "gameId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+          "platformGameId": "https://www.chess.com/game/live/1001",
+          "plyNumber": 11,
+          "playedAt": "2026-11-01T18:00:00Z",
+          "movePlayed": "f3",
+          "evalLoss": 0.9,
+          "severity": "MISTAKE"
+        }
       ]
     }
-  ],
-  "pageNumber": 0,
-  "pageSize": 20,
-  "totalElements": 14,
-  "totalPages": 1
+  ]
 }
 ```
+The per-game fields of a row (`movePlayed`, `evalLoss`, `mistakeSeverity`, `gameId` and the rest) describe its newest
+occurrence. `headlineBand` is the most severe band among the evaluated occurrences, or `null`. An undated occurrence
+has `playedAt: null` and sorts last.
 
 ---
 

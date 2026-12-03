@@ -3,6 +3,7 @@ package com.chessprobe.controller
 import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.Platform
 import com.chessprobe.domain.clustering.ClusterType
+import com.chessprobe.dto.ClusterFreshnessResponse
 import com.chessprobe.dto.ClusterMemberPositionsResponse
 import com.chessprobe.dto.RecurringDiscoveryJobResponse
 import com.chessprobe.dto.RecurringDiscoveryRequest
@@ -13,6 +14,7 @@ import com.chessprobe.service.AccountSelectionRequiredException
 import com.chessprobe.service.auth.AuthenticatedPrincipal
 import com.chessprobe.service.auth.UnauthenticatedException
 import com.chessprobe.service.weakness.RecurringWeaknessDiscoveryService
+import com.chessprobe.service.weakness.RecurringWeaknessQueryService
 import com.chessprobe.web.OptionalAuthenticatedPrincipal
 import com.chessprobe.web.SessionAuthenticationFilter
 import org.springframework.http.HttpStatus
@@ -38,6 +40,7 @@ import java.util.UUID
 @RequestMapping("/api/weaknesses/recurring")
 class RecurringWeaknessController(
     private val discoveryService: RecurringWeaknessDiscoveryService,
+    private val queryService: RecurringWeaknessQueryService,
     private val accountOwnershipService: AccountOwnershipService,
 ) {
     /**
@@ -102,9 +105,8 @@ class RecurringWeaknessController(
     }
 
     /**
-     * Returns the results of the account's last completed discovery job, ranked by recommendation priority
-     * within each cluster type, optionally limited to [clusterType]. Results are cached in memory only, so the
-     * list is empty when no job has completed since startup.
+     * Lists the account's recurring weaknesses from its active cluster snapshots, both types ranked together by mean
+     * mistake loss, optionally limited to [clusterType]. Empty when nothing has been built or no cluster qualifies.
      *
      * Signed-in callers select by an `accountId` they are connected to (403 otherwise, 404 if unknown; a
      * `username` gives 400 `ACCOUNT_SELECTION_REQUIRED`); guests select by Chess.com `username` (401 with an
@@ -120,17 +122,49 @@ class RecurringWeaknessController(
         principal: AuthenticatedPrincipal?,
     ): ResponseEntity<List<RecurringWeaknessResponse>> {
         val account = resolveAccount(accountId, username, principal)
-        val weaknesses = discoveryService.getLatestRecurringWeaknesses(account, clusterType)
-        return ResponseEntity.ok(weaknesses)
+        return ResponseEntity.ok(queryService.getRecurringWeaknesses(account, clusterType))
     }
 
     /**
-     * Pages through the account's occurrences of the cluster's member positions, with target and acceptable
+     * Which cluster types are built and how many analysed games are not yet in them; account selection and errors as
+     * [getRecurringWeaknesses].
+     */
+    @GetMapping("/freshness")
+    fun getFreshness(
+        @RequestParam(required = false) accountId: UUID?,
+        @RequestParam(required = false) username: String?,
+        @OptionalAuthenticatedPrincipal
+        @RequestAttribute(name = SessionAuthenticationFilter.PRINCIPAL_ATTRIBUTE, required = false)
+        principal: AuthenticatedPrincipal?,
+    ): ResponseEntity<ClusterFreshnessResponse> =
+        ResponseEntity.ok(queryService.getFreshness(resolveAccount(accountId, username, principal)))
+
+    /**
+     * The account's running discovery job, or 204 when none is running or the caller may not see it: a guest needs the
+     * job's token, a signed-in user must have started it or, for a guest job, be connected to the account. Account
+     * selection and errors as [getRecurringWeaknesses].
+     */
+    @GetMapping("/jobs/active")
+    fun getActiveJob(
+        @RequestParam(required = false) accountId: UUID?,
+        @RequestParam(required = false) username: String?,
+        @RequestHeader(name = GUEST_JOB_TOKEN_HEADER, required = false) guestAccessToken: String?,
+        @OptionalAuthenticatedPrincipal
+        @RequestAttribute(name = SessionAuthenticationFilter.PRINCIPAL_ATTRIBUTE, required = false)
+        principal: AuthenticatedPrincipal?,
+    ): ResponseEntity<RecurringDiscoveryJobResponse> {
+        val account = resolveAccount(accountId, username, principal)
+        val job = discoveryService.findActiveJob(account.id, principal?.appUserId, guestAccessToken, ownsAccount(principal))
+        return if (job == null) ResponseEntity.noContent().build() else ResponseEntity.ok(job)
+    }
+
+    /**
+     * Pages through the cluster's member positions, each with every occurrence and its target and acceptable
      * moves; [playableOnly] skips positions with no engine best move.
      *
      * Requires a session (401) connected to the cluster's account (403); the account is [accountId] or, when
      * omitted, the cluster's own. 404 when the cluster is missing, belongs to another account, or the account
-     * does not exist. 400 for a negative [page] or [size] outside 1..100.
+     * does not exist; 404 `CLUSTER_SUPERSEDED` when a rebuild replaced it. 400 for a negative [page] or [size] outside 1..100.
      */
     @GetMapping("/{clusterId}/positions")
     fun getClusterPositions(
@@ -154,7 +188,7 @@ class RecurringWeaknessController(
         }
 
         val targetAccountId =
-            accountId ?: discoveryService.getClusterAccountId(clusterId)
+            accountId ?: queryService.getClusterAccountId(clusterId)
                 ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "Cluster $clusterId not found")
 
         val account =
@@ -165,7 +199,7 @@ class RecurringWeaknessController(
             }
 
         val response =
-            discoveryService.getClusterPositions(
+            queryService.getClusterPositions(
                 clusterId = clusterId,
                 account = account,
                 page = page,

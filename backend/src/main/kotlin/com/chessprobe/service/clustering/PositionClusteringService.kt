@@ -12,9 +12,9 @@ import com.chessprobe.repository.ChessAccountRepository
 import com.chessprobe.repository.clustering.PositionClusterAssignmentRepository
 import com.chessprobe.repository.clustering.PositionClusterRepository
 import com.chessprobe.repository.clustering.PositionClusterSnapshotRepository
+import com.chessprobe.service.EngineAnalysisOrchestrator
 import com.chessprobe.service.similarity.PersonalDynamicCorpusProvider
 import com.chessprobe.service.similarity.PersonalPositionCorpusProvider
-import com.chessprobe.service.weakness.RecurringWeaknessDiscoveryService
 import com.chessprobe.similarity.DynamicInvertedIndex
 import com.chessprobe.similarity.PositionAnalysisOutcome
 import com.chessprobe.similarity.PositionDocument
@@ -26,7 +26,7 @@ import com.chessprobe.similarity.clustering.PositionClusterVector
 import com.chessprobe.similarity.clustering.PositionLeidenCommunityDetector
 import com.chessprobe.similarity.clustering.RelaxedMnnGraphBuilder
 import com.fasterxml.jackson.databind.ObjectMapper
-import org.springframework.context.annotation.Lazy
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
@@ -37,12 +37,17 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ln
 import kotlin.math.sqrt
 
+/** The (account, cluster type) generation lock is held by another run; nothing was started. */
+class ClusteringInProgressException(
+    message: String,
+) : IllegalStateException(message)
+
 /**
  * Generates and reads versioned per-account position cluster snapshots (structural or dynamic).
  *
  * Generation loads the account's positions, builds TF-IDF vectors, a relaxed MNN graph, Leiden communities and
  * centroid-pruned clusters, and persists the snapshot, clusters and assignments. A promoted snapshot becomes the
- * only ACTIVE one for its account and type and clears the recurring-weakness cache.
+ * only ACTIVE one for its account and type. Each snapshot records the games analysed when its generation started.
  */
 @Service
 class PositionClusteringService(
@@ -55,9 +60,8 @@ class PositionClusteringService(
     private val properties: PositionClusteringProperties,
     private val objectMapper: ObjectMapper,
     private val transactionManager: PlatformTransactionManager,
-    @Lazy
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private val recurringWeaknessDiscoveryService: RecurringWeaknessDiscoveryService? = null,
+    @Value("\${chess.analysis.min-occurrences:5}")
+    private val minOccurrences: Long = EngineAnalysisOrchestrator.DEFAULT_MIN_OCCURRENCES,
 ) {
     private data class AccountLockKey(
         val accountId: UUID,
@@ -85,7 +89,7 @@ class PositionClusteringService(
      *
      * The lock is per JVM only. Fails fast instead of waiting.
      *
-     * @throws IllegalStateException if a generation for the same account and type is already running.
+     * @throws ClusteringInProgressException if a generation for the same account and type is already running.
      */
     fun <T> withAccountLock(
         accountId: UUID,
@@ -94,7 +98,7 @@ class PositionClusteringService(
     ): T {
         val key = AccountLockKey(accountId, clusterType)
         if (!activeAccountLocks.add(key)) {
-            throw IllegalStateException(
+            throw ClusteringInProgressException(
                 "Clustering generation already in progress for account $accountId and cluster type $clusterType",
             )
         }
@@ -194,7 +198,10 @@ class PositionClusteringService(
                 resolution = properties.rbResolution,
                 centroidThreshold = properties.centroidThreshold,
             )
-        return snapshotRepository.save(snapshot)
+        val saved = snapshotRepository.save(snapshot)
+        // Recorded before positions are loaded, so a game analysed during the build still counts as new.
+        snapshotRepository.recordAnalyzedGames(saved.id, accountId, minOccurrences)
+        return saved
     }
 
     private fun publishEmptySnapshot(
@@ -203,19 +210,7 @@ class PositionClusteringService(
         promoteToActive: Boolean,
     ): PositionClusterSnapshot {
         val snapshot = snapshotRepository.findById(snapshotId).orElseThrow()
-        if (promoteToActive) {
-            snapshotRepository.updateStatusForAccountAndClusterType(
-                accountId = accountId,
-                clusterType = snapshot.clusterType,
-                oldStatus = PositionClusterSnapshotStatus.ACTIVE,
-                newStatus = PositionClusterSnapshotStatus.SUPERSEDED,
-                currentVersion = snapshot.snapshotVersion,
-            )
-            snapshot.status = PositionClusterSnapshotStatus.ACTIVE
-            recurringWeaknessDiscoveryService?.clearCache(accountId)
-        } else {
-            snapshot.status = PositionClusterSnapshotStatus.EXPERIMENTAL
-        }
+        promoteSnapshotIfRequested(snapshot, accountId, promoteToActive)
         snapshot.totalPositions = 0
         snapshot.clusterCount = 0
         snapshot.unassignedCount = 0
@@ -223,6 +218,20 @@ class PositionClusteringService(
         snapshot.eligiblePositionCount = 0
         snapshot.completedAt = Instant.now()
         return snapshotRepository.save(snapshot)
+    }
+
+    /**
+     * Makes each of [snapshotIds] (generated with `promoteToActive = false`) the ACTIVE snapshot of its account and
+     * type, superseding the previous ones, all in one transaction: either every one is promoted or none is.
+     */
+    fun promoteSnapshots(snapshotIds: List<UUID>) {
+        TransactionTemplate(transactionManager).executeWithoutResult {
+            snapshotIds.forEach { id ->
+                val snapshot = snapshotRepository.findById(id).orElseThrow()
+                promoteSnapshotIfRequested(snapshot, snapshot.accountId, true)
+                snapshotRepository.save(snapshot)
+            }
+        }
     }
 
     /**
@@ -511,7 +520,6 @@ class PositionClusteringService(
                 currentVersion = snapshot.snapshotVersion,
             )
             snapshot.status = PositionClusterSnapshotStatus.ACTIVE
-            recurringWeaknessDiscoveryService?.clearCache(accountId)
         } else {
             snapshot.status = PositionClusterSnapshotStatus.EXPERIMENTAL
         }

@@ -36,6 +36,7 @@ flowchart LR
     PuzzleController[PuzzleController] -.-> AccountOwnershipService[AccountOwnershipService]
     PuzzleEventController[PuzzleEventController] --> PuzzleSubmissionService[PuzzleSubmissionService]
     RecurringWeaknessController[RecurringWeaknessController] --> RecurringWeaknessDiscoveryService[RecurringWeaknessDiscoveryService]
+    RecurringWeaknessController[RecurringWeaknessController] --> RecurringWeaknessQueryService[RecurringWeaknessQueryService]
     RecurringWeaknessController[RecurringWeaknessController] --> AccountOwnershipService[AccountOwnershipService]
     SessionController[SessionController] --> IdentitySessionService[IdentitySessionService]
     SessionController[SessionController] --> SessionCookieWriter[SessionCookieWriter]

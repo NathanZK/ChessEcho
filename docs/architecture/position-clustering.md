@@ -4,9 +4,10 @@
 
 ChessProbe provides account-scoped offline position clustering to identify cohesive thematic position families from an account's historical games. It discovers recurring patterns across openings and middle-game structures where players repeatedly face tactical and positional challenges.
 
-The subsystem operates through two primary components:
+The subsystem operates through three primary components:
 1. **`PositionClusteringService`**: Decoupled graph construction, CWTS Leiden community detection, and centroid cohesion pruning supporting both `ClusterType.STRUCTURAL` and `ClusterType.DYNAMIC` clustering pipelines.
-2. **`RecurringWeaknessDiscoveryService`**: An asynchronous job coordinator managing background pipeline execution, cooperative cancellation, snapshot persistence, and analytical community profiling.
+2. **`RecurringWeaknessDiscoveryService`**: An asynchronous job coordinator that generates cluster snapshots in the background, with cooperative cancellation, and promotes them.
+3. **`RecurringWeaknessQueryService`**: Reads listed weaknesses, member positions and freshness from the `ACTIVE` snapshots and the account's current occurrences. Nothing is cached, so results survive restarts and imports.
 
 ---
 
@@ -76,48 +77,49 @@ To prevent loose cluster sprawl:
 %%{init: {"htmlLabels": false, "stateDiagram": {"htmlLabels": false}}}%%
 stateDiagram-v2
     [*] --> QUEUED: POST /api/weaknesses/recurring/discover
-    QUEUED --> RUNNING: Executor thread starts
-    RUNNING --> EVALUATING: Check qualifying positions
-    EVALUATING --> CLUSTERING: Invoke PositionClusteringService
-    CLUSTERING --> COMPLETED: Leiden & Profiling finish
-    
-    RUNNING --> CANCELLED: POST .../cancel (cooperative)
-    EVALUATING --> CANCELLED: POST .../cancel (cooperative)
-    CLUSTERING --> CANCELLED: POST .../cancel (cooperative)
-    
-    RUNNING --> FAILED: Unexpected exception
-    EVALUATING --> FAILED: Analysis exception
-    CLUSTERING --> FAILED: Clustering exception
-    
+    QUEUED --> PROCESSING: Executor thread starts
+    PROCESSING --> COMPLETED: Snapshots promoted
+
+    QUEUED --> CANCELLED: POST .../cancel
+    PROCESSING --> CANCELLED: POST .../cancel (cooperative)
+    PROCESSING --> FAILED: No type generated or reused, or promotion failed
+
     COMPLETED --> [*]
     CANCELLED --> [*]
     FAILED --> [*]
 ```
 
-### 3.1 Job Concurrency & Cancellation
-- `RecurringWeaknessDiscoveryService` maintains state in memory via `ConcurrentHashMap<UUID, DiscoveryJobState>`.
-- Only one active job is permitted per `ChessAccount` at a time. A concurrent duplicate request returns `409 DISCOVERY_JOB_CONFLICT`.
-- Cancelling a job that has already finished (completed, failed or cancelled) is a no-op success: it returns `200` with the job's unchanged terminal state.
-- Discovery reuses the account's `ACTIVE` snapshot, except an empty one (`totalPositions == 0`) once the account has occurrences: that snapshot is regenerated and supersedes it.
-- Jobs support cooperative cancellation (`cancellationRequested.set(true)`). Each pipeline phase checks the cancellation token between iterations to safely abort without database corruption.
+### 3.1 Job Concurrency, Rebuild & Cancellation
+- `RecurringWeaknessDiscoveryService` maintains jobs in memory via `ConcurrentHashMap<UUID, DiscoveryJobState>`; after a restart no job is reported running.
+- Only one active job is permitted per `ChessAccount` at a time. A concurrent duplicate request returns `409 DISCOVERY_JOB_CONFLICT`. `GET /jobs/active` returns the running job to a caller allowed to see it.
+- One job builds both cluster types unless `clusterType` is given. It reuses an `ACTIVE` snapshot unless `rebuild` is true, except an empty one (`totalPositions == 0`) once the account has occurrences.
+- Snapshots are generated unpromoted (`EXPERIMENTAL`) and promoted together, in one transaction, when the job completes. Until then, and after a failed or cancelled job, the previous snapshots stay served. A type whose generation fails is listed in `failedClusterTypes` and keeps its previous clusters.
+- Cancelling a job that has already finished is a no-op success: it returns `200` with the job's unchanged terminal state.
+- A cancelled or pre-empted job's generation runs to its end holding the per-account, per-type lock. A job started meanwhile waits for that lock, and stops waiting if it is cancelled. Unpromoted snapshots are not pruned.
 
-### 3.2 Community Weakness Profiling (`CommunityWeaknessService`)
-Once community clusters are identified, `CommunityWeaknessService` aggregates:
-1. **Decision Timing Profile**: Uses `DecisionTimingPolicy` to compute median decision time and percentage of moves classified as `NORMAL`, `EXTENDED`, and `SEVERE`.
-2. **Loss Metrics**: Aggregates mean evaluation loss and mistake frequencies.
-3. **Format Breakdown**: Partitions performance across Bullet, Blitz, Rapid, and Classical time controls.
+### 3.2 Freshness
+Each snapshot records the games that were analysed when its generation started (`position_cluster_snapshot_game`). A game is analysed when it has an occurrence and every position of it that qualifies for the engine (`chess.analysis.min-occurrences`) has an engine analysis. `GET /freshness` reports per type whether an `ACTIVE` snapshot exists and when it completed; once both exist, `newAnalyzedGames` counts analysed games the older one did not record. Imports and analyses never start clustering.
+
+### 3.3 Community Weakness Profiling (`CommunityWeaknessService`)
+Clusters of at least 10 positions seen in two or more games are listed. An **error** is an evaluated occurrence losing 0.30 pawns or more. Per cluster:
+1. **Rates**: inaccuracy, mistake and blunder shares of evaluated occurrences, and the four-band shares including good moves; both null when nothing is evaluated.
+2. **Cost**: `meanMistakeLoss` over errors and its band, `criticality`. Both types are ranked in one list by that loss (clusters without an error last), then total occurrences, then cluster id.
+3. **Decision time**: average per time control, classified by `DecisionTimingPolicy`.
+4. **Results**: wins, draws, losses and score rate over the distinct games, from the account's side (`GameOutcomeNormalizer`).
+5. **Positions**: how many member positions have an engine best move; the positions endpoint returns one row per position with every occurrence. A superseded cluster returns `404 CLUSTER_SUPERSEDED`.
 
 ---
 
 ## 4. Persistence Model
 
-The clustering subsystem persists entities to PostgreSQL across four tables in `V1__baseline.sql`:
+The clustering subsystem persists entities to PostgreSQL across five tables in `V1__baseline.sql`:
 
 ```mermaid
 %%{init: {"htmlLabels": false, "erDiagram": {"htmlLabels": false}}}%%
 erDiagram
     CHESS_ACCOUNT ||--o{ POSITION_CLUSTER_SNAPSHOT : owns
     POSITION_CLUSTER_SNAPSHOT ||--o{ POSITION_CLUSTER : contains
+    POSITION_CLUSTER_SNAPSHOT ||--o{ POSITION_CLUSTER_SNAPSHOT_GAME : records
     POSITION_CLUSTER ||--o{ POSITION_CLUSTER_ASSIGNMENT : assigns
     POSITION ||--o{ POSITION_CLUSTER_ASSIGNMENT : references
     POSITION ||--o{ POSITION_CONTINUATION_ARTIFACT : generates
@@ -136,6 +138,11 @@ erDiagram
         int eligible_position_count
         timestamp created_at
         timestamp completed_at
+    }
+
+    POSITION_CLUSTER_SNAPSHOT_GAME {
+        uuid snapshot_id PK_FK
+        uuid game_id PK_FK
     }
 
     POSITION_CLUSTER {
@@ -177,6 +184,7 @@ erDiagram
 ```
 
 - **`position_cluster_snapshot`**: Holds the versioned snapshot metadata, status (`GENERATING`, `ACTIVE`, `SUPERSEDED`, `EXPERIMENTAL`, `FAILED`), coverage telemetry (`analyzed_position_count`, `eligible_position_count`, `total_positions`), and configuration parameters.
+- **`position_cluster_snapshot_game`**: The games analysed when the snapshot's generation started; the baseline for freshness.
 - **`position_cluster`**: Represents an individual cohesive cluster with its JSON centroid vector and size metrics.
 - **`position_cluster_assignment`**: Maps individual `Position` records to clusters, recording centroid similarity, assignment status (`ASSIGNED`, `OUTLIER_EVICTED`, `ISOLATE`), and explicit `isolation_reason` (`ZERO_TOKENS`, `OUTLIER_EVICTION`, `INCOMPLETE_RESOLUTION`, `UNANALYZED`, `PENDING`, `FAILED`, `GRAPH_ISOLATE`).
 - **`position_continuation_artifact`**: Persists decoupled, precomputed nominal depth-10 MultiPV-1 principal variations and quiescence extensions. It supports atomic claiming, lease renewal, fenced completion, and bounded retries. Multiple configurations coexist safely under compound unique key `(position_id, config_hash)`.

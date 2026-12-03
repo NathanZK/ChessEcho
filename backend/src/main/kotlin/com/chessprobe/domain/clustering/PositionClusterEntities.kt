@@ -1,13 +1,16 @@
 package com.chessprobe.domain.clustering
 
 import com.chessprobe.domain.continuation.TerminationReason
+import jakarta.persistence.CollectionTable
 import jakarta.persistence.Column
+import jakarta.persistence.ElementCollection
 import jakarta.persistence.Embeddable
 import jakarta.persistence.EmbeddedId
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
+import jakarta.persistence.JoinColumn
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import org.hibernate.annotations.JdbcTypeCode
@@ -69,6 +72,7 @@ enum class PositionClusterAssignmentStatus {
  * counts positions whose continuation was evaluated (with or without tokens, or incomplete) and
  * [eligiblePositionCount] those evaluated with or without tokens; for STRUCTURAL, both equal [totalPositions].
  * [completedAt] is when generation finished or failed; null while GENERATING.
+ * [analyzedGameIds] are the account's games that were analysed when generation started.
  */
 @Entity
 @Table(
@@ -121,6 +125,10 @@ class PositionClusterSnapshot(
     var completedAt: Instant? = null,
     @Column(name = "error_message")
     var errorMessage: String? = null,
+    @ElementCollection
+    @CollectionTable(name = "position_cluster_snapshot_game", joinColumns = [JoinColumn(name = "snapshot_id")])
+    @Column(name = "game_id", nullable = false)
+    val analyzedGameIds: MutableSet<UUID> = mutableSetOf(),
 )
 
 /**

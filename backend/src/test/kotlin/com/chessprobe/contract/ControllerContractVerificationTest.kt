@@ -64,6 +64,7 @@ class ControllerContractVerificationTest {
     private val accountOwnershipService: AccountOwnershipService = mock()
     private val weaknessCalculationService: WeaknessCalculationService = mock()
     private val discoveryService: RecurringWeaknessDiscoveryService = mock()
+    private val queryService: com.chessprobe.service.weakness.RecurringWeaknessQueryService = mock()
     private val longDecisionService: LongDecisionService = mock()
 
     private val fenPositionValidator = FenPositionValidator()
@@ -100,6 +101,7 @@ class ControllerContractVerificationTest {
         val recurringWeaknessController =
             RecurringWeaknessController(
                 discoveryService = discoveryService,
+                queryService = queryService,
                 accountOwnershipService = accountOwnershipService,
             )
         val longDecisionController =
@@ -349,10 +351,10 @@ class ControllerContractVerificationTest {
         val accountId = UUID.randomUUID()
         val account = ChessAccount(id = accountId, platform = "CHESS_COM", username = "player1")
 
-        whenever(discoveryService.getClusterAccountId(clusterId)).thenReturn(accountId)
+        whenever(queryService.getClusterAccountId(clusterId)).thenReturn(accountId)
         whenever(accountOwnershipService.resolvePrivateRead(eq(accountId), any())).thenReturn(account)
         whenever(
-            discoveryService.getClusterPositions(
+            queryService.getClusterPositions(
                 clusterId = eq(clusterId),
                 account = eq(account),
                 page = eq(0),

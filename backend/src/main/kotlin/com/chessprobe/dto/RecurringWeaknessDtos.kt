@@ -2,108 +2,31 @@ package com.chessprobe.dto
 
 import com.chessprobe.domain.DecisionSeverity
 import com.chessprobe.domain.EvaluationLossSeverity
+import com.chessprobe.domain.TimeControl
 import com.chessprobe.domain.clustering.ClusterType
 import com.fasterxml.jackson.annotation.JsonInclude
 import java.time.Instant
-import java.time.LocalDate
-import java.time.YearMonth
-import java.time.ZoneOffset
 import java.util.UUID
 
 /**
- * Body of `POST /api/weaknesses/recurring/discover`: selects the account and filters for a discovery job.
+ * Body of `POST /api/weaknesses/recurring/discover`: selects the account and what to build.
  *
- * [timeControls] are time-control names, matched case-insensitively against [ALLOWED_TIME_CONTROLS].
- * [minEvalLoss] (non-negative) keeps only clusters with an occurrence losing at least this many pawns. [fromDate]
- * and the inclusive [toDate] bound the games, each as `YYYY-MM`, `YYYY-MM-DD` or an ISO instant, in UTC.
+ * Without [clusterType] both types are built. Without [rebuild] a type that already has an active snapshot is reused;
+ * with it the targeted types are generated again and replace the old clusters only once the job completes.
  */
 data class RecurringDiscoveryRequest(
     val accountId: UUID? = null,
     val username: String? = null,
     val clusterType: ClusterType? = null,
-    val timeControls: List<String> = listOf("RAPID", "BLITZ", "BULLET"),
-    val minMistakeSeverity: EvaluationLossSeverity? = null,
-    val minEvalLoss: Double? = null,
-    val fromDate: String? = null,
-    val toDate: String? = null,
-) {
-    /**
-     * Throws [IllegalArgumentException] for a negative [minEvalLoss], an unknown time control, or a [fromDate] after
-     * [toDate]; dates that cannot be parsed are not rejected here.
-     */
-    fun validate() {
-        if (minEvalLoss != null) {
-            require(minEvalLoss >= 0.0) { "minEvalLoss must be non-negative: $minEvalLoss" }
-        }
-        val invalidControls = timeControls.filter { it.uppercase() !in ALLOWED_TIME_CONTROLS }
-        require(invalidControls.isEmpty()) {
-            "Invalid time controls: $invalidControls. Allowed: $ALLOWED_TIME_CONTROLS"
-        }
-        if (!fromDate.isNullOrBlank() && !toDate.isNullOrBlank()) {
-            val from = parseDateBoundary(fromDate, isEnd = false)
-            val to = parseDateBoundary(toDate, isEnd = true)
-            if (from != null && to != null) {
-                require(!from.isAfter(to)) { "fromDate must not be after toDate: $fromDate > $toDate" }
-            }
-        }
-    }
-
-    /** Validation inputs for [validate]: the accepted time-control names and the date-boundary parser. */
-    companion object {
-        val ALLOWED_TIME_CONTROLS = setOf("RAPID", "BLITZ", "BULLET", "CLASSICAL")
-
-        /**
-         * Parses [dateStr] as `YYYY-MM`, `YYYY-MM-DD` or an ISO instant, in UTC.
-         *
-         * With [isEnd], a month or day resolves to its last second (23:59:59); otherwise to its first instant. Returns
-         * `null` when the value cannot be parsed.
-         */
-        fun parseDateBoundary(
-            dateStr: String,
-            isEnd: Boolean,
-        ): Instant? =
-            runCatching {
-                val trimmed = dateStr.trim()
-                when {
-                    trimmed.length == 7 -> {
-                        val ym = YearMonth.parse(trimmed)
-                        if (isEnd) {
-                            ym
-                                .atEndOfMonth()
-                                .atTime(23, 59, 59)
-                                .atZone(ZoneOffset.UTC)
-                                .toInstant()
-                        } else {
-                            ym
-                                .atDay(1)
-                                .atStartOfDay()
-                                .toInstant(ZoneOffset.UTC)
-                        }
-                    }
-                    trimmed.length == 10 -> {
-                        val ld = LocalDate.parse(trimmed)
-                        if (isEnd) {
-                            ld
-                                .atTime(23, 59, 59)
-                                .atZone(ZoneOffset.UTC)
-                                .toInstant()
-                        } else {
-                            ld
-                                .atStartOfDay()
-                                .toInstant(ZoneOffset.UTC)
-                        }
-                    }
-                    else -> Instant.parse(trimmed)
-                }
-            }.getOrNull()
-    }
-}
+    val rebuild: Boolean = false,
+)
 
 /**
  * State of a recurring-weakness discovery job, returned when it starts, when polled and when cancelled.
  *
  * [status] is a [com.chessprobe.domain.DiscoveryJobStatus] name and [stage] a [com.chessprobe.domain.DiscoveryStage]
  * name; [progressPercent] runs from 0 to 100. [warningMessage] is set when the job completed on partial data.
+ * [failedClusterTypes] lists the types whose clusters this job could not replace; they keep their previous ones.
  */
 data class RecurringDiscoveryJobResponse(
     val jobId: UUID,
@@ -115,6 +38,7 @@ data class RecurringDiscoveryJobResponse(
     val warningMessage: String? = null,
     val createdAt: Instant,
     val updatedAt: Instant,
+    val failedClusterTypes: List<ClusterType> = emptyList(),
     /**
      * Returned only in the response that starts a guest job. The guest sends it back in the
      * `X-Discovery-Job-Token` header to poll or cancel that job.
@@ -131,34 +55,95 @@ data class RecurringDiscoveryJobResponse(
  * A recurring weakness (a cluster of similar positions where the user errs), as listed by
  * `GET /api/weaknesses/recurring`.
  *
- * The map-valued fields are keyed by enum name: [evalLossDistribution] and [evalLossPercentages] by
- * [EvaluationLossSeverity].
+ * An error is an evaluated occurrence losing 0.30 pawns or more; [mistakeCount] counts them. The map-valued fields
+ * are keyed by [EvaluationLossSeverity] name: [evalLossDistribution] holds occurrence counts, `UNEVALUATED` included,
+ * and [evalLossPercentages] the four evaluated bands as percentages (0-100, unrounded) of [evaluatedOccurrences].
+ * [meanMistakeLoss] is the mean loss of the errors, in pawns, and [criticality] its band; both are null without an
+ * error. [rates] and [evalLossPercentages] are null when nothing is evaluated. [playablePositionCount] counts member
+ * positions with an engine best move.
  */
 data class RecurringWeaknessResponse(
     val clusterId: UUID,
     val clusterType: ClusterType,
-    val recommendationPriority: Double,
     val representativeFen: String,
     val memberPositionCount: Int,
     val totalOccurrences: Int,
     val distinctGamesCount: Int,
     val mistakeCount: Int,
-    val mistakeFrequency: Double,
-    val blunderRate: Double,
+    val rates: ErrorRates?,
     val evaluatedOccurrences: Int,
     val unevaluatedOccurrences: Int,
     val evalLossDistribution: Map<String, Int>,
-    val evalLossPercentages: Map<String, Double>,
-    val timingProfile: Map<String, Int>,
+    val evalLossPercentages: Map<String, Double>?,
+    val meanMistakeLoss: Double?,
+    val criticality: EvaluationLossSeverity?,
+    val timeControlDecisionStats: List<TimeControlDecisionStats>,
+    val playablePositionCount: Int,
+    val results: ClusterResults,
     val formatBreakdown: Map<String, Int>,
 )
 
 /**
- * One occurrence of a cluster member position in the user's games.
+ * Share of evaluated occurrences in each error band, as percentages from 0 to 100, unrounded: [inaccuracy] loses 0.30
+ * to under 0.80 pawns, [mistake] 0.80 to under 1.50 and [blunder] 1.50 or more.
+ */
+data class ErrorRates(
+    val inaccuracy: Double,
+    val mistake: Double,
+    val blunder: Double,
+)
+
+/**
+ * Think time in one time control. [occurrences] counts those with a clock reading, [averageDecisionTimeMs] is their
+ * mean in milliseconds and [decisionSeverity] classifies that mean.
+ */
+data class TimeControlDecisionStats(
+    val timeControl: TimeControl,
+    val occurrences: Int,
+    val averageDecisionTimeMs: Long,
+    val decisionSeverity: DecisionSeverity,
+)
+
+/**
+ * Results, from the account's side, of the games where any member position occurred, each game counted once; games
+ * without a usable result are left out. [scoreRate] is wins plus half the draws as a percentage (0-100), or null when
+ * no game has a result.
+ */
+data class ClusterResults(
+    val wins: Int,
+    val draws: Int,
+    val losses: Int,
+    val scoreRate: Double?,
+)
+
+/**
+ * Whether one cluster type has an active snapshot ([built], even with no cluster of the minimum size) and when it
+ * completed.
+ */
+data class ClusterTypeFreshness(
+    val built: Boolean,
+    val completedAt: Instant?,
+)
+
+/**
+ * How current an account's clusters are. [built] is true only when every type is built; [completedAt] is then the
+ * older completion time and [newAnalyzedGames] the analysed games not included in that older snapshot. Both are null
+ * otherwise.
+ */
+data class ClusterFreshnessResponse(
+    val types: Map<ClusterType, ClusterTypeFreshness>,
+    val built: Boolean,
+    val completedAt: Instant?,
+    val newAnalyzedGames: Int?,
+)
+
+/**
+ * One member position of a cluster, with every time the user played it.
  *
- * [evalLoss] is the loss against the engine's best move, in pawns (`null` when not evaluated). [decisionTimeMs] is
- * the time spent on the move in milliseconds (`null` when the clock data is missing). [moveNumber] is the full-move
- * number derived from [plyNumber].
+ * [occurrences] is newest first, undated last, and holds [occurrenceCount] entries. [headlineBand] is the most severe
+ * band among the evaluated ones (null when none is evaluated). [movePlayed], [evalLoss], [mistakeSeverity],
+ * [decisionTimeMs], [gameId] and the other per-game fields describe the newest occurrence. Losses are in pawns,
+ * [decisionTimeMs] in milliseconds, and [moveNumber] is the full-move number derived from [plyNumber].
  */
 data class ClusterMemberPositionDto(
     val positionId: UUID,
@@ -176,11 +161,29 @@ data class ClusterMemberPositionDto(
     val platformGameId: String,
     val plyNumber: Int,
     val moveNumber: Int = (plyNumber + 1) / 2,
+    val occurrenceCount: Int = 1,
+    val lastPlayedAt: Instant? = null,
+    val headlineBand: EvaluationLossSeverity? = null,
+    val occurrences: List<ClusterOccurrenceDto> = emptyList(),
+)
+
+/**
+ * One time a member position was played. [playedAt] is null when the game has no date, [evalLoss] (pawns) null when
+ * the move is not evaluated, in which case [severity] is `UNEVALUATED`.
+ */
+data class ClusterOccurrenceDto(
+    val gameId: UUID,
+    val platformGameId: String,
+    val plyNumber: Int,
+    val playedAt: Instant?,
+    val movePlayed: String,
+    val evalLoss: Double?,
+    val severity: EvaluationLossSeverity,
 )
 
 /**
  * One page of a cluster's member positions, from `GET /api/weaknesses/recurring/{clusterId}/positions`; [page] is
- * zero-based.
+ * zero-based and [totalElements] counts positions.
  */
 data class ClusterMemberPositionsResponse(
     val page: Int,

@@ -3,16 +3,11 @@ package com.chessprobe.service.weakness
 import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.DiscoveryJobStatus
 import com.chessprobe.dto.RecurringDiscoveryRequest
-import com.chessprobe.repository.EngineAnalysisRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
-import com.chessprobe.repository.clustering.PositionClusterAssignmentRepository
-import com.chessprobe.repository.clustering.PositionClusterRepository
 import com.chessprobe.repository.clustering.PositionClusterSnapshotRepository
 import com.chessprobe.service.ForbiddenAccountException
 import com.chessprobe.service.auth.UnauthenticatedException
-import com.chessprobe.service.clustering.CommunityWeaknessService
 import com.chessprobe.service.clustering.PositionClusteringService
-import com.chessprobe.service.similarity.SimilarityConcurrencyManager
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -27,12 +22,7 @@ class RecurringWeaknessDiscoveryJobAccessTest {
     private val service =
         RecurringWeaknessDiscoveryService(
             occurrenceRepository = mock(PositionOccurrenceRepository::class.java),
-            engineAnalysisRepository = mock(EngineAnalysisRepository::class.java),
             snapshotRepository = mock(PositionClusterSnapshotRepository::class.java),
-            clusterRepository = mock(PositionClusterRepository::class.java),
-            assignmentRepository = mock(PositionClusterAssignmentRepository::class.java),
-            communityWeaknessService = mock(CommunityWeaknessService::class.java),
-            concurrencyManager = mock(SimilarityConcurrencyManager::class.java),
             clusteringService = mock(PositionClusteringService::class.java),
         )
 

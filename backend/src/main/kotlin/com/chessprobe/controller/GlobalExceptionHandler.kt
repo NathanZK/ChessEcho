@@ -15,6 +15,7 @@ import com.chessprobe.service.auth.DuplicateRegistrationException
 import com.chessprobe.service.auth.InvalidCredentialsException
 import com.chessprobe.service.auth.TooManyAuthAttemptsException
 import com.chessprobe.service.auth.UnauthenticatedException
+import com.chessprobe.service.weakness.ClusterSupersededException
 import com.chessprobe.service.weakness.DiscoveryJobConflictException
 import com.chessprobe.web.CsrfException
 import org.springframework.dao.DataIntegrityViolationException
@@ -96,6 +97,13 @@ class GlobalExceptionHandler {
         ResponseEntity
             .status(HttpStatus.NOT_FOUND)
             .body(ErrorResponse(error = "NOT_FOUND", details = listOf(ex.message ?: "Resource not found")))
+
+    /** 404 `CLUSTER_SUPERSEDED` when a rebuild replaced the requested cluster, so the client can reload the library. */
+    @ExceptionHandler(ClusterSupersededException::class)
+    fun handleClusterSuperseded(ex: ClusterSupersededException): ResponseEntity<ErrorResponse> =
+        ResponseEntity
+            .status(HttpStatus.NOT_FOUND)
+            .body(ErrorResponse(error = "CLUSTER_SUPERSEDED", details = listOf(requireNotNull(ex.message))))
 
     /** 404 `ACCOUNT_NOT_FOUND`. */
     @ExceptionHandler(AccountNotFoundException::class)
