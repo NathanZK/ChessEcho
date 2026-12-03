@@ -2,7 +2,7 @@
 
 # Database schema reference (generated)
 
-23 tables and 48 explicit indexes, after applying in Flyway order: [`V1__baseline.sql`](../../backend/src/main/resources/db/migration/V1__baseline.sql).
+23 tables and 49 explicit indexes, after applying in Flyway order: [`V1__baseline.sql`](../../backend/src/main/resources/db/migration/V1__baseline.sql).
 Implicit indexes created by `PRIMARY KEY` and `UNIQUE` constraints are not listed separately.
 Design rationale for the schema is documented by hand in the [backend architecture guide](../architecture/backend-architecture.md).
 
@@ -469,8 +469,12 @@ Indexes:
 |---|---|---|---|---|
 | `id` | `UUID` | no |  | PK |
 | `puzzle_id` | `VARCHAR(255)` | no |  |  |
+| `position_hash` | `VARCHAR(255)` | no |  |  |
+| `player_color` | `VARCHAR(10)` | no |  |  |
+| `solved` | `BOOLEAN` | no |  |  |
+| `hint_used` | `BOOLEAN` | no | `FALSE` |  |
 | `mode` | `VARCHAR(50)` | no |  |  |
-| `elapsed_ms` | `BIGINT` | no |  |  |
+| `elapsed_ms` | `BIGINT` | yes |  |  |
 | `allowed_ms` | `BIGINT` | yes |  |  |
 | `outcome` | `VARCHAR(50)` | no |  |  |
 | `chess_account_id` | `UUID` | yes |  | FK → `chess_account.id` (ON DELETE SET NULL) |
@@ -479,8 +483,9 @@ Indexes:
 
 Constraints:
 
-- column `mode`: `CHECK (mode IN ('STOPWATCH', 'COUNTDOWN'))`
-- column `elapsed_ms`: `CHECK (elapsed_ms >= 0)`
+- column `player_color`: `CHECK (player_color IN ('WHITE', 'BLACK'))`
+- column `mode`: `CHECK (mode IN ('STOPWATCH', 'COUNTDOWN', 'OFF'))`
+- column `elapsed_ms`: `CHECK (elapsed_ms IS NULL OR elapsed_ms >= 0)`
 - column `allowed_ms`: `CHECK (allowed_ms IS NULL OR allowed_ms >= 0)`
 - column `outcome`: `CHECK (outcome IN ('SUBMITTED', 'EXPIRED', 'CANCELLED'))`
 - `FOREIGN KEY (chess_account_id) REFERENCES chess_account(id) ON DELETE SET NULL`
@@ -489,6 +494,7 @@ Constraints:
 Indexes:
 
 - `idx_puzzle_id`: `(puzzle_id)`
+- `idx_training_attempt_position`: `(app_user_id, position_hash, player_color)`
 - `idx_account_id`: `(chess_account_id)`
 - `idx_created_at`: `(created_at)`
 

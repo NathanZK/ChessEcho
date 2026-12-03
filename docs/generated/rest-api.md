@@ -2,7 +2,7 @@
 
 # REST API reference (generated)
 
-35 endpoint mappings across 17 `@RestController` classes, extracted from the controller source.
+36 endpoint mappings across 17 `@RestController` classes, extracted from the controller source.
 This lists what the code maps; behaviour and access rules are documented by hand in
 [`API_CONTRACT.md`](../../API_CONTRACT.md) and the [backend architecture guide](../architecture/backend-architecture.md).
 
@@ -38,6 +38,7 @@ CSRF and filter rules are not visible here.
 | GET | `/api/progress/weaknesses/{clusterId}` | [PracticeProgressController](#practiceprogresscontroller) |
 | GET | `/api/puzzles` | [PuzzleController](#puzzlecontroller) |
 | POST | `/api/puzzles/attempt` | [PuzzleController](#puzzlecontroller) |
+| GET | `/api/puzzles/attempt-count` | [PuzzleEventController](#puzzleeventcontroller) |
 | GET | `/api/puzzles/continuation` | [PuzzleController](#puzzlecontroller) |
 | GET | `/api/puzzles/evaluate-move` | [PuzzleController](#puzzlecontroller) |
 | POST | `/api/puzzles/events` | [PuzzleEventController](#puzzleeventcontroller) |
@@ -166,7 +167,7 @@ Source: [`backend/src/main/kotlin/com/chessprobe/controller/PuzzleController.kt`
 
 | Method | Path | Handler | Parameters | Request body | Response | Session |
 |---|---|---|---|---|---|---|
-| GET | `/api/puzzles` | `getPuzzles` | query `platform` (Platform, optional)<br>query `username` (String, optional)<br>query `accountId` (UUID, optional)<br>query `playerColor` (PlayerColor)<br>query `minEvalLoss` (Double, optional)<br>query `minMistakeCount` (Int, optional, default `3`)<br>query `limit` (Int, optional, default `5`)<br>query `page` (Int, optional, default `0`) |  | ResponseEntity&lt;List&lt;[PuzzleResponse](#puzzleresponse)&gt;&gt; | optional |
+| GET | `/api/puzzles` | `getPuzzles` | query `platform` (Platform, optional)<br>query `username` (String, optional)<br>query `accountId` (UUID, optional)<br>query `playerColor` (PlayerColor, optional)<br>query `clusterId` (UUID, optional)<br>query `clusterType` (ClusterType, optional)<br>query `tag` (List<PuzzleTag>, optional)<br>query `timeControl` (TimeControl, optional)<br>query `minMistakeCount` (Int, optional, default `0`)<br>query `limit` (Int, optional, default `5`)<br>query `page` (Int, optional, default `0`)<br>query `queueStartedAt` (Instant, optional) |  | ResponseEntity&lt;List&lt;[PuzzleResponse](#puzzleresponse)&gt;&gt; | optional |
 | GET | `/api/puzzles/continuation` | `getContinuation` | query `fen` (String)<br>query `mode` (ContinuationMode, optional, default `ENGINE`) |  | ResponseEntity&lt;[ContinuationResponse](#continuationresponse)&gt; | not bound |
 | GET | `/api/puzzles/evaluate-move` | `evaluateMove` | query `fen` (String)<br>query `move` (String) |  | ResponseEntity&lt;[MoveEvaluationResponse](#moveevaluationresponse)&gt; | not bound |
 | POST | `/api/puzzles/attempt` | `submitTrainingAttempt` |  | [TrainingAttemptRequest](#trainingattemptrequest) | ResponseEntity&lt;[TrainingAttemptResponse](#trainingattemptresponse)&gt; | optional |
@@ -178,6 +179,7 @@ Source: [`backend/src/main/kotlin/com/chessprobe/controller/PuzzleEventControlle
 | Method | Path | Handler | Parameters | Request body | Response | Session |
 |---|---|---|---|---|---|---|
 | GET | `/api/puzzles/{positionId}/attempt-count` | `count` | path `positionId` (UUID)<br>query `accountId` (UUID)<br>query `playerColor` (String) |  | [PuzzleAttemptCountResponse](#puzzleattemptcountresponse) | required |
+| GET | `/api/puzzles/attempt-count` | `countByFen` | query `fen` (String)<br>query `playerColor` (String) |  | [PuzzleAttemptCountResponse](#puzzleattemptcountresponse) | required |
 | POST | `/api/puzzles/events` | `record` |  | [PuzzleEventRequest](#puzzleeventrequest) | ResponseEntity&lt;*&gt; | required |
 
 ### RecurringWeaknessController
@@ -935,6 +937,8 @@ Values: `IMPROVING`, `STEADY`, `WORSE`, `INSUFFICIENT_DATA`
 |---|---|---|---|---|
 | `solvedCount` | Long | no |  |  |
 | `failedCount` | Long | no |  |  |
+| `bestSolvedMs` | Long? | yes |  |  |
+| `lastSolvedMs` | Long? | yes |  |  |
 
 ### PuzzleEventRequest
 
@@ -958,7 +962,7 @@ Values: `IMPROVING`, `STEADY`, `WORSE`, `INSUFFICIENT_DATA`
 | `puzzleId` | UUID | no |  |  |
 | `fen` | String | no |  |  |
 | `playerColor` | String | no |  |  |
-| `targetMove` | String? | yes |  |  |
+| `targetMove` | String | no |  |  |
 | `acceptableMoves` | List&lt;[AcceptableMove](#acceptablemove)&gt; | no |  |  |
 | `movesPlayed` | List&lt;[MoveBreakdown](#movebreakdown)&gt; | no |  |  |
 | `priority` | Double | no |  |  |
@@ -967,10 +971,27 @@ Values: `IMPROVING`, `STEADY`, `WORSE`, `INSUFFICIENT_DATA`
 | `mistakeRate` | Double | no |  |  |
 | `evalCp` | Int? | yes | yes |  |
 | `gameUrls` | List&lt;String&gt; | no | yes |  |
-| `recommendationPriority` | Double | no |  |  |
-| `objectiveEvidenceState` | [ObjectiveEvidenceState](#objectiveevidencestate) | no |  |  |
-| `evidenceCombination` | [EvidenceCombination](#evidencecombination)? | yes |  |  |
-| `practicalEvidence` | [PracticalEvidenceResponse](#practicalevidenceresponse) | no |  |  |
+| `weakness` | [PuzzleWeakness](#puzzleweakness) | no |  |  |
+| `tags` | List&lt;[PuzzleTag](#puzzletag)&gt; | no |  |  |
+
+### PuzzleTag
+
+`enum class` in [`backend/src/main/kotlin/com/chessprobe/dto/PuzzleResponse.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/PuzzleResponse.kt)
+
+Values: `LOSS`, `DECISION_TIME`
+
+### PuzzleWeakness
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/PuzzleResponse.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/PuzzleResponse.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `clusterId` | UUID | no |  |  |
+| `clusterType` | [ClusterType](#clustertype) | no |  |  |
+| `rank` | Int | no |  |  |
+| `criticality` | [EvaluationLossSeverity](#evaluationlossseverity)? | yes |  |  |
+| `puzzleCount` | Int | no |  |  |
+| `indexInWeakness` | Int | no |  |  |
 
 ### RecurringDiscoveryJobResponse
 
@@ -1145,10 +1166,15 @@ Values: `RAPID`, `BLITZ`, `BULLET`, `CLASSICAL`
 | `attemptId` | UUID | no |  |  |
 | `puzzleId` | String | no |  |  |
 | `mode` | String | no |  |  |
-| `elapsedMs` | Long | no |  |  |
+| `elapsedMs` | Long? | yes | yes |  |
 | `allowedMs` | Long? | yes | yes |  |
 | `outcome` | String | no |  |  |
 | `accountId` | UUID? | yes | yes |  |
+| `solved` | Boolean? | yes | yes |  |
+| `positionId` | UUID? | yes | yes |  |
+| `fen` | String? | yes | yes |  |
+| `playerColor` | String? | yes | yes |  |
+| `hintUsed` | Boolean | no | yes |  |
 
 ### TrainingAttemptResponse
 
@@ -1159,10 +1185,12 @@ Values: `RAPID`, `BLITZ`, `BULLET`, `CLASSICAL`
 | `attemptId` | UUID | no |  |  |
 | `puzzleId` | String | no |  |  |
 | `mode` | String | no |  |  |
-| `elapsedMs` | Long | no |  |  |
+| `elapsedMs` | Long? | yes |  |  |
 | `allowedMs` | Long? | yes | yes |  |
 | `outcome` | String | no |  |  |
 | `recordedAt` | Instant | no |  |  |
+| `solved` | Boolean | no |  |  |
+| `hintUsed` | Boolean | no |  |  |
 
 ### WeaknessResponse
 

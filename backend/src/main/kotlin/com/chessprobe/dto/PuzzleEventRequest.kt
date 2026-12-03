@@ -24,8 +24,13 @@ data class PuzzleSubmissionReceipt(
     val submissionId: UUID,
 )
 
-/** Body of `GET /api/puzzles/{positionId}/attempt-count`: the user's solved and failed submissions for the position. */
+/**
+ * Body of both attempt-count reads: the user's solved and failed attempts at one position and colour, with the
+ * fastest and the most recent solve time in milliseconds (`null` when no solve was timed).
+ */
 data class PuzzleAttemptCountResponse(
     val solvedCount: Long,
     val failedCount: Long,
+    val bestSolvedMs: Long?,
+    val lastSolvedMs: Long?,
 )

@@ -421,8 +421,13 @@ CREATE UNIQUE INDEX uk_puzzle_event_user_submission
 CREATE TABLE training_attempt (
     id UUID PRIMARY KEY,
     puzzle_id VARCHAR(255) NOT NULL,
-    mode VARCHAR(50) NOT NULL CHECK (mode IN ('STOPWATCH', 'COUNTDOWN')),
-    elapsed_ms BIGINT NOT NULL CHECK (elapsed_ms >= 0),
+    -- GameParserService.generateHash of the position, so typed-in and stored positions share one key (#906).
+    position_hash VARCHAR(255) NOT NULL,
+    player_color VARCHAR(10) NOT NULL CHECK (player_color IN ('WHITE', 'BLACK')),
+    solved BOOLEAN NOT NULL,
+    hint_used BOOLEAN NOT NULL DEFAULT FALSE,
+    mode VARCHAR(50) NOT NULL CHECK (mode IN ('STOPWATCH', 'COUNTDOWN', 'OFF')),
+    elapsed_ms BIGINT CHECK (elapsed_ms IS NULL OR elapsed_ms >= 0),
     allowed_ms BIGINT CHECK (allowed_ms IS NULL OR allowed_ms >= 0),
     outcome VARCHAR(50) NOT NULL CHECK (outcome IN ('SUBMITTED', 'EXPIRED', 'CANCELLED')),
     chess_account_id UUID,
@@ -434,6 +439,7 @@ CREATE TABLE training_attempt (
 );
 
 CREATE INDEX idx_puzzle_id ON training_attempt (puzzle_id);
+CREATE INDEX idx_training_attempt_position ON training_attempt (app_user_id, position_hash, player_color);
 CREATE INDEX idx_account_id ON training_attempt (chess_account_id);
 CREATE INDEX idx_created_at ON training_attempt (created_at);
 

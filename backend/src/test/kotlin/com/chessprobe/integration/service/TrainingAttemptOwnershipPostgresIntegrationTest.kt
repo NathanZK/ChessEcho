@@ -23,6 +23,8 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlin.test.assertEquals
 
+private const val FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+
 /** #862: a client-chosen attempt id never lets one owner overwrite another owner's training attempt. */
 @SpringBootTest
 @Testcontainers
@@ -49,6 +51,9 @@ class TrainingAttemptOwnershipPostgresIntegrationTest {
     ) = TrainingAttemptRequest(
         attemptId = attemptId,
         puzzleId = "puzzle-1",
+        solved = true,
+        fen = FEN,
+        playerColor = "WHITE",
         mode = "STOPWATCH",
         elapsedMs = elapsedMs,
         outcome = outcome,

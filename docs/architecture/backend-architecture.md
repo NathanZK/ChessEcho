@@ -227,20 +227,24 @@ default.
 %%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false, "diagramPadding": 120}}}%%
 flowchart TB
     WeaknessRoute["GET /api/positions/<br/>weaknesses"] --> Weakness[WeaknessCalculationService]
-    PuzzleRoute[GET /api/puzzles] --> Weakness
+    PuzzleRoute[GET /api/puzzles] --> Queue[ClusterPuzzleService]
+    Clusters[("Active cluster<br/>snapshots")] --> Recurring[RecurringWeaknessQueryService]
+    Occurrences --> Recurring
+    Evaluations --> Recurring
+    Recurring --> Queue
     Occurrences[("PositionOccurrence<br/>and Game")] --> Weakness
     Evaluations[("EngineAnalysis<br/>and MoveEvaluation")] --> Weakness
     Events[("User-scoped<br/>scheduling events")] --> Schedule["Adaptive scheduling<br/>(puzzles only)"]
+    Schedule --> Queue
     Weakness --> WeaknessResponse["200 WeaknessResponse<br/>list"]
-    Weakness --> Puzzles[PuzzleResponse mapping]
-    Schedule --> Puzzles
-    Puzzles --> PuzzleResponse["200 PuzzleResponse<br/>list"]
+    Queue --> PuzzleResponse["200 PuzzleResponse<br/>list"]
 ```
 
 Weaknesses and puzzles are read-time interpretations of occurrences and engine
 evaluations. `WeaknessCalculationService` combines objective move loss with
 optional account-scoped practical outcome evidence. The weakness list is ordered
-by cost, independently of practice history; puzzles keep the scheduling order. These read routes do not invoke Stockfish or persist
+by cost, independently of practice history. `ClusterPuzzleService` builds puzzles from the recurring-weakness rows and
+schedules positions within each. These read routes do not invoke Stockfish or persist
 a weakness materialization; the reserved `UserPositionWeakness` model is not
 the active read path. See [precomputed weakness analysis](precomputed-weakness-analysis.md)
 and [practical weakness prioritization](practical-weakness-prioritization.md).
@@ -249,7 +253,7 @@ and [practical weakness prioritization](practical-weakness-prioritization.md).
 |---|---|---|---|
 | `GET /api/positions/weaknesses` | `WeaknessController`; optional `platform`, `username`, `accountId`, `minEvalLoss` (default 0.8), `minMistakeCount` (default 3), `page` (default 0), `size` (default 20), `phase`, `timeControl`; required `playerColor`; optional principal → `WeaknessCalculationService` → occurrence/game (filtered by phase and speed), engine/move-evaluation and practical-evidence reads → cost order (average loss, times reached, position, color) → page slice. | 200 list of `WeaknessResponse`. | Optional session; authenticated shared reads select any existing account ID, while guest username reads ignore connection state. GET is CSRF-exempt. |
 | `GET /api/positions/{positionId}/occurrences` | `WeaknessController`; account selection as the weakness route; required `playerColor` (`WHITE`/`BLACK`); optional `phase`, `timeControl`, `page` (default 0), `size` (default 50) → `PositionOccurrenceService` → occurrence/game and engine/move-evaluation reads → newest-first page slice. | 200 `PositionOccurrencesResponse`. | Same as the weakness route. GET is CSRF-exempt. |
-| `GET /api/puzzles` | `PuzzleController`; optional `platform`, `username`, `accountId`, `minEvalLoss` (default 0.8), `minMistakeCount` (default 3), `limit` (default 5), `page` (default 0); required `playerColor`; optional principal → same weakness read path, ordered by account-scoped puzzle scheduling (guests: recommendation priority) → `PuzzleResponse` mapping. | 200 list of `PuzzleResponse`. | Optional session; account selection follows the weakness route rules. GET is CSRF-exempt. |
+| `GET /api/puzzles` | `PuzzleController`; optional `platform`, `username`, `accountId`, `playerColor`, `clusterId`, `clusterType`, `tag` (repeatable), `timeControl`, `minMistakeCount` (default 0), `limit` (default 5), `page` (default 0), `queueStartedAt`; optional principal → `ClusterPuzzleService` (one `REPEATABLE_READ` transaction, a fixed number of queries) → recurring-weakness read → per-weakness adaptive scheduling for a signed-in caller → page slice. | 200 list of `PuzzleResponse` with `X-Queue-Started-At`; 404 `CLUSTER_SUPERSEDED`. | Optional session; authenticated shared reads select any existing account ID, while guest username reads ignore connection state. GET is CSRF-exempt. |
 
 ## Continuation and move evaluation
 
@@ -310,9 +314,9 @@ or persisted progress rows.
 
 | Method and path | Controller inputs and execution/data path | Response | Access boundary |
 |---|---|---|---|
-| `POST /api/puzzles/attempt` | `TrainingAttemptRequest` JSON and optional principal → `TrainingAttemptService` validates timing/outcome, optionally resolves `accountId`, then saves `TrainingAttemptRepository` and optional user reference. | 200 `TrainingAttemptResponse`. | Optional session; authenticated attempts must select an account, and account UUIDs require a session. No CSRF registration. |
+| `POST /api/puzzles/attempt` | `TrainingAttemptRequest` JSON and optional principal → `TrainingAttemptService` validates timing, outcome, `solved` and the position (`PositionRepository` for `positionId`, `FenPositionValidator` for `fen`), optionally resolves `accountId`, then inserts through `TrainingAttemptRepository`. | 200 `TrainingAttemptResponse`; 404 for an unknown `positionId`. | Optional session; authenticated attempts on a `positionId` must select an account (a typed-in `fen` need not), and account UUIDs require a session. No CSRF registration. |
 | `POST /api/puzzles/events` | `PuzzleEventRequest` JSON and required principal → direct `AccountOwnershipService.resolveSharedAccount`, `PositionOccurrenceRepository` lookup, `AppUserRepository` reference, then `PuzzleSchedulingEventRepository.save`. | 202 empty body; 404 if no matching occurrence. | Required session. No CSRF registration. |
-| `GET /api/puzzles/{positionId}/attempt-count` | `PuzzleEventController`; `positionId` UUID path variable, `accountId` UUID, `playerColor` query param, required principal → `PuzzleSubmissionService.count` queries submission attempt count for the account/position. | 200 `PuzzleAttemptCountResponse`. | Required session. GET is CSRF-exempt. |
+| `GET /api/puzzles/{positionId}/attempt-count`, `GET /api/puzzles/attempt-count` | `PuzzleEventController`; `accountId` and `playerColor` for a stored position, or `fen` and `playerColor` → `PuzzleSubmissionService` reads the user's `training_attempt` rows for that position hash and colour. | 200 `PuzzleAttemptCountResponse`. | Required session. GET is CSRF-exempt. |
 | `GET /api/positions/{positionId}/progress` | `ProgressController`; UUID path value, required `playerColor`, current connected `accountId`, positive finite `minEvalLoss`, and principal → `ProgressService` verifies the connection and reads that account's occurrences plus the user's SOLVED events and engine evaluation; classifies mistakes using the selected Weaknesses threshold and computes baseline/intervals in memory. | 200 `ProgressResponse`; 400 for missing selection or invalid threshold; 404 for unknown/unconnected account. | Required session and current connection. No derived progress row is written. |
 | `GET /api/progress/positions` | `PracticeProgressController`; `accountId`, `page` (0), `size` (50, max 100), principal → `PracticedPositionProgressService` computes every practised position and colour with a fixed number of queries, then pages. | 200 `PracticedPositionsResponse`. | Required session and current connection. |
 | `GET /api/progress/weaknesses`, `/{clusterId}` | `PracticeProgressController`; `accountId`, principal → `ClusterProgressService`, ranks from `RecurringWeaknessQueryService`. No progress row is written. | 200 `ClusterProgressRow[]` or `ClusterProgressResponse`; 404 for a cluster outside the active snapshots. | Required session and current connection. |

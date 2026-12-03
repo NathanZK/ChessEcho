@@ -9,6 +9,7 @@ import com.chessprobe.dto.TrainingAttemptRequest
 import com.chessprobe.repository.TrainingAttemptRepository
 import com.chessprobe.service.auth.AuthenticatedPrincipal
 import com.chessprobe.service.auth.UnauthenticatedException
+import com.chessprobe.service.similarity.FenPositionValidator
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -20,34 +21,55 @@ import org.mockito.kotlin.whenever
 import java.util.Optional
 import java.util.UUID
 
+private const val FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+
 class TrainingAttemptServiceTest {
     private val repository: TrainingAttemptRepository = mock()
     private val accountOwnershipService: AccountOwnershipService = mock()
-    private val service = TrainingAttemptService(repository, accountOwnershipService)
+    private val service = TrainingAttemptService(repository, accountOwnershipService, mock(), FenPositionValidator())
     private val stored = mutableMapOf<UUID, TrainingAttempt>()
 
     init {
         // In-memory stand-in for the insert-only repository contract: first insert wins, findById re-reads it.
-        whenever(repository.insertIfAbsent(any(), any(), any(), any(), anyOrNull(), any(), anyOrNull(), anyOrNull(), any()))
-            .thenAnswer { call ->
-                val id = call.getArgument<UUID>(0)
-                stored.putIfAbsent(
-                    id,
-                    TrainingAttempt(
-                        id = id,
-                        puzzleId = call.getArgument(1),
-                        mode = TrainingAttemptMode.valueOf(call.getArgument(2)),
-                        elapsedMs = call.getArgument(3),
-                        allowedMs = call.getArgument(4),
-                        outcome = TrainingAttemptOutcome.valueOf(call.getArgument(5)),
-                        chessAccount =
-                            call.getArgument<UUID?>(6)?.let { ChessAccount(id = it, platform = "CHESS_COM", username = "player") },
-                        appUser = call.getArgument<UUID?>(7)?.let { AppUser(id = it) },
-                        createdAt = call.getArgument(8),
-                    ),
-                )
-                1
-            }
+        whenever(
+            repository.insertIfAbsent(
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                anyOrNull(),
+                anyOrNull(),
+                any(),
+                anyOrNull(),
+                anyOrNull(),
+                any(),
+            ),
+        ).thenAnswer { call ->
+            val id = call.getArgument<UUID>(0)
+            stored.putIfAbsent(
+                id,
+                TrainingAttempt(
+                    id = id,
+                    puzzleId = call.getArgument(1),
+                    positionHash = call.getArgument(2),
+                    playerColor = call.getArgument(3),
+                    solved = call.getArgument(4),
+                    hintUsed = call.getArgument(5),
+                    mode = TrainingAttemptMode.valueOf(call.getArgument(6)),
+                    elapsedMs = call.getArgument(7),
+                    allowedMs = call.getArgument(8),
+                    outcome = TrainingAttemptOutcome.valueOf(call.getArgument(9)),
+                    chessAccount =
+                        call.getArgument<UUID?>(10)?.let { ChessAccount(id = it, platform = "CHESS_COM", username = "player") },
+                    appUser = call.getArgument<UUID?>(11)?.let { AppUser(id = it) },
+                    createdAt = call.getArgument(12),
+                ),
+            )
+            1
+        }
         whenever(repository.findById(any())).thenAnswer { Optional.ofNullable(stored[it.getArgument(0)]) }
     }
 
@@ -57,6 +79,9 @@ class TrainingAttemptServiceTest {
             TrainingAttemptRequest(
                 attemptId = UUID.randomUUID(),
                 puzzleId = "puzzle-1",
+                solved = true,
+                fen = FEN,
+                playerColor = "WHITE",
                 mode = "STOPWATCH",
                 elapsedMs = -1,
                 allowedMs = null,
@@ -75,6 +100,9 @@ class TrainingAttemptServiceTest {
             TrainingAttemptRequest(
                 attemptId = attemptId,
                 puzzleId = "puzzle-1",
+                solved = true,
+                fen = FEN,
+                playerColor = "WHITE",
                 mode = "STOPWATCH",
                 elapsedMs = 2_500,
                 allowedMs = null,
@@ -84,7 +112,7 @@ class TrainingAttemptServiceTest {
         val attempt = checkNotNull(stored[attemptId])
 
         assertEquals(attemptId, response.attemptId)
-        assertEquals(2_500, response.elapsedMs)
+        assertEquals(2_500L, response.elapsedMs)
         assertEquals("SUBMITTED", response.outcome)
         assertEquals(null, attempt.appUser)
         assertEquals(null, attempt.chessAccount)
@@ -101,6 +129,9 @@ class TrainingAttemptServiceTest {
             TrainingAttemptRequest(
                 attemptId = attemptId,
                 puzzleId = "puzzle-1",
+                solved = true,
+                fen = FEN,
+                playerColor = "WHITE",
                 mode = "STOPWATCH",
                 elapsedMs = 2_500,
                 outcome = "SUBMITTED",
@@ -115,13 +146,15 @@ class TrainingAttemptServiceTest {
     }
 
     @Test
-    fun `authenticated attempt requires an account selection`() {
+    fun `authenticated attempt on a stored position requires an account selection`() {
         val appUser = AppUser()
         val principal = AuthenticatedPrincipal(appUser.id, devPrincipal = false)
         val request =
             TrainingAttemptRequest(
                 attemptId = UUID.randomUUID(),
                 puzzleId = "puzzle-1",
+                solved = true,
+                positionId = UUID.randomUUID(),
                 mode = "STOPWATCH",
                 elapsedMs = 2_500,
                 outcome = "SUBMITTED",
@@ -139,6 +172,9 @@ class TrainingAttemptServiceTest {
             TrainingAttemptRequest(
                 attemptId = UUID.randomUUID(),
                 puzzleId = "puzzle-1",
+                solved = true,
+                fen = FEN,
+                playerColor = "WHITE",
                 mode = "STOPWATCH",
                 elapsedMs = 2_500,
                 outcome = "SUBMITTED",
@@ -159,13 +195,16 @@ class TrainingAttemptServiceTest {
             TrainingAttemptRequest(
                 attemptId = attemptId,
                 puzzleId = "puzzle-1",
+                solved = true,
+                fen = FEN,
+                playerColor = "WHITE",
                 mode = "STOPWATCH",
                 elapsedMs = 0,
                 allowedMs = null,
                 outcome = "SUBMITTED",
             )
         val response = service.submit(requestZero, null)
-        assertEquals(0, response.elapsedMs)
+        assertEquals(0L, response.elapsedMs)
 
         val requestNegative = requestZero.copy(elapsedMs = -1)
         val ex =
@@ -181,6 +220,9 @@ class TrainingAttemptServiceTest {
             TrainingAttemptRequest(
                 attemptId = UUID.randomUUID(),
                 puzzleId = "puzzle-1",
+                solved = true,
+                fen = FEN,
+                playerColor = "WHITE",
                 mode = "COUNTDOWN",
                 elapsedMs = 1_000,
                 allowedMs = 0,
@@ -210,6 +252,9 @@ class TrainingAttemptServiceTest {
             TrainingAttemptRequest(
                 attemptId = UUID.randomUUID(),
                 puzzleId = "puzzle-1",
+                solved = true,
+                fen = FEN,
+                playerColor = "WHITE",
                 mode = "STOPWATCH",
                 elapsedMs = 1_000,
                 allowedMs = null,

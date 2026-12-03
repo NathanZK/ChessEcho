@@ -24,6 +24,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import java.time.Instant
 import java.util.UUID
 
+private const val FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+
 class PuzzleControllerTest {
     private val trainingAttemptService: TrainingAttemptService = mock()
     private val continuationService: ContinuationService = mock()
@@ -46,6 +48,9 @@ class PuzzleControllerTest {
             TrainingAttemptRequest(
                 attemptId = UUID.randomUUID(),
                 puzzleId = "puzzle-1",
+                solved = true,
+                fen = FEN,
+                playerColor = "WHITE",
                 mode = mode,
                 elapsedMs = 1_250,
                 allowedMs = if (mode == "COUNTDOWN") 5_000 else null,
@@ -60,6 +65,8 @@ class PuzzleControllerTest {
                 allowedMs = request.allowedMs,
                 outcome = request.outcome,
                 recordedAt = Instant.parse("2026-01-01T00:00:00Z"),
+                solved = true,
+                hintUsed = false,
             ),
         )
 

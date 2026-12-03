@@ -426,6 +426,9 @@ class ProgressControllerIntegrationTest {
             TrainingAttemptOutcome.entries.map { outcome ->
                 TrainingAttempt(
                     puzzleId = position.id.toString(),
+                    positionHash = "hash",
+                    playerColor = "WHITE",
+                    solved = false,
                     mode = TrainingAttemptMode.STOPWATCH,
                     elapsedMs = 1_000,
                     outcome = outcome,

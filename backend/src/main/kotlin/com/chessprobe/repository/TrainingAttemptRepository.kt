@@ -9,10 +9,10 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * Store of timed training-puzzle attempts, written once per attempt by `TrainingAttemptService` and never updated.
+ * Store of training attempts, written once per attempt by `TrainingAttemptService` and never updated.
  *
- * Attempts are keyed by the client-supplied puzzle id string, which is not a foreign key; the account and user
- * links are optional (anonymous attempts).
+ * Each names its position by hash, which need not match a `position` row, and keeps the client-supplied puzzle id
+ * string; the account and user links are optional (anonymous attempts).
  */
 @Repository
 interface TrainingAttemptRepository : JpaRepository<TrainingAttempt, UUID> {
@@ -25,14 +25,22 @@ interface TrainingAttemptRepository : JpaRepository<TrainingAttempt, UUID> {
         puzzleId: String,
     ): TrainingAttempt?
 
+    /** User [appUserId]'s attempts at one position as [playerColor], on any account, oldest first. */
+    fun findByAppUserIdAndPositionHashAndPlayerColorOrderByCreatedAtAsc(
+        appUserId: UUID,
+        positionHash: String,
+        playerColor: String,
+    ): List<TrainingAttempt>
+
     /** Insert-only (#862): an existing attempt id is never updated; the caller re-reads the winning row. */
     @Modifying(flushAutomatically = true)
     @Query(
         value = """
         INSERT INTO training_attempt
-            (id, puzzle_id, mode, elapsed_ms, allowed_ms, outcome, chess_account_id, app_user_id, created_at)
-        VALUES (:id, :puzzleId, :mode, :elapsedMs, CAST(:allowedMs AS BIGINT), :outcome,
-            CAST(:chessAccountId AS UUID), CAST(:appUserId AS UUID), :createdAt)
+            (id, puzzle_id, position_hash, player_color, solved, hint_used, mode, elapsed_ms, allowed_ms, outcome,
+             chess_account_id, app_user_id, created_at)
+        VALUES (:id, :puzzleId, :positionHash, :playerColor, :solved, :hintUsed, :mode, CAST(:elapsedMs AS BIGINT),
+            CAST(:allowedMs AS BIGINT), :outcome, CAST(:chessAccountId AS UUID), CAST(:appUserId AS UUID), :createdAt)
         ON CONFLICT (id) DO NOTHING
         """,
         nativeQuery = true,
@@ -40,8 +48,12 @@ interface TrainingAttemptRepository : JpaRepository<TrainingAttempt, UUID> {
     fun insertIfAbsent(
         id: UUID,
         puzzleId: String,
+        positionHash: String,
+        playerColor: String,
+        solved: Boolean,
+        hintUsed: Boolean,
         mode: String,
-        elapsedMs: Long,
+        elapsedMs: Long?,
         allowedMs: Long?,
         outcome: String,
         chessAccountId: UUID?,

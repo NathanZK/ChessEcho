@@ -255,7 +255,7 @@ class PracticalWeaknessControllerIntegrationTest {
     }
 
     @Test
-    fun `ranking reorders the practice queue while the weakness list stays in cost order`() {
+    fun `ranking changes recommendation priority while the weakness list stays in cost order`() {
         val account = account("shared-order")
         val poor =
             candidate(
@@ -277,18 +277,12 @@ class PracticalWeaknessControllerIntegrationTest {
         val objectiveOrder = listOf(successful.id.toString(), poor.id.toString())
 
         val listed = weaknesses(account.username, "WHITE")
-        val puzzles = puzzles(account.username, "WHITE")
         assertEquals(objectiveOrder, listed.map { it["positionId"].textValue() })
         val weaknesses = recommendationOrder.map { id -> listed.single { it["positionId"].textValue() == id } }
 
-        assertEquals(recommendationOrder, puzzles.map { it["puzzleId"].textValue() })
         assertEquals(
             objectiveOrder,
             weaknesses.sortedByDescending { it["priority"].doubleValue() }.map { it["positionId"].textValue() },
-        )
-        assertEquals(
-            objectiveOrder,
-            puzzles.sortedByDescending { it["priority"].doubleValue() }.map { it["puzzleId"].textValue() },
         )
         assertEquals(8.0, weaknesses[0]["priority"].doubleValue(), 0.001)
         assertEquals(9.0, weaknesses[1]["priority"].doubleValue(), 0.001)
@@ -296,26 +290,7 @@ class PracticalWeaknessControllerIntegrationTest {
         assertEquals(6.75, weaknesses[1]["recommendationPriority"].doubleValue(), 0.001)
         assertEquals("POOR", weaknesses[0]["practicalEvidence"]["practicalAssessment"].textValue())
         assertEquals("SUCCESSFUL", weaknesses[1]["practicalEvidence"]["practicalAssessment"].textValue())
-        assertWeaknessAndPuzzleParity(weaknesses, puzzles)
         assertPagedReordering(account, poor, successful)
-    }
-
-    private fun assertWeaknessAndPuzzleParity(
-        weaknesses: List<JsonNode>,
-        puzzles: List<JsonNode>,
-    ) {
-        weaknesses.zip(puzzles).forEach { (weakness, puzzle) ->
-            assertEquals(weakness["playerColor"], puzzle["playerColor"])
-            assertEquals(weakness["priority"], puzzle["priority"])
-            assertEquals(weakness["recommendationPriority"], puzzle["recommendationPriority"])
-            assertEquals(weakness["objectiveEvidenceState"], puzzle["objectiveEvidenceState"])
-            assertEquals(weakness["evidenceCombination"], puzzle["evidenceCombination"])
-            assertEquals(weakness["practicalEvidence"], puzzle["practicalEvidence"])
-            assertEquals(
-                weakness["movesPlayed"].map { it["practicalEvidence"] },
-                puzzle["movesPlayed"].map { it["practicalEvidence"] },
-            )
-        }
     }
 
     private fun assertPagedReordering(
@@ -331,15 +306,10 @@ class PracticalWeaknessControllerIntegrationTest {
             listOf(poor.id.toString()),
             weaknesses(account.username, "WHITE", "&page=1&size=1").map { it["positionId"].textValue() },
         )
-        assertEquals(listOf(poor.id.toString()), puzzles(account.username, "WHITE", "&page=0&limit=1").map { it["puzzleId"].textValue() })
-        assertEquals(
-            listOf(successful.id.toString()),
-            puzzles(account.username, "WHITE", "&page=1&limit=1").map { it["puzzleId"].textValue() },
-        )
     }
 
     @Test
-    fun `puzzle BOTH response copies each independently eligible scoped color`() {
+    fun `a BOTH listing copies each independently eligible scoped color`() {
         val account = account("both-puzzle")
         val position =
             candidate(
@@ -357,21 +327,21 @@ class PracticalWeaknessControllerIntegrationTest {
             )
         }
 
-        val puzzles = puzzles(account.username, "BOTH")
+        val listed = weaknesses(account.username, "BOTH")
 
-        assertEquals(2, puzzles.size)
+        assertEquals(2, listed.size)
         assertEquals(
             setOf(position.id.toString() to "WHITE", position.id.toString() to "BLACK"),
-            puzzles.map { it["puzzleId"].textValue() to it["playerColor"].textValue() }.toSet(),
+            listed.map { it["positionId"].textValue() to it["playerColor"].textValue() }.toSet(),
         )
-        puzzles.forEach { puzzle ->
-            val color = puzzle["playerColor"].textValue()
+        listed.forEach { weakness ->
+            val color = weakness["playerColor"].textValue()
             assertTrue(color == "WHITE" || color == "BLACK")
-            assertEquals(5, puzzle["timesReached"].intValue())
-            assertEquals(5, puzzle["mistakeCount"].intValue())
-            assertEquals(5, puzzle["practicalEvidence"]["candidateGames"].intValue())
-            assertEquals(5, puzzle["practicalEvidence"]["eligibleGames"].intValue())
-            assertEquals(5, puzzle["practicalEvidence"]["wins"].intValue())
+            assertEquals(5, weakness["timesReached"].intValue())
+            assertEquals(5, weakness["mistakeCount"].intValue())
+            assertEquals(5, weakness["practicalEvidence"]["candidateGames"].intValue())
+            assertEquals(5, weakness["practicalEvidence"]["eligibleGames"].intValue())
+            assertEquals(5, weakness["practicalEvidence"]["wins"].intValue())
         }
     }
 
@@ -390,14 +360,11 @@ class PracticalWeaknessControllerIntegrationTest {
         val expected = positions.map { it.id.toString() }.sorted()
 
         assertEquals(expected, weaknesses(account.username, "WHITE").map { it["positionId"].textValue() })
-        assertEquals(expected, puzzles(account.username, "WHITE").map { it["puzzleId"].textValue() })
 
         expected.indices.forEach { page ->
             repeat(2) {
                 val weaknessPage = weaknesses(account.username, "WHITE", "&page=$page&size=1")
-                val puzzlePage = puzzles(account.username, "WHITE", "&page=$page&limit=1")
                 assertEquals(listOf(expected[page]), weaknessPage.map { it["positionId"].textValue() })
-                assertEquals(listOf(expected[page]), puzzlePage.map { it["puzzleId"].textValue() })
             }
         }
     }
@@ -454,20 +421,6 @@ class PracticalWeaknessControllerIntegrationTest {
         val response =
             restTemplate.getForEntity(
                 "/api/positions/weaknesses?platform=CHESS_COM&username=$username&playerColor=$color&minEvalLoss=0.8$extraQuery",
-                String::class.java,
-            )
-        assertEquals(HttpStatus.OK, response.statusCode, response.body)
-        return objectMapper.readTree(response.body).toList()
-    }
-
-    private fun puzzles(
-        username: String,
-        color: String,
-        extraQuery: String = "",
-    ): List<JsonNode> {
-        val response =
-            restTemplate.getForEntity(
-                "/api/puzzles?platform=CHESS_COM&username=$username&playerColor=$color&minEvalLoss=0.8$extraQuery",
                 String::class.java,
             )
         assertEquals(HttpStatus.OK, response.statusCode, response.body)

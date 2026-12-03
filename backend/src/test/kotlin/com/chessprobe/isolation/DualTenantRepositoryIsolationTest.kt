@@ -254,6 +254,9 @@ class DualTenantRepositoryIsolationTest : AbstractIntegrationTest() {
             trainingAttemptRepository.saveAndFlush(
                 TrainingAttempt(
                     puzzleId = "puzzle-100",
+                    positionHash = "hash",
+                    playerColor = "WHITE",
+                    solved = false,
                     mode = TrainingAttemptMode.STOPWATCH,
                     elapsedMs = 4500L,
                     outcome = TrainingAttemptOutcome.SUBMITTED,
@@ -265,6 +268,9 @@ class DualTenantRepositoryIsolationTest : AbstractIntegrationTest() {
             trainingAttemptRepository.saveAndFlush(
                 TrainingAttempt(
                     puzzleId = "puzzle-200",
+                    positionHash = "hash",
+                    playerColor = "WHITE",
+                    solved = false,
                     mode = TrainingAttemptMode.STOPWATCH,
                     elapsedMs = 6200L,
                     outcome = TrainingAttemptOutcome.SUBMITTED,

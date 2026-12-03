@@ -329,8 +329,9 @@ class AbstractIntegrationTestLifecycleTest : AbstractIntegrationTest() {
 
         jdbcTemplate.update(
             """
-            INSERT INTO training_attempt (id, puzzle_id, mode, elapsed_ms, outcome, app_user_id, chess_account_id)
-            VALUES (?, 'p-1', 'STOPWATCH', 1000, 'SUBMITTED', ?, ?)
+            INSERT INTO training_attempt
+                (id, puzzle_id, position_hash, player_color, solved, mode, elapsed_ms, outcome, app_user_id, chess_account_id)
+            VALUES (?, 'p-1', 'hash', 'WHITE', FALSE, 'STOPWATCH', 1000, 'SUBMITTED', ?, ?)
             """,
             attemptId,
             user.id!!,

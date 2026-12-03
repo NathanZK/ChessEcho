@@ -12,7 +12,6 @@ import com.chessprobe.dto.WeaknessResponse
 import com.chessprobe.repository.ChessAccountRepository
 import com.chessprobe.repository.EngineAnalysisRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
-import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.repository.WeaknessAggregation
 import com.chessprobe.service.auth.AuthenticatedPrincipal
 import org.slf4j.LoggerFactory
@@ -23,18 +22,9 @@ import java.time.Instant
 import java.util.UUID
 import kotlin.math.roundToLong
 
-/** Order of a weakness list. */
-enum class WeaknessOrder {
-    /** The training order: the signed-in user's adaptive puzzle schedule, else recommendation priority. */
-    PRACTICE,
-
-    /** Highest average loss first, then most often reached, position id and colour; ignores practice history. */
-    COST,
-}
-
 /**
  * Finds the positions an account repeatedly mishandles, attaches engine and game-result evidence, and orders them
- * by [WeaknessOrder].
+ * by cost, independent of practice history.
  */
 @Service
 class WeaknessCalculationService(
@@ -44,8 +34,6 @@ class WeaknessCalculationService(
     private val practicalEvidenceService: PracticalEvidenceService,
     private val weaknessPriorityPolicy: WeaknessPriorityPolicy,
     private val accountOwnershipService: AccountOwnershipService,
-    private val puzzleSchedulingEventRepository: PuzzleSchedulingEventRepository,
-    private val adaptivePuzzleSchedulingPolicy: AdaptivePuzzleSchedulingPolicy,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val objectiveWeaknessAnalyzer: ObjectiveWeaknessAnalyzer = ObjectiveWeaknessAnalyzer()
@@ -72,7 +60,7 @@ class WeaknessCalculationService(
      *
      * The account is [accountId] when given (shared read); otherwise [platform]/[username] is looked up (inside a
      * request or with a [principal] this is the guest-only path, so a signed-in caller must pass [accountId]). The
-     * result is ordered by [order].
+     * result is ordered by highest average loss, then most often reached, position id and colour.
      *
      * @throws IllegalArgumentException when [minEvalLoss] is negative.
      * @throws AccountSelectionRequiredException when a signed-in caller omits [accountId].
@@ -90,7 +78,6 @@ class WeaknessCalculationService(
         principal: AuthenticatedPrincipal? = null,
         accountId: UUID? = null,
         filter: OccurrenceFilter = OccurrenceFilter(),
-        order: WeaknessOrder = WeaknessOrder.PRACTICE,
     ): List<WeaknessResponse> {
         val startTime = System.currentTimeMillis()
         require(minEvalLoss >= 0.0) { "minEvalLoss must be non-negative" }
@@ -127,12 +114,7 @@ class WeaknessCalculationService(
         val occurrences = findOccurrences(account.id, color, positionIds, filter)
         val counted = recount(aggregations, occurrences, filter, minTimesReached)
         val drafts = buildDrafts(counted, occurrences, positionIds, minEvalLoss, minMistakeCount, platform, account)
-        val baselineResult = enrichDraftsWithPracticalEvidence(drafts, occurrences, account)
-        val result =
-            when (order) {
-                WeaknessOrder.PRACTICE -> sortWeaknesses(baselineResult, principal, account, positionIds, color, Instant.now())
-                WeaknessOrder.COST -> sortByCost(baselineResult)
-            }
+        val result = sortByCost(enrichDraftsWithPracticalEvidence(drafts, occurrences, account))
 
         logCompletion(
             startTime = startTime,
@@ -390,56 +372,6 @@ class WeaknessCalculationService(
                 )
         }
         return stats.takeIf { it.isNotEmpty() }
-    }
-
-    private fun sortWeaknesses(
-        baselineResult: List<WeaknessResponse>,
-        principal: AuthenticatedPrincipal?,
-        account: ChessAccount,
-        positionIds: Set<UUID>,
-        color: String,
-        now: Instant,
-    ): List<WeaknessResponse> {
-        if (principal == null) {
-            return baselineResult.sortedWith(
-                compareByDescending<WeaknessResponse> { it.recommendationPriority }
-                    .thenByDescending { it.priority }
-                    .thenBy { it.positionId.toString() }
-                    .thenBy { it.playerColor },
-            )
-        }
-
-        val schedulingHistory =
-            puzzleSchedulingEventRepository
-                .findHistory(principal.appUserId, account.id, positionIds, color)
-                .groupBy { it.position.id to it.playerColor }
-
-        return baselineResult
-            .map { weakness ->
-                val events =
-                    schedulingHistory[weakness.positionId to weakness.playerColor]
-                        .orEmpty()
-                        .map { event ->
-                            SchedulingEvent(
-                                type = event.eventType,
-                                occurredAt = event.occurredAt,
-                                sourceOccurrenceId = event.sourceOccurrence?.id,
-                            )
-                        }
-                weakness to
-                    adaptivePuzzleSchedulingPolicy.schedule(
-                        weakness.recommendationPriority,
-                        weakness.positionId,
-                        events,
-                        now,
-                    )
-            }.sortedWith(
-                compareByDescending<Pair<WeaknessResponse, Double>> { it.second }
-                    .thenByDescending { it.first.recommendationPriority }
-                    .thenByDescending { it.first.priority }
-                    .thenBy { it.first.positionId.toString() }
-                    .thenBy { it.first.playerColor },
-            ).map { it.first }
     }
 
     private fun practicalEvidenceResponse(

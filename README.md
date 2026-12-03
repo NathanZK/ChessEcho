@@ -401,7 +401,7 @@ UserPositionStats   (aggregated reach counts per account/position/color)
    priority = sum(evalLoss × weight) × (mistakeCount / evaluated occurrences)
    ```
 
-   A mistake made this week weighs more than one made a year ago. Priority drives the practice queue (adjusted by your game results and, when signed in, your puzzle schedule), so positions you consistently struggle with come up before positions where you had one bad day. The Exact-Position list is ordered by average loss instead.
+   A mistake made this week weighs more than one made a year ago. The Exact-Position list is ordered by average loss, not by priority. Practice Puzzles come from your Structural and Dynamic clusters, most costly cluster first, and when signed in your puzzle schedule orders the positions inside each.
 
 ### Important Limitation: Exact Position Matching
 
@@ -436,7 +436,7 @@ Practical evidence ranking adjusts `recommendationPriority` using historical gam
 - **SUCCESSFUL** ($p^- \ge 0.60$): Reduces recommendation priority by **-25%** ($\times 0.75$).
 - **Inconclusive** ($N < 5$ or interval spans threshold): Priority remains unchanged.
 
-To roll back practical ranking without restarting the database, set `CHESS_WEAKNESS_PRACTICAL_RANKING_ENABLED=false` in the environment or `.env` file. For the full mathematical derivations, z-score calibration, and parameter specifications, see the [Practical Weakness Prioritization Specification](docs/architecture/practical-weakness-prioritization.md).
+Recommendation priority is reported with each weakness; no list is ordered by it. To turn practical ranking off without restarting the database, set `CHESS_WEAKNESS_PRACTICAL_RANKING_ENABLED=false` in the environment or `.env` file. For the full mathematical derivations, z-score calibration, and parameter specifications, see the [Practical Weakness Prioritization Specification](docs/architecture/practical-weakness-prioritization.md).
 
 ---
 
@@ -537,7 +537,7 @@ GET /api/positions/{positionId}/occurrences?platform=CHESS_COM&username=YourUser
 
 **Get personalized puzzles**
 ```http
-GET /api/puzzles?platform=CHESS_COM&username=YourUsername&playerColor=BOTH&minEvalLoss=0.8&minMistakeCount=3&limit=10&page=0
+GET /api/puzzles?platform=CHESS_COM&username=YourUsername&tag=LOSS&limit=10&page=0
 ```
 
 **Get imported games**

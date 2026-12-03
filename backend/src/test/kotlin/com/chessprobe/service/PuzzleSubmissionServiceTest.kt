@@ -10,9 +10,9 @@ import com.chessprobe.dto.PuzzleEventRequest
 import com.chessprobe.dto.PuzzleSubmissionReceipt
 import com.chessprobe.repository.AppUserRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
-import com.chessprobe.repository.PuzzleOutcomeCount
 import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.service.auth.AuthenticatedPrincipal
+import com.chessprobe.service.similarity.FenPositionValidator
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -52,13 +52,8 @@ class PuzzleSubmissionServiceTest {
 
     @BeforeEach
     fun setup() {
-        service = PuzzleSubmissionService(accounts, occurrences, events, appUsers)
+        service = PuzzleSubmissionService(accounts, occurrences, events, appUsers, mock(), FenPositionValidator())
     }
-
-    private data class OutcomeCountImpl(
-        override val outcome: SchedulingEventType,
-        override val submissionCount: Long,
-    ) : PuzzleOutcomeCount
 
     @Test
     fun `record rejects null submissionId and null submittedMove`() {
@@ -304,42 +299,6 @@ class PuzzleSubmissionServiceTest {
                 service.record(request, principal)
             }
         assertEquals("Persisted puzzle submission receipt is missing", ex.message)
-    }
-
-    @Test
-    fun `count aggregates SOLVED and FAILED counts and defaults absent outcomes to 0`() {
-        whenever(accounts.resolveSharedAccount(account.id, principal)).thenReturn(account)
-        whenever(
-            occurrences.findByChessAccountIdAndPlayerColorAndPositionIdIn(
-                account.id,
-                "WHITE",
-                listOf(position.id),
-            ),
-        ).thenReturn(listOf(occurrence))
-
-        whenever(events.countSubmittedAnswers(principal.appUserId, account.id, position.id, "WHITE"))
-            .thenReturn(
-                listOf(
-                    OutcomeCountImpl(SchedulingEventType.SOLVED, 7L),
-                    OutcomeCountImpl(SchedulingEventType.FAILED, 3L),
-                ),
-            )
-
-        val response = service.count(account.id, position.id, "WHITE", principal)
-        assertEquals(7L, response.solvedCount)
-        assertEquals(3L, response.failedCount)
-
-        // Missing FAILED outcome in counts list
-        whenever(events.countSubmittedAnswers(principal.appUserId, account.id, position.id, "WHITE"))
-            .thenReturn(
-                listOf(
-                    OutcomeCountImpl(SchedulingEventType.SOLVED, 4L),
-                ),
-            )
-
-        val partialResponse = service.count(account.id, position.id, "WHITE", principal)
-        assertEquals(4L, partialResponse.solvedCount)
-        assertEquals(0L, partialResponse.failedCount)
     }
 
     @Test

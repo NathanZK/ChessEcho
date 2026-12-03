@@ -309,8 +309,7 @@ An invalid value returns `400`. `practicalEvidence.cohort` still reads
 
 ### Order and fields
 - Highest `averageLoss` first, then `timesReached`, `positionId`, and
-  `playerColor`. Practice history and sign-in do not change the order
-  (`GET /api/puzzles` keeps its scheduling order).
+  `playerColor`. Practice history and sign-in do not change the order.
 - `timesReached` counts every occurrence, including moves not yet evaluated.
 - `lastSeenAt` is the newest played date, or `null` when no game is dated.
 - `headlineBand` is the most severe band over the counted occurrences
@@ -507,22 +506,38 @@ are derived over the current members on every read.
 ---
 
 ## 6. Get Puzzles
-Retrieves position puzzles created from detected player weaknesses for interactive training.
+The practice queue: the member positions of the account's active Structural and Dynamic clusters that have an engine
+best move, grouped by cluster. Exact-position weaknesses are not served here. With nothing built the list is empty.
 
 - **Endpoint:** `GET /api/puzzles`
 
 ### Query Parameters
-- `accountId` (UUID, authenticated form), or normalized `platform` + `username`
-  in guest mode. Guest username reads are independent of connection state.
-- `playerColor` (PlayerColor enum, required): `WHITE` or `BLACK`.
-- `minEvalLoss` (double, optional, default: `0.8`): Minimum engine evaluation loss, in pawns, required for a move to be classified as a mistake. A lower value means a stricter definition of a mistake.
-- `minMistakeCount` (int, optional, default: `3`): Minimum mistake count threshold.
-- `limit` (int, optional, default: `5`): Max number of puzzles to return per page.
-- `page` (int, optional, default: `0`): Page index.
+- `accountId` (UUID, authenticated form), or normalized `platform` + `username` in guest mode. A signed-in caller may
+  name any existing account.
+- `clusterId` (UUID): only that cluster. `404 CLUSTER_SUPERSEDED` when a rebuild replaced it, `404` when it is not a
+  cluster of the account, `[]` when the recurring-weakness list does not include it.
+- `clusterType`: `STRUCTURAL` or `DYNAMIC`.
+- `tag` (repeatable): `LOSS`, `DECISION_TIME`. A puzzle must carry every one given.
+- `timeControl`: positions reached at least once in that speed.
+- `playerColor`: `WHITE`, `BLACK` or `BOTH`; absent means both.
+- `minMistakeCount` (default `0`): minimum number of the user's moves there losing 0.30 pawns or more.
+- `limit` (default `5`), `page` (default `0`).
+- `queueStartedAt` (ISO-8601 instant): page the queue started then.
+
+Filters apply together. An invalid value returns `400`.
+
+### Order, paging and scheduling
+Weaknesses follow `GET /api/weaknesses/recurring` (mean mistake loss, then occurrences, then `clusterId`). Within one,
+a signed-in user's puzzles follow their scheduling events (mean loss of their mistakes at the position as the
+baseline, ties by position id); guests get the baseline order and no events are read for them.
+
+Every `200` carries `X-Queue-Started-At` (exposed through CORS). Sending it back as `queueStartedAt` uses only events
+up to that instant, so recording attempts while stepping through never repeats or skips a puzzle. Without it a new
+queue reflects every event. An import, analysis or rebuild between pages can still change the queue.
 
 ### Curl Example
 ```bash
-curl "http://localhost:8080/api/puzzles?platform=CHESS_COM&username=magnuscarlsen&playerColor=WHITE&minEvalLoss=0.8&limit=5&page=0"
+curl "http://localhost:8080/api/puzzles?platform=CHESS_COM&username=magnuscarlsen&clusterType=DYNAMIC&tag=LOSS&limit=5&page=0"
 ```
 
 ### Responses
@@ -534,27 +549,34 @@ curl "http://localhost:8080/api/puzzles?platform=CHESS_COM&username=magnuscarlse
     "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
     "playerColor": "WHITE",
     "targetMove": "Bb5",
-    "acceptableMoves": [
-      {
-        "move": "Bc4",
-        "evalLoss": 0.1
-      }
-    ],
-    "movesPlayed": [
-      {
-        "move": "d3",
-        "timesPlayed": 4,
-        "averageLoss": 1.2
-      }
-    ],
-    "priority": 4.8,
+    "acceptableMoves": [{ "move": "Bc4", "evalLoss": 0.1 }],
+    "movesPlayed": [{ "move": "d3", "timesPlayed": 4, "averageLoss": 1.6 }],
+    "priority": 1.6,
     "timesReached": 10,
     "mistakeCount": 4,
-    "mistakeRate": 0.4,
-    "evalCp": 35
+    "mistakeRate": 40.0,
+    "evalCp": 35,
+    "gameUrls": [],
+    "weakness": {
+      "clusterId": "8c1f0c2e-1111-4562-b3fc-2c963f66afa6",
+      "clusterType": "DYNAMIC",
+      "rank": 1,
+      "criticality": "BLUNDER",
+      "puzzleCount": 3,
+      "indexInWeakness": 1
+    },
+    "tags": ["LOSS", "DECISION_TIME"]
   }
 ]
 ```
+
+- `puzzleId` is the position id. A queue slot is (`weakness.clusterId`, `puzzleId`): a position in a Structural and a
+  Dynamic cluster appears in both, with one attempt history.
+- `weakness.rank` is the cluster's place among its type in the unfiltered recurring-weakness list; filters do not
+  renumber it. `puzzleCount` and `indexInWeakness` count after filters.
+- `LOSS`: some move there lost 1.50 pawns or more. `DECISION_TIME`: some evaluated move there took a significant or
+  critical think for that game's speed.
+- `acceptableMoves` lose at most 0.80 pawns and exclude every move the user made there as a mistake.
 
 ---
 
@@ -605,28 +627,23 @@ outcome, or move returns `409 PUZZLE_SUBMISSION_CONFLICT`.
 Omitted and null optional fields are equivalent; supplying only one field
 returns `400 VALIDATION_ERROR`.
 
-### Submitted-answer outcome counts
+### Attempt counts
 
-`GET /api/puzzles/{positionId}/attempt-count?accountId=UUID&playerColor=WHITE|BLACK`
-requires an authenticated session and an explicit account/color. It returns
-`{ "solvedCount": 2, "failedCount": 3 }`, two nonnegative integers counting the caller's
-`SOLVED` and `FAILED` training events for that account/position/color, excluding
-source-linked events. Each row contributes only to its persisted outcome.
-One grouped aggregate supplies both values; absent outcome groups return zero.
-The combined `attemptCount` field is not returned. It does not count
-timing telemetry, real-game encounters, or Position Progress observations.
+`GET /api/puzzles/{positionId}/attempt-count?accountId=UUID&playerColor=WHITE|BLACK` and
+`GET /api/puzzles/attempt-count?fen=FEN&playerColor=WHITE|BLACK` require a session and return
+`{ "solvedCount": 4, "failedCount": 3, "bestSolvedMs": 12000, "lastSolvedMs": 20000 }`.
 
-Guest reads return `401 UNAUTHENTICATED` before account lookup. Invalid or
-missing parameters return `400 VALIDATION_ERROR`; an unknown account returns
-`404 ACCOUNT_NOT_FOUND`; missing position/color occurrence returns
-`404 NOT_FOUND`. Identified writes also use structured `404 NOT_FOUND` for a
-missing occurrence; legacy writes retain their empty 404 response.
+All four come from the caller's attempts (`POST /api/puzzles/attempt`) on that position and colour, across their
+accounts; scheduling events are not counted. `solvedCount` counts solved attempts, `failedCount` unsolved ones with
+outcome `SUBMITTED` or `EXPIRED`. `bestSolvedMs` is the fastest solved attempt and `lastSolvedMs` the newest solved
+attempt with a time; both are `null` when no solve was timed. A position is identified by the first four FEN fields,
+so a typed-in FEN matches the stored position and the move counters do not matter. Guests' and other users' attempts
+are never counted.
 
-Both fields use signed 64-bit backend counts. The frontend accepts each through
-`Number.MAX_SAFE_INTEGER`; larger or malformed values show unavailable instead of rounded counts.
-Existing attributable legacy training events count once per row by outcome. Without
-historical submission identities, missing writes or duplicate historical
-answers cannot be reconstructed or deduplicated reliably.
+Guest reads return `401 UNAUTHENTICATED`. Invalid or missing parameters, including an invalid FEN, return
+`400 VALIDATION_ERROR`. The `{positionId}` form returns `404 ACCOUNT_NOT_FOUND` for an unknown account and
+`404 NOT_FOUND` when the position does not occur in it for that colour. Identified event writes also use structured
+`404 NOT_FOUND` for a missing occurrence; legacy writes retain their empty 404 response.
 
 #### `400 Bad Request`
 Missing `accountId` returns `ACCOUNT_SELECTION_REQUIRED`. A removed or unknown
@@ -910,7 +927,7 @@ The search allowance per position is `chessprobe.continuation.precompute-timeout
 
 ## 11. Submit Puzzle Training Attempt
 
-Records a player's interactive training attempt on a puzzle position.
+Records an attempt at any position, stored or typed in. It writes no scheduling event.
 
 ### `POST /api/puzzles/attempt`
 
@@ -919,18 +936,29 @@ Records a player's interactive training attempt on a puzzle position.
 {
   "attemptId": "UUID (required)",
   "puzzleId": "string (required)",
-  "mode": "string (required, e.g. PRACTICE)",
+  "positionId": "UUID (this, or fen with playerColor)",
+  "fen": "FEN (this, or positionId)",
+  "playerColor": "WHITE | BLACK (required with fen)",
+  "solved": true,
+  "hintUsed": false,
+  "mode": "STOPWATCH | COUNTDOWN | OFF",
   "elapsedMs": 4200,
   "allowedMs": 10000,
-  "outcome": "SUCCESS | FAILED (required)",
-  "accountId": "UUID (optional)"
+  "outcome": "SUBMITTED | EXPIRED | CANCELLED",
+  "accountId": "UUID (required when signed in with positionId; optional with fen)"
 }
 ```
+
+- Give exactly one of `positionId` or `fen`; both or neither is `400`, an unknown `positionId` `404`. With
+  `positionId` the colour is the position's side to move, and a different `playerColor` is `400`.
+- `solved` is required. The attempt is stored as solved only when it is `true`, `outcome` is `SUBMITTED` and
+  `hintUsed` is not `true`.
+- `elapsedMs` is optional; negative is `400`, and more than 3 600 000 is stored as 3 600 000.
 
 #### Authorization & Access
 - Optional session and CSRF required.
 - If authenticated, attempts are privately linked to the caller's active user session.
-- If guest, attempt is recorded anonymously.
+- If guest, attempt is recorded anonymously and never counted.
 - `attemptId` is the stored attempt's identity. Resubmitting an `attemptId` owned by the same user/account pair (or, for guests, an ownerless one) is idempotent and returns the stored attempt unchanged (later field values are ignored); an `attemptId` owned by a different user or account returns `409 PUZZLE_SUBMISSION_CONFLICT` and leaves the stored attempt unchanged.
 
 #### `200 OK`
@@ -938,11 +966,13 @@ Records a player's interactive training attempt on a puzzle position.
 {
   "attemptId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
   "puzzleId": "puz-12345",
-  "mode": "PRACTICE",
+  "mode": "STOPWATCH",
   "elapsedMs": 4200,
   "allowedMs": 10000,
-  "outcome": "SUCCESS",
-  "recordedAt": "2026-11-11T20:00:00Z"
+  "outcome": "SUBMITTED",
+  "recordedAt": "2026-11-11T20:00:00Z",
+  "solved": true,
+  "hintUsed": false
 }
 ```
 

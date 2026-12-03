@@ -309,7 +309,7 @@ is implemented as a separate, account-specific W/D/L evidence dimension derived
 at read time from `PositionOccurrence` and `Game`. This slice adds no schema,
 materialization, or backfill and does not activate `UserPositionWeakness`.
 
-`recommendationPriority` is the puzzle ordering key. It equals
+`recommendationPriority` is reported with each weakness and orders nothing. It equals
 the objective `priority` whenever practical ranking is disabled, uncalibrated,
 absent, insufficient, or inconclusive. Only explicitly enabled, calibrated, and
 confidence-eligible practical evidence may apply the bounded adjustment. The
@@ -350,23 +350,18 @@ PositionOccurrence + Game                        │
                                                   ▼
                         deterministic pre-pagination order
               weaknesses: average loss, times reached, position ID, color
-              puzzles: recommendationPriority, priority, position ID, color
                                                   │
                                                   ▼
-                               WeaknessResponse / PuzzleResponse
+                                       WeaknessResponse
 ```
 
-`priority` stays objective-only. `recommendationPriority` changes ordering only
+`priority` stays objective-only. `recommendationPriority` differs from it only
 when calibrated practical evidence is admitted by the confidence gate; normal
 configuration enables this policy, and setting
 `CHESS_WEAKNESS_PRACTICAL_RANKING_ENABLED=false` restores
-`recommendationPriority` to the objective value without disabling authenticated
-adaptive scheduling. Guest puzzle reads are ordered by recommendation priority,
-objective priority, position ID, and color. Authenticated puzzle reads use the
-adaptive scheduling score followed by recommendation priority, objective
-priority, position ID, and color. The weakness list ignores both and is ordered
+`recommendationPriority` to the objective value. The weakness list is ordered
 by average loss, times reached, position ID, and color, so practising does not
-move its pages. Each total order is applied before pagination.
+move its pages. Puzzles are built from clusters, not from this list. Each total order is applied before pagination.
 
 The read path performs no database writes and invokes no Stockfish analysis.
 Practical evidence is derived from existing occurrence and game data rather

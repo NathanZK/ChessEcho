@@ -14,10 +14,11 @@ import jakarta.persistence.Table
 import java.time.Instant
 import java.util.UUID
 
-/** Timer style of a training attempt: an open-ended `STOPWATCH` or a `COUNTDOWN` with a time allowance. */
+/** Timer of a training attempt: an open-ended `STOPWATCH`, a `COUNTDOWN` with a time allowance, or `OFF` for none. */
 enum class TrainingAttemptMode {
     STOPWATCH,
     COUNTDOWN,
+    OFF,
 }
 
 /** How a training attempt ended: a move was `SUBMITTED`, the countdown `EXPIRED`, or the user `CANCELLED`. */
@@ -28,10 +29,11 @@ enum class TrainingAttemptOutcome {
 }
 
 /**
- * A timed attempt at a training puzzle (`training_attempt` table).
+ * An attempt at a training position (`training_attempt` table), the one record solved and failed counts come from.
  *
- * The account and user links are `null` for anonymous attempts. [elapsedMs] is the non-negative time spent on the
- * attempt and [allowedMs] the time allowance (`null` when the attempt had no limit), both in milliseconds.
+ * [positionHash] is `GameParserService.generateHash` of the position, which need not have a `position` row. The
+ * account and user links are `null` for anonymous attempts. [elapsedMs] is the non-negative time spent (`null`
+ * without a timer) and [allowedMs] the time allowance (`null` when the attempt had no limit), both in milliseconds.
  */
 @Entity
 @Table(name = "training_attempt")
@@ -42,10 +44,18 @@ class TrainingAttempt(
     @Column(nullable = false)
     val puzzleId: String,
     @Column(nullable = false)
+    val positionHash: String,
+    @Column(nullable = false)
+    val playerColor: String,
+    @Column(nullable = false)
+    val solved: Boolean,
+    @Column(nullable = false)
+    val hintUsed: Boolean = false,
+    @Column(nullable = false)
     @Enumerated(EnumType.STRING)
     val mode: TrainingAttemptMode,
-    @Column(nullable = false)
-    val elapsedMs: Long,
+    @Column(nullable = true)
+    val elapsedMs: Long? = null,
     @Column(nullable = true)
     val allowedMs: Long? = null,
     @Column(nullable = false)

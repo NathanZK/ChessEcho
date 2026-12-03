@@ -11,7 +11,6 @@ import com.chessprobe.domain.PositionOccurrence
 import com.chessprobe.repository.ChessAccountRepository
 import com.chessprobe.repository.EngineAnalysisRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
-import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.repository.WeaknessAggregation
 import com.chessprobe.testsupport.WeaknessCalculationTestUtils.aggregation
 import com.chessprobe.testsupport.WeaknessCalculationTestUtils.analysis
@@ -63,13 +62,7 @@ class WeaknessCalculationServiceTest {
     private lateinit var weaknessPriorityPolicy: WeaknessPriorityPolicy
 
     @Mock
-    private lateinit var puzzleSchedulingEventRepository: PuzzleSchedulingEventRepository
-
-    @Mock
     private lateinit var accountOwnershipService: AccountOwnershipService
-
-    @Mock
-    private lateinit var adaptivePuzzleSchedulingPolicy: AdaptivePuzzleSchedulingPolicy
 
     @InjectMocks
     private lateinit var weaknessCalculationService: WeaknessCalculationService
@@ -80,8 +73,6 @@ class WeaknessCalculationServiceTest {
             weaknessCalculationService,
             practicalEvidenceService,
             weaknessPriorityPolicy,
-            puzzleSchedulingEventRepository,
-            adaptivePuzzleSchedulingPolicy,
         )
     }
 
@@ -95,8 +86,6 @@ class WeaknessCalculationServiceTest {
                 practicalEvidenceService,
                 weaknessPriorityPolicy,
                 accountOwnershipService,
-                puzzleSchedulingEventRepository,
-                adaptivePuzzleSchedulingPolicy,
             )
         assertNotNull(service)
     }
@@ -333,7 +322,7 @@ class WeaknessCalculationServiceTest {
     }
 
     @Test
-    fun `test recent weaknesses rank higher than otherwise equivalent older weaknesses`() {
+    fun `test recent weaknesses get a higher priority than otherwise equivalent older weaknesses`() {
         val account = ChessAccount(platform = "CHESS_COM", username = "nathan")
         val posRecent = Position(hash = "recentHash", fen = "recentFen")
         val posOld = Position(hash = "oldHash", fen = "oldFen")
@@ -368,13 +357,12 @@ class WeaknessCalculationServiceTest {
             )
 
         assertEquals(2, weaknesses.size)
-        assertEquals(posRecent.id, weaknesses[0].positionId)
-        assertEquals(posOld.id, weaknesses[1].positionId)
-        assertTrue(weaknesses[0].priority > weaknesses[1].priority)
+        val priorities = weaknesses.associate { it.positionId to it.priority }
+        assertTrue(priorities.getValue(posRecent.id) > priorities.getValue(posOld.id))
     }
 
     @Test
-    fun `ranking on orders lower objective poor evidence before higher objective successful evidence`() {
+    fun `ranking changes recommendation priority without reordering the cost-ordered list`() {
         val account = ChessAccount(platform = "CHESS_COM", username = "recommendation-order")
         val poorPos = Position(UUID.fromString("00000000-0000-0000-0000-000000000020"), "lower-obj-poor", "poor-fen")
         val succPos = Position(UUID.fromString("00000000-0000-0000-0000-000000000010"), "higher-obj-succ", "succ-fen")
@@ -396,7 +384,7 @@ class WeaknessCalculationServiceTest {
         setupPracticalRanking(practicalEvidenceService, weaknessPriorityPolicy, account, poorPos, succPos)
 
         val weaknesses = weaknessCalculationService.getWeaknesses(Platform.CHESS_COM, account.username, PlayerColor.WHITE)
-        assertEquals(listOf(poorPos.id, succPos.id), weaknesses.map { it.positionId })
+        assertEquals(listOf(succPos.id, poorPos.id), weaknesses.map { it.positionId })
         val poor = weaknesses.single { it.positionId == poorPos.id }
         val succ = weaknesses.single { it.positionId == succPos.id }
         assertEquals(8.0, poor.priority, 0.001)
@@ -408,7 +396,7 @@ class WeaknessCalculationServiceTest {
     }
 
     @Test
-    fun `practical integration scopes by color uses all rows passes INACCURATE and applies total order`() {
+    fun `practical integration scopes by color uses all rows passes INACCURATE and applies cost order`() {
         val account = ChessAccount(platform = "CHESS_COM", username = "scope-user")
         val firstPos = Position(UUID.fromString("00000000-0000-0000-0000-000000000001"), "first-hash", "first-fen")
         val secondPos = Position(UUID.fromString("00000000-0000-0000-0000-000000000002"), "second-hash", "second-fen")
@@ -440,7 +428,7 @@ class WeaknessCalculationServiceTest {
             )
 
         assertEquals(
-            listOf(firstPos.id to "BLACK", firstPos.id to "WHITE", secondPos.id to "WHITE"),
+            listOf(firstPos.id to "WHITE", firstPos.id to "BLACK", secondPos.id to "WHITE"),
             weaknesses.map { it.positionId to it.playerColor },
         )
         weaknesses.forEach {
