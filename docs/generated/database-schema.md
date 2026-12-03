@@ -158,8 +158,9 @@ Indexes:
 | `games_imported` | `INT` | no | `0` |  |
 | `games_skipped` | `INT` | no | `0` |  |
 | `games_processed` | `INT` | no | `0` |  |
+| `games_found` | `INT` | no | `0` |  |
 | `analysis_status` | `VARCHAR(20)` | no | `'NOT_STARTED'` |  |
-| `error_message` | `TEXT` | yes |  |  |
+| `failure_reason` | `VARCHAR(30)` | yes |  |  |
 | `failed_position_ids` | `TEXT` | yes |  |  |
 | `from_date` | `VARCHAR(7)` | yes |  |  |
 | `to_date` | `VARCHAR(7)` | yes |  |  |
@@ -178,6 +179,7 @@ Indexes:
 Constraints:
 
 - `ck_async_job_status`: `CHECK (status IN ('QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED'))`
+- `ck_async_job_failure_reason`: `CHECK (failure_reason IS NULL OR failure_reason IN ('CHESS_COM_UNREACHABLE', 'CHESS_COM_BUSY', 'PLAYER_NOT_FOUND', 'INTERRUPTED', 'INTERNAL'))`
 - `ck_async_job_platform`: `CHECK (platform IN ('CHESS_COM'))`
 - `ck_async_job_username`: `CHECK (username = btrim(username) AND btrim(username) <> '')`
 - `ck_async_job_player_color`: `CHECK (player_color IS NULL OR player_color IN ('WHITE', 'BLACK', 'BOTH'))`

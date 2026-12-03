@@ -1,5 +1,6 @@
 package com.chessprobe.dto
 
+import com.chessprobe.domain.ImportFailureReason
 import com.fasterxml.jackson.annotation.JsonInclude
 import java.util.UUID
 
@@ -30,6 +31,12 @@ data class ImportJobResponse(
      */
     val derivedStatus: String? = null,
     val maxEligibleGames: Int? = null,
+    /**
+     * Whether this start request joined an import that was already running for the account (`true`) or created a
+     * new one (`false`). It describes the request, not the job, so `GET /api/jobs/{id}` does not carry it. The other
+     * fields are the existing job's, which may differ from what this request asked for.
+     */
+    val adopted: Boolean = false,
 )
 
 /**
@@ -45,8 +52,16 @@ data class JobStatusResponse(
     val gamesImported: Int,
     val gamesSkipped: Int,
     val gamesProcessed: Int,
+    /**
+     * Games Chess.com returned for the chosen time controls and period, whether newly imported or already stored.
+     * Lets a client tell "nothing in this period" from "nothing new".
+     */
+    val gamesFound: Int,
+    /** Always null: exception text and internal codes are never exposed. A failed job carries [failureReason]. */
     @field:JsonInclude(JsonInclude.Include.ALWAYS)
-    val errorMessage: String?,
+    val errorMessage: String? = null,
+    /** Why the job failed; absent unless it failed. */
+    val failureReason: ImportFailureReason? = null,
     val analysisStatus: String,
     val accountId: UUID? = null,
     val platform: String? = null,

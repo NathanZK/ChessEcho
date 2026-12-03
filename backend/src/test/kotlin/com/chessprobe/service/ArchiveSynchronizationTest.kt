@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -71,6 +72,7 @@ class ArchiveSynchronizationTest {
 
     @BeforeEach
     fun setup() {
+        whenever(chessComClient.playerExists(any())).thenReturn(true)
         whenever(chessComClient.fetchArchiveUrls("syncuser")).thenReturn(
             listOf(pastMonthUrl, currentMonthUrl),
         )

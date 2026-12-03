@@ -413,6 +413,7 @@ class GameImportServiceCoordinatorIntegrationTest : GameImportServiceBaseIntegra
                 Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
             )
         method.isAccessible = true
         val claimConstructor = Class.forName("com.chessprobe.service.GameImportService\$AsyncJobClaim").declaredConstructors.single()
@@ -423,7 +424,7 @@ class GameImportServiceCoordinatorIntegrationTest : GameImportServiceBaseIntegra
         val claim = claimConstructor.newInstance(job, token)
 
         transactionTemplate.executeWithoutResult {
-            method.invoke(targetService, claim, 3, 1, 6, 3)
+            method.invoke(targetService, claim, 3, 1, 6, 4, 3)
         }
 
         val checkpoint = asyncJobRepository.findById(job.id).orElseThrow()

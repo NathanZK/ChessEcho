@@ -40,6 +40,13 @@ the current account before connecting another. `401 UNAUTHENTICATED` means no
 live session; `403 CSRF_FAILED` means the double-submit pair is missing or
 mismatched.
 
+A name with no shared account yet is first confirmed with Chess.com. `404
+PLAYER_NOT_FOUND` means Chess.com has no such player; `503
+CHESS_COM_UNAVAILABLE` means Chess.com could not be reached, or still answered
+429 or 5xx after the client's retries. Neither creates an account or a
+connection. A name that already has a shared account (matched case-insensitively;
+the stored spelling is kept) needs no lookup.
+
 ### `DELETE /api/accounts/{accountId}/connection`
 
 Requires a live session and a matching CSRF token. Returns `204 No Content` and
@@ -104,13 +111,26 @@ curl -X POST http://localhost:8080/api/games/import \
 
 ### Responses
 #### `202 Accepted`
-Job successfully queued.
+Job queued, or an already active job adopted.
 ```json
 {
   "jobId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-  "status": "QUEUED"
+  "status": "QUEUED",
+  "adopted": false
 }
 ```
+
+If the account already has an active job (`QUEUED`, or `PROCESSING` with a live
+lease), no new job is created: the response is that job, with the `fromDate`,
+`toDate`, `timeControls` and `playerColor` of whoever started it (not this
+request's), and `adopted: true`. `adopted` describes the request and is not part
+of `GET /api/jobs/{id}`. A `PROCESSING` job whose lease expired is marked
+`FAILED` (`INTERRUPTED`) and replaced by a new job.
+
+#### `404 Not Found` / `503 Service Unavailable`
+Guest request for a name with no shared account yet: `PLAYER_NOT_FOUND` when
+Chess.com has no such player, `CHESS_COM_UNAVAILABLE` when Chess.com cannot be
+reached or still answers 429 or 5xx after retries. Nothing is created.
 
 #### `400 Bad Request`
 Validation failed (e.g. invalid time controls, missing fields).
@@ -120,17 +140,6 @@ Validation failed (e.g. invalid time controls, missing fields).
   "details": [
     "username: username must not be blank",
     "playerColor: playerColor must be one of: white, black, both"
-  ]
-}
-```
-
-#### `409 Conflict`
-An active import job is already running for this account.
-```json
-{
-  "error": "CONFLICT",
-  "details": [
-    "An active import job already exists for account 'account-uuid'."
   ]
 }
 ```
@@ -165,7 +174,9 @@ curl http://localhost:8080/api/jobs/3fa85f64-5717-4562-b3fc-2c963f66afa6
   "gamesImported": 120,
   "gamesSkipped": 5,
   "gamesProcessed": 150,
+  "gamesFound": 125,
   "errorMessage": null,
+  "failureReason": "CHESS_COM_UNREACHABLE | CHESS_COM_BUSY | PLAYER_NOT_FOUND | INTERRUPTED | INTERNAL (only when FAILED)",
   "analysisStatus": "NOT_STARTED | ANALYZING | COMPLETED | FAILED",
   "accountId": "account-uuid",
   "configurationState": "READY"
@@ -175,11 +186,17 @@ curl http://localhost:8080/api/jobs/3fa85f64-5717-4562-b3fc-2c963f66afa6
 The response also includes the persisted platform, username, date bounds,
 canonical sorted time controls, and player color when the job is resolved.
 `READY` jobs are immutable commands. `UNRESOLVED` or malformed jobs fail closed.
-A guest can poll only guest-started jobs (`app_user_id` is null), regardless of
-whether a user connects the account later. An authenticated caller can poll only
-jobs initiated by that user, even if the account is disconnected or connected
-by another user.
+Any guest can poll any job by id (an unguessable UUID; the response holds only
+counts, dates and a public username). An authenticated caller can poll a job they
+started, or any job of an account they are connected to (including a guest's);
+otherwise `403 FORBIDDEN`. Starting analysis (section 3a) keeps the stricter
+rule: guests only for guest jobs, users only for their own jobs.
 There is at most one `QUEUED`/`PROCESSING` job per account.
+
+`gamesFound` is the number of games Chess.com returned for the chosen time
+controls and period, whether newly imported or already stored; `0` means there
+was nothing in the period. `errorMessage` is always `null`: a failed job carries
+`failureReason` instead, never exception text.
 
 `status` tracks game ingestion only; import never runs Stockfish.
 Progress counters are updated after each archive. `gamesProcessed` counts every game examined,

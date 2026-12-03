@@ -21,12 +21,15 @@ import java.time.Instant
  * @property skipped eligible games not saved because they were already stored or repeated within the archive.
  * @property processed raw games returned by Chess.com for the month, before any filtering.
  * @property wasCapTruncated true when the remaining import cap stopped further eligible games from being saved.
+ * @property found eligible games Chess.com returned for the month (requested time controls and player side), whether
+ * newly saved, already stored, or left unsaved by the cap.
  */
 data class ImportMonthResult(
     val imported: Int,
     val skipped: Int,
     val processed: Int,
     val wasCapTruncated: Boolean,
+    val found: Int = 0,
 )
 
 /** Imports a single Chess.com monthly archive for an account and runs derived processing on the result. */
@@ -91,6 +94,7 @@ class MonthImportCoordinator(
             staging.skipped,
             rawGames.size,
             staging.wasCapTruncated,
+            staging.totalEligibleThisMonth,
         )
     }
 

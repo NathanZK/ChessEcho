@@ -95,7 +95,7 @@ class ChessComClientLocalServerTest {
         Thread.sleep(200) // let the slow request take the lock
 
         val started = System.nanoTime()
-        assertThrows<ResourceAccessException> { client.getJson("http://localhost:$serverPort/test-endpoint", Map::class.java) }
+        assertThrows<ChessComBusyException> { client.getJson("http://localhost:$serverPort/test-endpoint", Map::class.java) }
         val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
 
         assertTrue(elapsedMs < SLOW_RESPONSE_MS / 2, "lock wait must be bounded (took ${elapsedMs}ms)")

@@ -424,6 +424,12 @@ Values: `COMPLETE`, `CAPACITY_EXCEEDED`
 | `blackUsername` | String? | yes |  |  |
 | `pgn` | String | no |  |  |
 
+### ImportFailureReason
+
+`enum class` in [`backend/src/main/kotlin/com/chessprobe/domain/ImportFailureReason.kt`](../../backend/src/main/kotlin/com/chessprobe/domain/ImportFailureReason.kt)
+
+Values: `CHESS_COM_UNREACHABLE`, `CHESS_COM_BUSY`, `PLAYER_NOT_FOUND`, `INTERRUPTED`, `INTERNAL`
+
 ### ImportGamesRequest
 
 `data class` in [`backend/src/main/kotlin/com/chessprobe/dto/ImportGamesRequest.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/ImportGamesRequest.kt)
@@ -459,6 +465,7 @@ Values: `COMPLETE`, `CAPACITY_EXCEEDED`
 | `configurationState` | String? | yes | yes |  |
 | `derivedStatus` | String? | yes | yes |  |
 | `maxEligibleGames` | Int? | yes | yes |  |
+| `adopted` | Boolean | no | yes |  |
 
 ### JobStatusResponse
 
@@ -471,7 +478,9 @@ Values: `COMPLETE`, `CAPACITY_EXCEEDED`
 | `gamesImported` | Int | no |  |  |
 | `gamesSkipped` | Int | no |  |  |
 | `gamesProcessed` | Int | no |  |  |
-| `errorMessage` | String? | yes |  | `@JsonInclude(JsonInclude.Include.ALWAYS)` |
+| `gamesFound` | Int | no |  |  |
+| `errorMessage` | String? | yes | yes | `@JsonInclude(JsonInclude.Include.ALWAYS)` |
+| `failureReason` | [ImportFailureReason](#importfailurereason)? | yes | yes |  |
 | `analysisStatus` | String | no |  |  |
 | `accountId` | UUID? | yes | yes |  |
 | `platform` | String? | yes | yes |  |
@@ -991,6 +1000,8 @@ Exceptions mapped by `@ExceptionHandler` methods to an `ErrorResponse` body (`er
 | `CsrfException` | FORBIDDEN | `CSRF_FAILED` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
 | `NoSuchElementException` | NOT_FOUND | `NOT_FOUND` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
 | `AccountNotFoundException` | NOT_FOUND | `ACCOUNT_NOT_FOUND` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
+| `PlayerNotFoundException` | NOT_FOUND | `PLAYER_NOT_FOUND` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
+| `ChessComUnavailableException` | SERVICE_UNAVAILABLE | `CHESS_COM_UNAVAILABLE` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
 | `ForbiddenAccountException` | FORBIDDEN | `FORBIDDEN` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
 | `AccountConnectionLimitReachedException` | CONFLICT | `ACCOUNT_CONNECTION_LIMIT_REACHED` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
 | `AccountSelectionRequiredException` | BAD_REQUEST | `ACCOUNT_SELECTION_REQUIRED` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |

@@ -31,6 +31,7 @@ class AccountOwnershipService(
     private val appUserRepository: AppUserRepository,
     private val connectionRepository: AccountConnectionRepository,
     private val jdbc: JdbcTemplate,
+    private val chessComClient: ChessComClient,
     transactionManager: PlatformTransactionManager,
 ) {
     private val operationTransaction = TransactionTemplate(transactionManager)
@@ -51,6 +52,10 @@ class AccountOwnershipService(
      * [AccountConnectionLimitReachedException] (HTTP 409). Runs in a transaction (joining the caller's, if
      * any) with the user row locked. Throws [IllegalArgumentException] for a blank or unsupported platform or an invalid
      * username, and [AccountNotFoundException] if the principal's user row no longer exists.
+     *
+     * A name with no shared account yet is first confirmed with Chess.com (before the transaction, so no lock is held
+     * during the call): [PlayerNotFoundException] when there is no such player, [ChessComUnavailableException] when
+     * Chess.com cannot answer. Neither creates an account or a connection.
      */
     fun associate(
         principal: AuthenticatedPrincipal,
@@ -58,6 +63,8 @@ class AccountOwnershipService(
     ): AssociationResult {
         val platform = normalizePlatform(request.platform)
         val username = normalizeUsername(request.username)
+        // A user who already holds a connection is answered from it (idempotent or limit reached): no Chess.com call.
+        if (!connectionRepository.existsByAppUserId(principal.appUserId)) confirmPlayerExists(platform, username)
         // Return expected conflicts outside the transaction callback, so a caller can
         // handle the limit without marking its surrounding transaction rollback-only.
         val result =
@@ -80,6 +87,24 @@ class AccountOwnershipService(
                 AssociationResult(account.toResponse(), created)
             }
         return result ?: throw AccountConnectionLimitReachedException()
+    }
+
+    /**
+     * Guarantees that [username] names a real player before a shared account is created for it. A name that already
+     * has a shared account (matched case-insensitively) was confirmed when that account was created, so it costs no
+     * Chess.com call. Must run outside any database transaction: it is a blocking HTTP call.
+     *
+     * Throws [IllegalArgumentException] for an unsupported platform or invalid username, [PlayerNotFoundException]
+     * when Chess.com has no such player and [ChessComUnavailableException] when Chess.com cannot answer.
+     */
+    fun confirmPlayerExists(
+        platform: String?,
+        username: String,
+    ) {
+        val normalizedPlatform = normalizePlatform(platform)
+        val normalizedUsername = normalizeUsername(username)
+        if (chessAccountRepository.findByPlatformAndUsernameIgnoreCase(normalizedPlatform, normalizedUsername) != null) return
+        if (!chessComClient.playerExists(normalizedUsername)) throw PlayerNotFoundException(normalizedUsername)
     }
 
     /**
@@ -248,8 +273,8 @@ class AccountOwnershipService(
     }
 
     /**
-     * Checks that [principal] may read [job]: guest jobs only by guests, user jobs only by the user
-     * who started them.
+     * Checks that [principal] may act on [job] (start analysis for it): guest jobs only by guests, user jobs only by
+     * the user who started them.
      *
      * Throws [AccountNotFoundException] when the job has no resolved account,
      * [UnauthenticatedException] when a guest asks for a user's job, and [ForbiddenAccountException]
@@ -265,6 +290,26 @@ class AccountOwnershipService(
             if (job.appUser != null) throw UnauthenticatedException()
         } else if (job.appUser?.id != principal.appUserId) {
             throw ForbiddenAccountException()
+        }
+    }
+
+    /**
+     * Checks that [principal] may read the progress of [job]. Any guest may: a job id is an unguessable random UUID and
+     * a job holds only counts, dates and a public username. A signed-in user may when they started the job or are
+     * connected to its account, whoever started it, since an import is shared by everyone following the account.
+     * Only reading is widened; [authorizeJob] still guards acting on a job.
+     *
+     * Throws [AccountNotFoundException] when the job has no resolved account and [ForbiddenAccountException] when a
+     * signed-in principal neither started the job nor is connected to its account.
+     */
+    @Transactional(readOnly = true)
+    fun authorizeJobRead(
+        job: AsyncJob,
+        principal: AuthenticatedPrincipal?,
+    ) {
+        val account = job.chessAccount ?: throw AccountNotFoundException("Import account is unresolved")
+        if (principal != null && job.appUser?.id != principal.appUserId) {
+            requireOwner(principal, account)
         }
     }
 

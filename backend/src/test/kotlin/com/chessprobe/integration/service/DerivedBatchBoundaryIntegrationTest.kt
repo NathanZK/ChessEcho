@@ -85,6 +85,7 @@ class DerivedBatchBoundaryIntegrationTest : AbstractIntegrationTest() {
 
     @BeforeEach
     fun setup() {
+        whenever(chessComClient.playerExists(any())).thenReturn(true)
         whenever(chessComClient.fetchArchiveUrls(any()))
             .thenReturn(listOf("https://api.chess.com/pub/player/batched/games/2024/01"))
         whenever(chessComClient.fetchMonthlyGames(any())).thenReturn(

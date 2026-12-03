@@ -171,7 +171,7 @@ class DualTenantCacheAndSecurityIsolationTest {
             )
 
         whenever(
-            gameImportService.createImportJob(
+            gameImportService.startImportJob(
                 any(),
                 eq(principalA),
             ),

@@ -48,7 +48,7 @@ class GameImportServiceArchiveIntegrationTest : GameImportServiceBaseIntegration
         assertEquals(
             "COMPLETED",
             completedJob.status,
-            "Expected COMPLETED status despite 404 archive, got error: ${completedJob.errorMessage}",
+            "Expected COMPLETED status despite 404 archive, got failure: ${completedJob.failureReason}",
         )
         assertEquals(1, completedJob.gamesImported)
         assertEquals(0, completedJob.gamesSkipped)

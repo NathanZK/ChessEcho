@@ -125,7 +125,7 @@ class GameImportServiceAnalysisIntegrationTest : GameImportServiceBaseIntegratio
         gameImportService.executeImportJob(job.id, request)
         val completed = awaitTerminalJob(job.id)
 
-        assertEquals("COMPLETED", completed.status, completed.errorMessage)
+        assertEquals("COMPLETED", completed.status, "failureReason=${completed.failureReason}")
         assertEquals(1, completed.gamesImported)
         val persisted =
             gameRepository.findAll().single {

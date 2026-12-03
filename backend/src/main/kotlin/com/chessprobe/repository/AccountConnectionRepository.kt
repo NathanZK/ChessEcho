@@ -12,6 +12,9 @@ interface AccountConnectionRepository : JpaRepository<AccountConnection, UUID> {
     /** The single account connection of user [appUserId] (one per user by schema), or `null` if they have none. */
     fun findByAppUserId(appUserId: UUID): AccountConnection?
 
+    /** Whether the user holds a connection to any account. */
+    fun existsByAppUserId(appUserId: UUID): Boolean
+
     /** Whether user [appUserId] has claimed chess account [chessAccountId]. */
     fun existsByAppUserIdAndChessAccountId(
         appUserId: UUID,

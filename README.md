@@ -358,7 +358,7 @@ flowchart TB
 
 Imported games and position occurrences belong to a `ChessAccount` and are shared account data, not data owned by the user who imported them. Engine analysis is shared by position, while weakness ranking is calculated for the selected account.
 
-**Asynchronous import job** — when a game import is started, the backend creates a job record and executes the pipeline asynchronously. Live game progress is checkpointed after each archive. Game ingestion and the subsequent Stockfish analysis have independent statuses on the same job, and the frontend polls both every two seconds. Authenticated imports require the caller's explicit current connection; guests import by username regardless of connection state. Authenticated job polling is limited to the initiating user, while guests can poll guest-started jobs even after an account is connected.
+**Asynchronous import job** — when a game import is started, the backend creates a job record and executes the pipeline asynchronously. Live game progress is checkpointed after each archive. Game ingestion and the subsequent Stockfish analysis have independent statuses on the same job, and the frontend polls both every two seconds. Authenticated imports require the caller's explicit current connection; guests import by username regardless of connection state. Any guest can poll a job by id; signed-in users can poll jobs they started or jobs of an account they are connected to. A second start request for an account with an active job adopts that job.
 
 **Stockfish analysis** — qualifying positions are analyzed by spawning Stockfish as a subprocess. The baseline position evaluation and the evaluation of each historically played move are stored. Analysis runs at depth 16.
 
@@ -502,7 +502,7 @@ POST /api/games/import
   "toDate": "2025-12"
 }
 ```
-Returns `202 Accepted` with a `jobId`. Returns `409 Conflict` if an import is already in progress for this account.
+Returns `202 Accepted` with a `jobId`. If an import is already in progress for this account, that job is returned (adopted, `adopted: true`) with its own period and settings. A new guest account name is confirmed with Chess.com first (`404 PLAYER_NOT_FOUND`, `503 CHESS_COM_UNAVAILABLE`).
 
 **Poll import job status**
 ```http

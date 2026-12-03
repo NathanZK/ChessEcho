@@ -5,6 +5,7 @@ import com.chessprobe.domain.AsyncJob
 import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.EngineAnalysis
 import com.chessprobe.domain.Game
+import com.chessprobe.domain.ImportFailureReason
 import com.chessprobe.domain.MoveEvaluation
 import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
@@ -30,7 +31,7 @@ import com.chessprobe.repository.UserPositionWeaknessRepository
 import com.chessprobe.test.arg
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -331,7 +332,7 @@ class GameImportServiceTest {
     }
 
     @Test
-    fun `createImportJob reclaims stale processing job and fails active processing job`() {
+    fun `startImportJob adopts a live active job and reclaims a stale processing job`() {
         val account = ChessAccount(id = UUID.randomUUID(), platform = "CHESS_COM", username = "tester")
         val request =
             ImportGamesRequest(
@@ -345,7 +346,7 @@ class GameImportServiceTest {
         whenever(accountOwnershipService.resolveImportAccount(request, null)).thenReturn(account)
         whenever(chessAccountRepository.findByIdForUpdate(account.id)).thenReturn(account)
 
-        // Scenario 1: Active job with valid unexpired lease throws ActiveImportJobException
+        // Scenario 1: Active job with valid unexpired lease is adopted, not duplicated or refused
         val activeJob =
             AsyncJob(
                 id = UUID.randomUUID(),
@@ -358,11 +359,10 @@ class GameImportServiceTest {
             )
         whenever(asyncJobRepository.findByChessAccountIdAndStatusIn(account.id, listOf("QUEUED", "PROCESSING"))).thenReturn(activeJob)
 
-        val ex =
-            assertThrows(ActiveImportJobException::class.java) {
-                service.createImportJob(request)
-            }
-        assertTrue(ex.message!!.contains("An active import job already exists"))
+        val adopted = service.startImportJob(request, null)
+        assertTrue(adopted.adopted)
+        assertSame(activeJob, adopted.job)
+        verify(asyncJobRepository, never()).saveAndFlush(any<AsyncJob>())
 
         // Scenario 2: Stale lease job is marked FAILED and new job is created
         val staleJob =
@@ -378,9 +378,11 @@ class GameImportServiceTest {
         whenever(asyncJobRepository.findByChessAccountIdAndStatusIn(account.id, listOf("QUEUED", "PROCESSING"))).thenReturn(staleJob)
         whenever(asyncJobRepository.saveAndFlush(any<AsyncJob>())).thenAnswer { it.arg<AsyncJob>(0) }
 
-        val createdJob = service.createImportJob(request)
+        val started = service.startImportJob(request, null)
+        val createdJob = started.job
+        assertEquals(false, started.adopted)
         assertEquals("FAILED", staleJob.status)
-        assertEquals("STALE_PROCESSING_JOB_RECLAIMED", staleJob.errorMessage)
+        assertEquals(ImportFailureReason.INTERRUPTED, staleJob.failureReason)
         assertEquals("QUEUED", createdJob.status)
         assertEquals(AsyncJob.CONFIGURATION_READY, createdJob.configurationState)
         verify(asyncJobRepository).saveAndFlush(staleJob)
@@ -444,7 +446,7 @@ class GameImportServiceTest {
         service.executeImportJob(jobId)
 
         assertEquals("FAILED", invalidJob.status)
-        assertEquals("INVALID_READY_JOB_CONFIGURATION", invalidJob.errorMessage)
+        assertEquals(ImportFailureReason.INTERNAL, invalidJob.failureReason)
         assertNull(invalidJob.workerToken)
         assertNull(invalidJob.leaseExpiresAt)
         verify(asyncJobRepository).saveAndFlush(invalidJob)
@@ -519,6 +521,6 @@ class GameImportServiceTest {
 
         assertEquals("FAILED", job.status, "Job must transition to FAILED on batch error, never COMPLETED")
         assertEquals("NOT_STARTED", job.analysisStatus)
-        assertEquals("Connection reset by peer", job.errorMessage)
+        assertEquals(ImportFailureReason.CHESS_COM_UNREACHABLE, job.failureReason)
     }
 }

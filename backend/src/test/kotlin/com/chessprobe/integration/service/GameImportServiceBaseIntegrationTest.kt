@@ -3,6 +3,7 @@ package com.chessprobe.integration.service
 import com.chessprobe.AbstractIntegrationTest
 import com.chessprobe.domain.AsyncJob
 import com.chessprobe.domain.ChessAccount
+import com.chessprobe.domain.ImportFailureReason
 import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
 import com.chessprobe.dto.ImportGamesRequest
@@ -110,6 +111,7 @@ abstract class GameImportServiceBaseIntegrationTest : AbstractIntegrationTest() 
         currentTestAccounts.clear()
         currentTestUsernames.clear()
         trackTestUsername("hikaru")
+        whenever(chessComClient.playerExists(any())).thenReturn(true)
         whenever(chessComClient.fetchArchiveUrls(any())).thenAnswer { invocation ->
             val username = invocation.getArgument<String>(0)
             listOf("https://api.chess.com/pub/player/$username/games/2024/01")
@@ -186,7 +188,7 @@ abstract class GameImportServiceBaseIntegrationTest : AbstractIntegrationTest() 
         for (job in activeJobs) {
             if (job.status == "QUEUED" || job.leaseExpiresAt?.isBefore(now) == true) {
                 job.status = "FAILED"
-                job.errorMessage = "TEST_TEARDOWN_ABANDONED"
+                job.failureReason = ImportFailureReason.INTERRUPTED
                 asyncJobRepository.saveAndFlush(job)
             }
         }
@@ -223,6 +225,7 @@ abstract class GameImportServiceBaseIntegrationTest : AbstractIntegrationTest() 
             .getDeclaredMethod(
                 "persistImportProgress",
                 Class.forName("com.chessprobe.service.GameImportService\$AsyncJobClaim"),
+                Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType,

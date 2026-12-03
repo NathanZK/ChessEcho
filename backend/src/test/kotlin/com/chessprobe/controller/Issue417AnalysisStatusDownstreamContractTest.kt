@@ -274,7 +274,7 @@ class Issue417AnalysisStatusDownstreamContractTest {
      * properly exposed.
      */
     @Test
-    fun `regression - import failure exposes status=FAILED with error message`() {
+    fun `regression - import failure exposes status=FAILED with failure reason`() {
         val jobId = UUID.randomUUID()
         val job =
             AsyncJob(
@@ -283,7 +283,7 @@ class Issue417AnalysisStatusDownstreamContractTest {
                 platform = "CHESS_COM",
                 status = "FAILED",
                 analysisStatus = "NOT_STARTED",
-                errorMessage = "Chess.com API error: rate limited",
+                failureReason = com.chessprobe.domain.ImportFailureReason.CHESS_COM_BUSY,
             )
         whenever(asyncJobRepository.findById(jobId)).thenReturn(Optional.of(job))
 
@@ -305,8 +305,8 @@ class Issue417AnalysisStatusDownstreamContractTest {
             "analysisStatus must be NOT_STARTED",
         )
         assertTrue(
-            response.path("errorMessage").asText().contains("API error"),
-            "error message must be present",
+            response.path("errorMessage").isNull && response.path("failureReason").asText() == "CHESS_COM_BUSY",
+            "a failed job carries a failureReason code and no error text",
         )
     }
 }
