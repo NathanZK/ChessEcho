@@ -15,7 +15,7 @@ import java.util.UUID
 
 /**
  * Pages through an account's position occurrences where the player spent a long time on the move,
- * filtered by time control, a minimum think time and/or a [DecisionSeverity] band from [DecisionTimingPolicy].
+ * filtered by time control, a minimum think time and/or a minimum [DecisionSeverity] from [DecisionTimingPolicy].
  */
 @Service
 class LongDecisionService(
@@ -39,69 +39,55 @@ class LongDecisionService(
             timeControl = timeControl,
             minDurationSeconds = null,
             thresholdSeconds = thresholdSeconds,
-            severity = null,
+            minSeverity = null,
             page = page,
             size = size,
             principal = principal,
         )
 
     /**
-     * Returns one page of long-think occurrences for [accountId] in [timeControl], longest think time first.
+     * Returns one page of long-think occurrences for [accountId], most severe first, then longest relative to
+     * the speed's Critical threshold, then by occurrence id.
      *
-     * The minimum think time is [minDurationSeconds] when given, else [thresholdSeconds]; it is intersected with
-     * the [severity] band for [timeControl]. An empty bound yields an empty page without querying. [size] is
-     * clamped to 1..100. Any authenticated [principal] may read the account (shared access).
+     * A null [timeControl] covers all four speeds, each judged by its own thresholds; games with no
+     * [TimeControl] are never returned. [minSeverity] keeps that band and worse. The minimum think time is
+     * [minDurationSeconds] when given, else [thresholdSeconds], and applies in addition to [minSeverity].
+     * [size] is clamped to 1..100.
      *
-     * @throws IllegalArgumentException when none of [severity], [minDurationSeconds] and [thresholdSeconds] is
-     *   given, [minDurationSeconds] is negative, [thresholdSeconds] (used alone) is not positive, or [page] < 0.
+     * @throws IllegalArgumentException when none of [minSeverity], [minDurationSeconds] and [thresholdSeconds]
+     *   is given, [minSeverity] is `NO_CONCERN` or `UNKNOWN`, [minDurationSeconds] is negative,
+     *   [thresholdSeconds] (used alone) is not positive, or [page] < 0.
      * @throws AccountNotFoundException when [accountId] does not exist.
+     * @throws ForbiddenAccountException when [principal] is not connected to the account.
      */
     @Transactional(readOnly = true)
     fun findLongDecisions(
         accountId: UUID,
-        timeControl: TimeControl,
+        timeControl: TimeControl?,
         minDurationSeconds: Int?,
         thresholdSeconds: Int?,
-        severity: DecisionSeverity?,
+        minSeverity: DecisionSeverity?,
         page: Int,
         size: Int,
         principal: AuthenticatedPrincipal,
     ): LongDecisionPageResponse {
-        validateInputs(minDurationSeconds, thresholdSeconds, severity, page)
+        validateInputs(minDurationSeconds, thresholdSeconds, minSeverity, page)
 
-        val effectiveSeconds = minDurationSeconds ?: thresholdSeconds ?: 0
-        val pageSize = size.coerceIn(MIN_PAGE_SIZE, MAX_PAGE_SIZE)
-        val account = accountOwnershipService.resolveSharedAccount(accountId, principal)
-
-        val bounds =
-            decisionTimingPolicy.calculateEffectiveBounds(
-                userMinDurationSeconds = effectiveSeconds,
-                severity = severity,
-                timeControl = timeControl,
-            )
-
-        if (bounds.isEmpty) {
-            return LongDecisionPageResponse(
-                content = emptyList(),
-                page = page,
-                size = pageSize,
-                totalElements = 0,
-                totalPages = 0,
-                hasNext = false,
-            )
-        }
+        val minSeconds = minDurationSeconds ?: thresholdSeconds ?: 0
+        val account = accountOwnershipService.resolvePrivateRead(accountId, principal)
 
         val results =
             positionOccurrenceRepository.findLongDecisionOccurrences(
                 chessAccountId = account.id,
-                timeControl = timeControl.name,
-                effectiveMinMs = bounds.minMs,
-                effectiveMaxMs = bounds.maxMs,
-                pageable = PageRequest.of(page, pageSize),
+                timeControls = storedNames(timeControl),
+                minRank = minSeverity?.ordinal ?: 0,
+                minDurationMs = minSeconds * DecisionTimingPolicy.MS_PER_SECOND,
+                thresholds = decisionTimingPolicy.speedThresholds(),
+                pageable = PageRequest.of(page, size.coerceIn(MIN_PAGE_SIZE, MAX_PAGE_SIZE)),
             )
 
         return LongDecisionPageResponse(
-            content = results.content.map { toOccurrenceResponse(it, timeControl) },
+            content = results.content.map(::toOccurrenceResponse),
             page = results.number,
             size = results.size,
             totalElements = results.totalElements,
@@ -110,14 +96,23 @@ class LongDecisionService(
         )
     }
 
+    // Upper-cased `Game.timeControl` values of the wanted speeds; STANDARD is Chess-speak for CLASSICAL.
+    private fun storedNames(timeControl: TimeControl?): List<String> {
+        val names = (timeControl?.let(::listOf) ?: TimeControl.entries).map { it.name }
+        return if (TimeControl.CLASSICAL.name in names) names + "STANDARD" else names
+    }
+
     private fun validateInputs(
         minDurationSeconds: Int?,
         thresholdSeconds: Int?,
-        severity: DecisionSeverity?,
+        minSeverity: DecisionSeverity?,
         page: Int,
     ) {
-        require(minDurationSeconds != null || thresholdSeconds != null || severity != null) {
-            "At least one of severity, minDurationSeconds, or thresholdSeconds is required"
+        require(minDurationSeconds != null || thresholdSeconds != null || minSeverity != null) {
+            "At least one of minSeverity, minDurationSeconds, or thresholdSeconds is required"
+        }
+        require(minSeverity != DecisionSeverity.NO_CONCERN && minSeverity != DecisionSeverity.UNKNOWN) {
+            "minSeverity must be MINOR, SIGNIFICANT or CRITICAL"
         }
         minDurationSeconds?.let {
             require(it >= 0) { "minDurationSeconds must be non-negative" }
@@ -128,11 +123,9 @@ class LongDecisionService(
         require(page >= 0) { "page must be non-negative" }
     }
 
-    private fun toOccurrenceResponse(
-        occurrence: PositionOccurrence,
-        timeControl: TimeControl,
-    ): LongDecisionOccurrenceResponse {
+    private fun toOccurrenceResponse(occurrence: PositionOccurrence): LongDecisionOccurrenceResponse {
         val game = occurrence.game
+        val timeControl = requireNotNull(TimeControl.fromExternal(game.timeControl))
         val decisionTimeMs = requireNotNull(occurrence.decisionTimeMs)
         return LongDecisionOccurrenceResponse(
             id = occurrence.id,

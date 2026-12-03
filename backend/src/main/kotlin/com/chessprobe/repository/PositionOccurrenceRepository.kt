@@ -1,6 +1,7 @@
 package com.chessprobe.repository
 
 import com.chessprobe.domain.PositionOccurrence
+import com.chessprobe.domain.SpeedThresholds
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
@@ -9,6 +10,44 @@ import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.time.Instant
 import java.util.UUID
+
+// JPQL fragments for long decisions: each game judged by its speed's thresholds, ranked by DecisionSeverity ordinal.
+private const val SEVERITY_RANK = """
+    CASE UPPER(g.timeControl)
+      WHEN 'BULLET' THEN
+        CASE WHEN po.decisionTimeMs >= :#{#thresholds.bullet.criticalMs} THEN 3
+          WHEN po.decisionTimeMs >= :#{#thresholds.bullet.significantMs} THEN 2
+          WHEN po.decisionTimeMs >= :#{#thresholds.bullet.minorMs} THEN 1 ELSE 0 END
+      WHEN 'BLITZ' THEN
+        CASE WHEN po.decisionTimeMs >= :#{#thresholds.blitz.criticalMs} THEN 3
+          WHEN po.decisionTimeMs >= :#{#thresholds.blitz.significantMs} THEN 2
+          WHEN po.decisionTimeMs >= :#{#thresholds.blitz.minorMs} THEN 1 ELSE 0 END
+      WHEN 'RAPID' THEN
+        CASE WHEN po.decisionTimeMs >= :#{#thresholds.rapid.criticalMs} THEN 3
+          WHEN po.decisionTimeMs >= :#{#thresholds.rapid.significantMs} THEN 2
+          WHEN po.decisionTimeMs >= :#{#thresholds.rapid.minorMs} THEN 1 ELSE 0 END
+      ELSE
+        CASE WHEN po.decisionTimeMs >= :#{#thresholds.classical.criticalMs} THEN 3
+          WHEN po.decisionTimeMs >= :#{#thresholds.classical.significantMs} THEN 2
+          WHEN po.decisionTimeMs >= :#{#thresholds.classical.minorMs} THEN 1 ELSE 0 END
+    END
+"""
+
+private const val CRITICAL_MS = """
+    CASE UPPER(g.timeControl)
+      WHEN 'BULLET' THEN :#{#thresholds.bullet.criticalMs}
+      WHEN 'BLITZ' THEN :#{#thresholds.blitz.criticalMs}
+      WHEN 'RAPID' THEN :#{#thresholds.rapid.criticalMs}
+      ELSE :#{#thresholds.classical.criticalMs}
+    END
+"""
+
+private const val LONG_DECISION_FILTER = """
+    po.chessAccount.id = :chessAccountId
+    AND UPPER(g.timeControl) IN :timeControls
+    AND po.decisionTimeMs >= :minDurationMs
+    AND $SEVERITY_RANK >= :minRank
+"""
 
 /**
  * Persistence and aggregate queries over [PositionOccurrence]s (a user's move from a position in one game).
@@ -58,13 +97,13 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
     fun findAllByGameIdOrderByPlyNumberAsc(gameId: UUID): List<PositionOccurrence>
 
     /**
-     * One page of account [chessAccountId]'s moves whose decision time is in `[effectiveMinMs, effectiveMaxMs)`
-     * milliseconds (no upper bound when [effectiveMaxMs] is `null`), in games of [timeControl]; moves without a
-     * recorded decision time are excluded.
+     * One page of account [chessAccountId]'s moves with a decision time of at least [minDurationMs] milliseconds,
+     * in games whose upper-cased time control is in [timeControls] (pass upper-case names), and whose severity
+     * under that speed's [thresholds] has a `DecisionSeverity` ordinal of at least [minRank] (0 keeps every band). Moves without
+     * a recorded decision time are excluded.
      *
-     * [timeControl] is compared with the game's upper-cased time control, so pass it upper-case. Sorted by longest
-     * decision first, then newest game (games without a play date last), then id; game, position and account are
-     * fetched eagerly.
+     * Sorted by severity (most severe first), then decision time as a share of that speed's Critical threshold
+     * (largest first), then id; game, position and account are fetched eagerly. `STANDARD` is judged as Classical.
      */
     @Query(
         value = """
@@ -72,31 +111,23 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
             JOIN FETCH po.game g
             JOIN FETCH po.position p
             JOIN FETCH po.chessAccount a
-            WHERE po.chessAccount.id = :chessAccountId
-              AND UPPER(g.timeControl) = :timeControl
-              AND po.decisionTimeMs IS NOT NULL
-              AND po.decisionTimeMs >= :effectiveMinMs
-              AND (:effectiveMaxMs IS NULL OR po.decisionTimeMs < :effectiveMaxMs)
-            ORDER BY po.decisionTimeMs DESC,
-                     CASE WHEN g.playedAt IS NULL THEN 1 ELSE 0 END ASC,
-                     g.playedAt DESC,
+            WHERE $LONG_DECISION_FILTER
+            ORDER BY $SEVERITY_RANK DESC,
+                     CAST(po.decisionTimeMs AS Double) / $CRITICAL_MS DESC,
                      po.id ASC
         """,
         countQuery = """
             SELECT COUNT(po) FROM PositionOccurrence po
             JOIN po.game g
-            WHERE po.chessAccount.id = :chessAccountId
-              AND UPPER(g.timeControl) = :timeControl
-              AND po.decisionTimeMs IS NOT NULL
-              AND po.decisionTimeMs >= :effectiveMinMs
-              AND (:effectiveMaxMs IS NULL OR po.decisionTimeMs < :effectiveMaxMs)
+            WHERE $LONG_DECISION_FILTER
         """,
     )
     fun findLongDecisionOccurrences(
         @Param("chessAccountId") chessAccountId: UUID,
-        @Param("timeControl") timeControl: String,
-        @Param("effectiveMinMs") effectiveMinMs: Long,
-        @Param("effectiveMaxMs") effectiveMaxMs: Long?,
+        @Param("timeControls") timeControls: Collection<String>,
+        @Param("minRank") minRank: Int,
+        @Param("minDurationMs") minDurationMs: Long,
+        @Param("thresholds") thresholds: SpeedThresholds,
         pageable: Pageable,
     ): Page<PositionOccurrence>
 

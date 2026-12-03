@@ -16,7 +16,6 @@ import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.data.domain.PageImpl
@@ -27,7 +26,6 @@ import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class LongDecisionServiceTest {
     private val accountOwnershipService = mock<AccountOwnershipService>()
@@ -51,7 +49,7 @@ class LongDecisionServiceTest {
         whiteUsername: String? = "tester",
         blackUsername: String? = "opponent",
         playedAt: Instant? = null,
-        timeControl: String? = null,
+        timeControl: String? = "blitz",
     ) = Game(
         chessAccount = account,
         platformGameId = platformGameId,
@@ -64,7 +62,7 @@ class LongDecisionServiceTest {
 
     @BeforeEach
     fun setUp() {
-        whenever(accountOwnershipService.resolveSharedAccount(accountId, principal)).thenReturn(account)
+        whenever(accountOwnershipService.resolvePrivateRead(accountId, principal)).thenReturn(account)
         whenever(chessComUrlBuilder.buildExactPlyUrl(anyOrNull(), any(), anyOrNull()))
             .thenReturn("https://www.chess.com/game/live/default?move=1")
     }
@@ -102,7 +100,7 @@ class LongDecisionServiceTest {
                 timeControl = TimeControl.BLITZ,
                 minDurationSeconds = -1,
                 thresholdSeconds = null,
-                severity = null,
+                minSeverity = null,
                 page = 0,
                 size = 20,
                 principal = principal,
@@ -117,7 +115,8 @@ class LongDecisionServiceTest {
                 any(),
                 any(),
                 any(),
-                anyOrNull(),
+                any(),
+                any(),
                 any(),
             ),
         ).thenReturn(PageImpl(emptyList()))
@@ -127,7 +126,7 @@ class LongDecisionServiceTest {
             timeControl = TimeControl.BLITZ,
             minDurationSeconds = 0,
             thresholdSeconds = null,
-            severity = null,
+            minSeverity = null,
             page = 0,
             size = 20,
             principal = principal,
@@ -135,9 +134,10 @@ class LongDecisionServiceTest {
 
         verify(positionOccurrenceRepository).findLongDecisionOccurrences(
             eq(accountId),
-            eq("BLITZ"),
+            eq(listOf("BLITZ")),
+            eq(0),
             eq(0L),
-            eq(null),
+            eq(decisionTimingPolicy.speedThresholds()),
             eq(PageRequest.of(0, 20)),
         )
     }
@@ -163,7 +163,8 @@ class LongDecisionServiceTest {
                 any(),
                 any(),
                 any(),
-                anyOrNull(),
+                any(),
+                any(),
                 any(),
             ),
         ).thenReturn(PageImpl(emptyList()))
@@ -180,9 +181,10 @@ class LongDecisionServiceTest {
         val captor = argumentCaptor<Pageable>()
         verify(positionOccurrenceRepository).findLongDecisionOccurrences(
             eq(accountId),
-            eq("BLITZ"),
+            eq(listOf("BLITZ")),
+            eq(0),
             eq(10_000L),
-            eq(null),
+            eq(decisionTimingPolicy.speedThresholds()),
             captor.capture(),
         )
         assertEquals(1, captor.firstValue.pageSize)
@@ -195,7 +197,8 @@ class LongDecisionServiceTest {
                 any(),
                 any(),
                 any(),
-                anyOrNull(),
+                any(),
+                any(),
                 any(),
             ),
         ).thenReturn(PageImpl(emptyList()))
@@ -212,9 +215,10 @@ class LongDecisionServiceTest {
         val captor = argumentCaptor<Pageable>()
         verify(positionOccurrenceRepository).findLongDecisionOccurrences(
             eq(accountId),
-            eq("BLITZ"),
+            eq(listOf("BLITZ")),
+            eq(0),
             eq(10_000L),
-            eq(null),
+            eq(decisionTimingPolicy.speedThresholds()),
             captor.capture(),
         )
         assertEquals(1, captor.firstValue.pageSize)
@@ -228,7 +232,8 @@ class LongDecisionServiceTest {
                 any(),
                 any(),
                 any(),
-                anyOrNull(),
+                any(),
+                any(),
                 any(),
             ),
         ).thenReturn(PageImpl(emptyList()))
@@ -245,9 +250,10 @@ class LongDecisionServiceTest {
         val captor = argumentCaptor<Pageable>()
         verify(positionOccurrenceRepository).findLongDecisionOccurrences(
             eq(accountId),
-            eq("RAPID"),
+            eq(listOf("RAPID")),
+            eq(0),
             eq(20_000L),
-            eq(null),
+            eq(decisionTimingPolicy.speedThresholds()),
             captor.capture(),
         )
         assertEquals(100, captor.firstValue.pageSize)
@@ -261,7 +267,8 @@ class LongDecisionServiceTest {
                 any(),
                 any(),
                 any(),
-                anyOrNull(),
+                any(),
+                any(),
                 any(),
             ),
         ).thenReturn(PageImpl(emptyList()))
@@ -278,9 +285,10 @@ class LongDecisionServiceTest {
         val captor = argumentCaptor<Pageable>()
         verify(positionOccurrenceRepository).findLongDecisionOccurrences(
             eq(accountId),
-            eq("BULLET"),
+            eq(listOf("BULLET")),
+            eq(0),
             eq(5_000L),
-            eq(null),
+            eq(decisionTimingPolicy.speedThresholds()),
             captor.capture(),
         )
         assertEquals(25, captor.firstValue.pageSize)
@@ -290,13 +298,14 @@ class LongDecisionServiceTest {
     fun `converts threshold seconds to milliseconds and queries repository with resolved account`() {
         val targetAccountId = UUID.randomUUID()
         val resolvedAccount = ChessAccount(id = targetAccountId, platform = "CHESS_COM", username = "resolved_user")
-        whenever(accountOwnershipService.resolveSharedAccount(targetAccountId, principal)).thenReturn(resolvedAccount)
+        whenever(accountOwnershipService.resolvePrivateRead(targetAccountId, principal)).thenReturn(resolvedAccount)
         whenever(
             positionOccurrenceRepository.findLongDecisionOccurrences(
                 any(),
                 any(),
                 any(),
-                anyOrNull(),
+                any(),
+                any(),
                 any(),
             ),
         ).thenReturn(PageImpl(emptyList()))
@@ -310,12 +319,13 @@ class LongDecisionServiceTest {
             principal = principal,
         )
 
-        verify(accountOwnershipService).resolveSharedAccount(targetAccountId, principal)
+        verify(accountOwnershipService).resolvePrivateRead(targetAccountId, principal)
         verify(positionOccurrenceRepository).findLongDecisionOccurrences(
             eq(targetAccountId),
-            eq("CLASSICAL"),
+            eq(listOf("CLASSICAL", "STANDARD")),
+            eq(0),
             eq(45_000L),
-            eq(null),
+            eq(decisionTimingPolicy.speedThresholds()),
             eq(PageRequest.of(3, 50)),
         )
     }
@@ -327,19 +337,18 @@ class LongDecisionServiceTest {
                 any(),
                 any(),
                 any(),
-                anyOrNull(),
+                any(),
+                any(),
                 any(),
             ),
         ).thenReturn(PageImpl(emptyList()))
 
-        // Rapid MINOR is [30_000ms, 60_000ms). User specifies 40 seconds.
-        // effectiveMinMs should be 40_000L, effectiveMaxMs should be 60_000L.
         service.findLongDecisions(
             accountId = accountId,
             timeControl = TimeControl.RAPID,
             minDurationSeconds = 40,
             thresholdSeconds = null,
-            severity = DecisionSeverity.MINOR,
+            minSeverity = DecisionSeverity.MINOR,
             page = 0,
             size = 20,
             principal = principal,
@@ -347,11 +356,56 @@ class LongDecisionServiceTest {
 
         verify(positionOccurrenceRepository).findLongDecisionOccurrences(
             eq(accountId),
-            eq("RAPID"),
+            eq(listOf("RAPID")),
+            eq(DecisionSeverity.MINOR.ordinal),
             eq(40_000L),
-            eq(60_000L),
+            eq(decisionTimingPolicy.speedThresholds()),
             eq(PageRequest.of(0, 20)),
         )
+    }
+
+    @Test
+    fun `without a time control queries every speed`() {
+        whenever(positionOccurrenceRepository.findLongDecisionOccurrences(any(), any(), any(), any(), any(), any()))
+            .thenReturn(PageImpl(emptyList()))
+
+        service.findLongDecisions(
+            accountId = accountId,
+            timeControl = null,
+            minDurationSeconds = null,
+            thresholdSeconds = null,
+            minSeverity = DecisionSeverity.SIGNIFICANT,
+            page = 0,
+            size = 20,
+            principal = principal,
+        )
+
+        verify(positionOccurrenceRepository).findLongDecisionOccurrences(
+            eq(accountId),
+            eq(listOf("RAPID", "BLITZ", "BULLET", "CLASSICAL", "STANDARD")),
+            eq(DecisionSeverity.SIGNIFICANT.ordinal),
+            eq(0L),
+            eq(decisionTimingPolicy.speedThresholds()),
+            eq(PageRequest.of(0, 20)),
+        )
+    }
+
+    @Test
+    fun `rejects NO_CONCERN and UNKNOWN as a minimum severity`() {
+        for (rejected in listOf(DecisionSeverity.NO_CONCERN, DecisionSeverity.UNKNOWN)) {
+            assertFailsWith<IllegalArgumentException> {
+                service.findLongDecisions(
+                    accountId = accountId,
+                    timeControl = null,
+                    minDurationSeconds = null,
+                    thresholdSeconds = null,
+                    minSeverity = rejected,
+                    page = 0,
+                    size = 20,
+                    principal = principal,
+                )
+            }
+        }
     }
 
     @Test
@@ -361,7 +415,8 @@ class LongDecisionServiceTest {
                 any(),
                 any(),
                 any(),
-                anyOrNull(),
+                any(),
+                any(),
                 any(),
             ),
         ).thenReturn(PageImpl(emptyList()))
@@ -371,7 +426,7 @@ class LongDecisionServiceTest {
             timeControl = TimeControl.BLITZ,
             minDurationSeconds = 25,
             thresholdSeconds = 10,
-            severity = null,
+            minSeverity = null,
             page = 0,
             size = 20,
             principal = principal,
@@ -379,9 +434,10 @@ class LongDecisionServiceTest {
 
         verify(positionOccurrenceRepository).findLongDecisionOccurrences(
             eq(accountId),
-            eq("BLITZ"),
+            eq(listOf("BLITZ")),
+            eq(0),
             eq(25_000L),
-            eq(null),
+            eq(decisionTimingPolicy.speedThresholds()),
             eq(PageRequest.of(0, 20)),
         )
     }
@@ -409,15 +465,8 @@ class LongDecisionServiceTest {
             )
 
         val page = PageImpl(listOf(occurrence), PageRequest.of(0, 20), 1)
-        whenever(
-            positionOccurrenceRepository.findLongDecisionOccurrences(
-                any(),
-                any(),
-                any(),
-                anyOrNull(),
-                any(),
-            ),
-        ).thenReturn(page)
+        whenever(positionOccurrenceRepository.findLongDecisionOccurrences(any(), any(), any(), any(), any(), any()))
+            .thenReturn(page)
 
         val response =
             service.findLongDecisions(
@@ -452,80 +501,6 @@ class LongDecisionServiceTest {
     }
 
     @Test
-    fun `when filter intersection is empty, returns empty response without querying repository`() {
-        val response =
-            service.findLongDecisions(
-                accountId = accountId,
-                timeControl = TimeControl.BLITZ,
-                minDurationSeconds = 35,
-                thresholdSeconds = null,
-                severity = DecisionSeverity.MINOR,
-                page = 0,
-                size = 20,
-                principal = principal,
-            )
-
-        assertTrue(response.content.isEmpty())
-        assertEquals(0, response.totalElements)
-        assertEquals(0, response.totalPages)
-        assertFalse(response.hasNext)
-        verify(positionOccurrenceRepository, never())
-            .findLongDecisionOccurrences(any(), any(), any(), anyOrNull(), any())
-    }
-
-    @Test
-    fun `queries occurrences with exact bounds when only severity is provided`() {
-        val page = PageImpl(emptyList<PositionOccurrence>(), PageRequest.of(0, 20), 0)
-        whenever(
-            positionOccurrenceRepository.findLongDecisionOccurrences(
-                any(),
-                any(),
-                any(),
-                anyOrNull(),
-                any(),
-            ),
-        ).thenReturn(page)
-
-        service.findLongDecisions(
-            accountId = accountId,
-            timeControl = TimeControl.RAPID,
-            minDurationSeconds = null,
-            thresholdSeconds = null,
-            severity = DecisionSeverity.CRITICAL,
-            page = 0,
-            size = 20,
-            principal = principal,
-        )
-
-        verify(positionOccurrenceRepository).findLongDecisionOccurrences(
-            chessAccountId = eq(account.id),
-            timeControl = eq("RAPID"),
-            effectiveMinMs = eq(120_000L),
-            effectiveMaxMs = eq(null),
-            pageable = eq(PageRequest.of(0, 20)),
-        )
-
-        service.findLongDecisions(
-            accountId = accountId,
-            timeControl = TimeControl.RAPID,
-            minDurationSeconds = null,
-            thresholdSeconds = null,
-            severity = DecisionSeverity.SIGNIFICANT,
-            page = 0,
-            size = 20,
-            principal = principal,
-        )
-
-        verify(positionOccurrenceRepository).findLongDecisionOccurrences(
-            chessAccountId = eq(account.id),
-            timeControl = eq("RAPID"),
-            effectiveMinMs = eq(60_000L),
-            effectiveMaxMs = eq(120_000L),
-            pageable = eq(PageRequest.of(0, 20)),
-        )
-    }
-
-    @Test
     fun `throws IllegalArgumentException when severity minDurationSeconds and thresholdSeconds are all null`() {
         val ex =
             assertFailsWith<IllegalArgumentException> {
@@ -534,12 +509,12 @@ class LongDecisionServiceTest {
                     timeControl = TimeControl.RAPID,
                     minDurationSeconds = null,
                     thresholdSeconds = null,
-                    severity = null,
+                    minSeverity = null,
                     page = 0,
                     size = 20,
                     principal = principal,
                 )
             }
-        assertEquals("At least one of severity, minDurationSeconds, or thresholdSeconds is required", ex.message)
+        assertEquals("At least one of minSeverity, minDurationSeconds, or thresholdSeconds is required", ex.message)
     }
 }

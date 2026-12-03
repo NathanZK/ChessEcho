@@ -1,13 +1,18 @@
 package com.chessprobe.integration.controller
 
+import com.chessprobe.AbstractIntegrationTest
+import com.chessprobe.domain.AccountConnection
 import com.chessprobe.domain.ChessAccount
+import com.chessprobe.domain.DecisionSeverity
 import com.chessprobe.domain.Game
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.PositionOccurrence
-import com.chessprobe.repository.ChessAccountRepository
+import com.chessprobe.domain.TimeControl
 import com.chessprobe.repository.GameRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.repository.PositionRepository
+import com.chessprobe.service.DecisionTimingPolicy
+import com.chessprobe.service.auth.EstablishedSession
 import com.chessprobe.service.auth.IdentitySessionService
 import com.chessprobe.service.auth.VerifiedIdentityClaims
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -21,7 +26,6 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
-import org.springframework.test.context.ActiveProfiles
 import java.time.Instant
 import java.util.UUID
 import kotlin.test.assertEquals
@@ -29,8 +33,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("test")
-class LongDecisionControllerIntegrationTest {
+class LongDecisionControllerIntegrationTest : AbstractIntegrationTest() {
     @Autowired
     private lateinit var restTemplate: TestRestTemplate
 
@@ -39,9 +42,6 @@ class LongDecisionControllerIntegrationTest {
 
     @Autowired
     private lateinit var identitySessionService: IdentitySessionService
-
-    @Autowired
-    private lateinit var chessAccountRepository: ChessAccountRepository
 
     @Autowired
     private lateinit var gameRepository: GameRepository
@@ -53,6 +53,7 @@ class LongDecisionControllerIntegrationTest {
     private lateinit var occurrenceRepository: PositionOccurrenceRepository
 
     private val accountIds = mutableListOf<UUID>()
+    private val connectionIds = mutableListOf<UUID>()
     private val gameIds = mutableListOf<UUID>()
     private val positionIds = mutableListOf<UUID>()
     private val occurrenceIds = mutableListOf<UUID>()
@@ -62,18 +63,19 @@ class LongDecisionControllerIntegrationTest {
         occurrenceRepository.deleteAllById(occurrenceIds)
         gameRepository.deleteAllById(gameIds)
         positionRepository.deleteAllById(positionIds)
+        accountConnectionRepository.deleteAllById(connectionIds)
         chessAccountRepository.deleteAllById(accountIds)
     }
 
     @Test
     fun `filters account time control and inclusive threshold then returns pages in stable order`() {
         val session = session()
-        val selectedAccount = account("long-decisions")
+        val selectedAccount = account("long-decisions", session)
         val otherAccount = account("other-long-decisions")
         val newest = addOccurrence(selectedAccount, "BULLET", 30_000, "2026-02-03T12:00:00Z", "newest")
         addOccurrence(selectedAccount, "BULLET", 29_999, "2026-02-04T12:00:00Z", "below-threshold")
         addOccurrence(selectedAccount, "BULLET", null, "2026-02-05T12:00:00Z", "missing-time")
-        val second = addOccurrence(selectedAccount, "BULLET", 30_000, "2026-02-02T12:00:00Z", "second")
+        val other = addOccurrence(selectedAccount, "BULLET", 30_000, "2026-02-02T12:00:00Z", "second")
         addOccurrence(selectedAccount, "BLITZ", 90_000, "2026-02-06T12:00:00Z", "other-control")
         addOccurrence(otherAccount, "BULLET", 60_000, "2026-02-06T12:00:00Z", "other-account")
 
@@ -85,16 +87,17 @@ class LongDecisionControllerIntegrationTest {
         assertEquals(0, firstBody["page"].intValue())
         assertEquals(1, firstBody["size"].intValue())
         assertTrue(firstBody["hasNext"].booleanValue())
-        assertEquals(newest.id.toString(), firstBody["content"][0]["id"].textValue())
+        val (first, second) = listOf(newest, other).sortedBy { it.id.toString() }
+        assertEquals(first.id.toString(), firstBody["content"][0]["id"].textValue())
         assertEquals(30_000, firstBody["content"][0]["decisionTimeMs"].longValue())
-        assertEquals(newest.position.id.toString(), firstBody["content"][0]["positionId"].textValue())
+        assertEquals(first.position.id.toString(), firstBody["content"][0]["positionId"].textValue())
         assertEquals("WHITE", firstBody["content"][0]["playerColor"].textValue())
         assertEquals(1, firstBody["content"][0]["plyNumber"].intValue())
         assertEquals("Nf3", firstBody["content"][0]["movePlayed"].textValue())
         assertEquals("BULLET", firstBody["content"][0]["timeControl"].textValue())
-        assertEquals(newest.game.platformGameId, firstBody["content"][0]["platformGameId"].textValue())
-        assertEquals("opponent-newest", firstBody["content"][0]["opponentUsername"].textValue())
-        assertEquals(newest.position.fen, firstBody["content"][0]["fen"].textValue())
+        assertEquals(first.game.platformGameId, firstBody["content"][0]["platformGameId"].textValue())
+        assertEquals(first.game.blackUsername, firstBody["content"][0]["opponentUsername"].textValue())
+        assertEquals(first.position.fen, firstBody["content"][0]["fen"].textValue())
         assertEquals("CRITICAL", firstBody["content"][0]["severity"].textValue())
 
         val pageOne = get(selectedAccount.id, "BULLET", 30, session.rawSecret, page = 1, size = 1)
@@ -114,7 +117,7 @@ class LongDecisionControllerIntegrationTest {
     @Test
     fun `requires authentication and validates time control threshold and page`() {
         val session = session()
-        val account = account("long-decision-validation")
+        val account = account("long-decision-validation", session)
         val authenticatedHeaders = HttpHeaders().apply { add(HttpHeaders.COOKIE, "CHESSPROBE_SESSION=${session.rawSecret}") }
         val missingThreshold =
             restTemplate.exchange(
@@ -132,106 +135,136 @@ class LongDecisionControllerIntegrationTest {
     }
 
     @Test
-    fun `orders deterministically by decision duration descending then game playedAt descending nulls last`() {
+    fun `minSeverity returns that band and worse`() {
         val session = session()
-        val account = account("ordering-test")
+        val account = account("min-severity", session)
+        // Rapid bands start at 30 s (Minor), 60 s (Significant) and 120 s (Critical).
+        addOccurrence(account, "RAPID", 10_000L, null, "no-concern")
+        val minor = addOccurrence(account, "RAPID", 30_000L, null, "minor")
+        val significant = addOccurrence(account, "RAPID", 60_000L, null, "significant")
+        val critical = addOccurrence(account, "RAPID", 120_000L, null, "critical")
 
-        val game1 = saveGame(account, "https://www.chess.com/game/live/111222333", "2026-02-10T15:00:00Z")
-        val occ40k = addOccurrence(account, "RAPID", 40_000L, "2026-02-10T15:00:00Z", "g1-40k", 2, existingGame = game1)
-        val occ60kNew = addOccurrence(account, "RAPID", 60_000L, "2026-02-10T15:00:00Z", "g1-60k", 10, existingGame = game1)
-        val occ60kOld =
-            addOccurrence(account, "RAPID", 60_000L, "2026-02-08T10:00:00Z", "g2-60k-old", 5, "https://www.chess.com/game/live/444555666")
-        val occ60kNull =
-            addOccurrence(account, "RAPID", 60_000L, null, "g3-60k-null", 8, "https://chess.com/game/daily/777888999")
-        val occ120k =
-            addOccurrence(account, "RAPID", 120_000L, "2026-02-01T12:00:00Z", "g4-120k", 12, "https://www.chess.com/game/live/999888777")
+        fun ids(minSeverity: String) = ids(get(account.id, "RAPID", severity = minSeverity, secret = session.rawSecret))
 
-        val response = get(account.id, "RAPID", 30, session.rawSecret, page = 0, size = 10)
-        assertEquals(HttpStatus.OK, response.statusCode)
-        val content = objectMapper.readTree(response.body)["content"]
-        assertEquals(5, content.size())
+        assertEquals(listOf(critical, significant, minor).map { it.id.toString() }, ids("MINOR"))
+        assertEquals(listOf(critical, significant).map { it.id.toString() }, ids("SIGNIFICANT"))
+        assertEquals(listOf(critical).map { it.id.toString() }, ids("CRITICAL"))
 
-        assertEquals(occ120k.id.toString(), content[0]["id"].textValue())
-        assertEquals(120_000L, content[0]["decisionTimeMs"].longValue())
+        // A minimum duration narrows the same list further.
+        val narrowed = get(account.id, "RAPID", severity = "MINOR", minDurationSeconds = 60, secret = session.rawSecret)
+        assertEquals(listOf(critical, significant).map { it.id.toString() }, ids(narrowed))
 
-        assertEquals(occ60kNew.id.toString(), content[1]["id"].textValue())
-        assertEquals(60_000L, content[1]["decisionTimeMs"].longValue())
-
-        assertEquals(occ60kOld.id.toString(), content[2]["id"].textValue())
-        assertEquals(60_000L, content[2]["decisionTimeMs"].longValue())
-
-        assertEquals(occ60kNull.id.toString(), content[3]["id"].textValue())
-        assertEquals(60_000L, content[3]["decisionTimeMs"].longValue())
-
-        assertEquals(occ40k.id.toString(), content[4]["id"].textValue())
-        assertEquals(40_000L, content[4]["decisionTimeMs"].longValue())
+        for (rejected in listOf("NO_CONCERN", "UNKNOWN", "LOW")) {
+            val response = get(account.id, "RAPID", severity = rejected, secret = session.rawSecret)
+            assertEquals(HttpStatus.BAD_REQUEST, response.statusCode, rejected)
+            assertEquals("VALIDATION_ERROR", objectMapper.readTree(response.body)["error"].textValue(), rejected)
+        }
     }
 
     @Test
-    fun `supports minDurationSeconds, severity filtering, server-side pagination, and empty intersection`() {
+    fun `without a time control each decision is judged by its own speed`() {
         val session = session()
-        val account = account("severity-filters")
+        val account = account("all-speeds", session)
+        val bullet = addOccurrence(account, "BULLET", 40_000L, null, "bullet")
+        val blitz = addOccurrence(account, "BLITZ", 40_000L, null, "blitz")
+        val rapid = addOccurrence(account, "RAPID", 40_000L, null, "rapid")
+        val standard = addOccurrence(account, "STANDARD", 190_000L, null, "standard")
+        addOccurrence(account, "DAILY", 400_000L, null, "daily")
+        addOccurrence(account, "CORRESPONDENCE", 400_000L, null, "unknown")
+        val untimed = saveGame(account, "untimed-${UUID.randomUUID()}", null, null)
+        addOccurrence(account, "RAPID", 400_000L, null, "untimed", existingGame = untimed)
 
-        // Blitz thresholds: Minor [15s, 30s), Significant [30s, 60s), Critical [60s, inf)
-        addOccurrence(account, "BLITZ", 10_000L, "2026-02-01T10:00:00Z", "no-concern")
-        val minor1 = addOccurrence(account, "BLITZ", 20_000L, "2026-02-01T12:00:00Z", "minor-1")
-        val minor2 = addOccurrence(account, "BLITZ", 28_000L, "2026-02-01T14:00:00Z", "minor-2")
-        addOccurrence(account, "BLITZ", 45_000L, "2026-02-01T16:00:00Z", "significant-1")
-        addOccurrence(account, "BLITZ", 75_000L, "2026-02-01T18:00:00Z", "critical-1")
+        val response = get(account.id, null, severity = "MINOR", secret = session.rawSecret)
 
-        // 1. Query MINOR with minDurationSeconds=18 -> returns minor2 (28s) and minor1 (20s)
-        val minorPageZero =
-            get(
-                accountId = account.id,
-                timeControl = "BLITZ",
-                minDurationSeconds = 18,
-                severity = "MINOR",
-                page = 0,
-                size = 1,
-                secret = session.rawSecret,
-            )
-        assertEquals(HttpStatus.OK, minorPageZero.statusCode)
-        val body0 = objectMapper.readTree(minorPageZero.body)
-        assertEquals(2, body0["totalElements"].intValue())
-        assertEquals(2, body0["totalPages"].intValue())
-        assertTrue(body0["hasNext"].booleanValue())
-        assertEquals(minor2.id.toString(), body0["content"][0]["id"].textValue())
-        assertEquals("MINOR", body0["content"][0]["severity"].textValue())
+        val rows =
+            objectMapper.readTree(response.body)["content"].map {
+                listOf(it["id"].textValue(), it["timeControl"].textValue(), it["severity"].textValue())
+            }
+        assertEquals(
+            listOf(
+                listOf(bullet.id.toString(), "BULLET", "CRITICAL"),
+                listOf(blitz.id.toString(), "BLITZ", "SIGNIFICANT"),
+                listOf(standard.id.toString(), "CLASSICAL", "SIGNIFICANT"),
+                listOf(rapid.id.toString(), "RAPID", "MINOR"),
+            ),
+            rows,
+        )
+        val classical = get(account.id, "CLASSICAL", severity = "MINOR", secret = session.rawSecret)
+        assertEquals(listOf(standard.id.toString()), ids(classical))
+    }
 
-        // 2. Query page 1
-        val minorPageOne =
-            get(
-                accountId = account.id,
-                timeControl = "BLITZ",
-                minDurationSeconds = 18,
-                severity = "MINOR",
-                page = 1,
-                size = 1,
-                secret = session.rawSecret,
-            )
-        val body1 = objectMapper.readTree(minorPageOne.body)
-        assertEquals(minor1.id.toString(), body1["content"][0]["id"].textValue())
-        assertFalse(body1["hasNext"].booleanValue())
+    @Test
+    fun `orders by severity then share of the speed's Critical threshold then id across pages`() {
+        val session = session()
+        val account = account("cross-speed-order", session)
+        val rapidDouble = addOccurrence(account, "RAPID", 240_000L, null, "rapid-2.0")
+        val tied =
+            listOf(
+                addOccurrence(account, "BULLET", 30_000L, null, "bullet-1.5"),
+                addOccurrence(account, "BLITZ", 90_000L, null, "blitz-1.5"),
+            ).sortedBy { it.id.toString() }
+        val classicalCritical = addOccurrence(account, "CLASSICAL", 330_000L, null, "classical-1.1")
+        // Rapid at 0.55 of Critical is Significant; Classical at 0.57 is still Minor.
+        val rapidSignificant = addOccurrence(account, "RAPID", 66_000L, null, "rapid-significant")
+        val classicalMinor = addOccurrence(account, "CLASSICAL", 170_000L, null, "classical-minor")
+        val noConcern = addOccurrence(account, "BLITZ", 14_000L, null, "no-concern")
+        val expected =
+            (listOf(rapidDouble) + tied + listOf(classicalCritical, rapidSignificant, classicalMinor, noConcern))
+                .map { it.id.toString() }
 
-        // 3. Empty intersection: minDurationSeconds=35 and severity=MINOR ([35s, 30s) = empty)
-        val emptyIntersection =
-            get(
-                accountId = account.id,
-                timeControl = "BLITZ",
-                minDurationSeconds = 35,
-                severity = "MINOR",
-                secret = session.rawSecret,
-            )
-        assertEquals(HttpStatus.OK, emptyIntersection.statusCode)
-        val emptyBody = objectMapper.readTree(emptyIntersection.body)
-        assertEquals(0, emptyBody["totalElements"].intValue())
-        assertEquals(0, emptyBody["content"].size())
+        // A duration filter alone also returns NO_CONCERN, after MINOR.
+        val paged =
+            (0..3).flatMap { page ->
+                ids(get(account.id, null, thresholdSeconds = 10, page = page, size = 2, secret = session.rawSecret))
+            }
+
+        assertEquals(expected, paged)
+    }
+
+    @Test
+    fun `the query bands every speed's exact boundaries as the policy classifies them`() {
+        val session = session()
+        val account = account("band-boundaries", session)
+        val policy = DecisionTimingPolicy()
+        val thresholds = policy.speedThresholds()
+        val severityById =
+            mapOf(
+                TimeControl.BULLET to thresholds.bullet,
+                TimeControl.BLITZ to thresholds.blitz,
+                TimeControl.RAPID to thresholds.rapid,
+                TimeControl.CLASSICAL to thresholds.classical,
+            ).flatMap { (speed, bands) ->
+                listOf(bands.minorMs, bands.significantMs, bands.criticalMs)
+                    .flatMap { listOf(it - 1, it) }
+                    .map { ms ->
+                        val occurrence = addOccurrence(account, speed.name, ms, null, "$speed-$ms")
+                        occurrence.id.toString() to policy.classify(speed, ms)
+                    }
+            }.toMap()
+
+        for (minimum in listOf(DecisionSeverity.MINOR, DecisionSeverity.SIGNIFICANT, DecisionSeverity.CRITICAL)) {
+            val response = get(account.id, null, severity = minimum.name, size = 100, secret = session.rawSecret)
+
+            assertEquals(severityById.filterValues { it >= minimum }.keys, ids(response).toSet(), minimum.name)
+        }
+    }
+
+    @Test
+    fun `only the connected owner can read an account's long decisions`() {
+        val session = session()
+        val own = account("own", session)
+        val foreign = account("foreign", session())
+
+        assertEquals(HttpStatus.OK, get(own.id, null, 30, session.rawSecret).statusCode)
+        assertEquals(HttpStatus.FORBIDDEN, get(foreign.id, null, 30, session.rawSecret).statusCode)
+        assertEquals(HttpStatus.UNAUTHORIZED, get(own.id, null, 30).statusCode)
+        assertEquals(HttpStatus.NOT_FOUND, get(UUID.randomUUID(), null, 30, session.rawSecret).statusCode)
     }
 
     @Test
     fun `minDurationSeconds takes precedence over thresholdSeconds in controller`() {
         val session = session()
-        val account = account("precedence-test")
+        val account = account("precedence-test", session)
         addOccurrence(account, "RAPID", 20_000L, "2026-02-01T10:00:00Z", "under-min")
         val match = addOccurrence(account, "RAPID", 35_000L, "2026-02-01T12:00:00Z", "above-min")
 
@@ -251,31 +284,9 @@ class LongDecisionControllerIntegrationTest {
     }
 
     @Test
-    fun `returns 200 and applies exact severity bounds when query provides severity without numeric thresholds`() {
+    fun `returns 400 when minDurationSeconds thresholdSeconds and minSeverity are all absent`() {
         val session = session()
-        val account = account("severity-only-test")
-        val critical = addOccurrence(account, "RAPID", 125_000L, "2026-02-01T10:00:00Z", "critical")
-        addOccurrence(account, "RAPID", 90_000L, "2026-02-01T11:00:00Z", "significant")
-        addOccurrence(account, "RAPID", 40_000L, "2026-02-01T12:00:00Z", "minor")
-
-        val response =
-            get(
-                accountId = account.id,
-                timeControl = "RAPID",
-                severity = "CRITICAL",
-                secret = session.rawSecret,
-            )
-        assertEquals(HttpStatus.OK, response.statusCode)
-        val body = objectMapper.readTree(response.body)
-        assertEquals(1, body["totalElements"].intValue())
-        assertEquals(critical.id.toString(), body["content"][0]["id"].textValue())
-        assertEquals("CRITICAL", body["content"][0]["severity"].textValue())
-    }
-
-    @Test
-    fun `returns 400 when minDurationSeconds thresholdSeconds and severity are all absent`() {
-        val session = session()
-        val account = account("missing-all-thresholds")
+        val account = account("missing-all-thresholds", session)
 
         val response =
             get(
@@ -286,8 +297,8 @@ class LongDecisionControllerIntegrationTest {
         assertEquals(HttpStatus.BAD_REQUEST, response.statusCode)
         val bodyText = response.body.orEmpty()
         assertTrue(
-            bodyText.contains("At least one of severity, minDurationSeconds, or thresholdSeconds is required"),
-            "Expected bad request message to mention severity or thresholds, got: $response",
+            bodyText.contains("At least one of minSeverity, minDurationSeconds, or thresholdSeconds is required"),
+            "Expected bad request message to mention minSeverity or thresholds, got: $response",
         )
     }
 
@@ -295,7 +306,7 @@ class LongDecisionControllerIntegrationTest {
         account: ChessAccount,
         platformGameId: String,
         playedAt: String?,
-        timeControl: String = "rapid",
+        timeControl: String? = "rapid",
     ): Game =
         gameRepository
             .save(
@@ -321,14 +332,22 @@ class LongDecisionControllerIntegrationTest {
             devPrincipal = false,
         )
 
-    private fun account(username: String): ChessAccount =
-        chessAccountRepository
-            .save(
-                ChessAccount(
-                    platform = "CHESS_COM",
-                    username = "$username-${UUID.randomUUID()}",
-                ),
-            ).also { accountIds.add(it.id) }
+    private fun account(
+        username: String,
+        owner: EstablishedSession? = null,
+    ): ChessAccount {
+        val account = createTestAccount(username = "$username-${UUID.randomUUID()}").also { accountIds.add(it.id) }
+        owner?.let {
+            val user = appUserRepository.findById(it.principal.appUserId).orElseThrow()
+            connectionIds.add(accountConnectionRepository.save(AccountConnection(appUser = user, chessAccount = account)).id)
+        }
+        return account
+    }
+
+    private fun ids(response: ResponseEntity<String>): List<String> {
+        assertEquals(HttpStatus.OK, response.statusCode)
+        return objectMapper.readTree(response.body)["content"].map { it["id"].textValue() }
+    }
 
     private fun addOccurrence(
         account: ChessAccount,
@@ -377,7 +396,7 @@ class LongDecisionControllerIntegrationTest {
 
     private fun get(
         accountId: UUID,
-        timeControl: String,
+        timeControl: String?,
         thresholdSeconds: Int? = null,
         secret: String? = null,
         page: Int? = null,
@@ -385,10 +404,11 @@ class LongDecisionControllerIntegrationTest {
         minDurationSeconds: Int? = null,
         severity: String? = null,
     ): ResponseEntity<String> {
-        val query = StringBuilder("/api/positions/long-decisions?accountId=$accountId&timeControl=$timeControl")
+        val query = StringBuilder("/api/positions/long-decisions?accountId=$accountId")
+        if (timeControl != null) query.append("&timeControl=$timeControl")
         if (minDurationSeconds != null) query.append("&minDurationSeconds=$minDurationSeconds")
         if (thresholdSeconds != null) query.append("&thresholdSeconds=$thresholdSeconds")
-        if (severity != null) query.append("&severity=$severity")
+        if (severity != null) query.append("&minSeverity=$severity")
         if (page != null) query.append("&page=$page")
         if (size != null) query.append("&size=$size")
 

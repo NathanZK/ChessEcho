@@ -46,7 +46,7 @@ class LongDecisionServiceMappingTest {
 
     @BeforeEach
     fun setUp() {
-        whenever(accountOwnershipService.resolveSharedAccount(accountId, principal)).thenReturn(account)
+        whenever(accountOwnershipService.resolvePrivateRead(accountId, principal)).thenReturn(account)
         whenever(chessComUrlBuilder.buildExactPlyUrl(anyOrNull(), any(), anyOrNull()))
             .thenReturn("https://www.chess.com/game/live/default?move=1")
     }
@@ -57,6 +57,7 @@ class LongDecisionServiceMappingTest {
         val game =
             Game(
                 chessAccount = account,
+                timeControl = "rapid",
                 platformGameId = "game-black-1",
                 pgn = "1. e4 e5 2. Nf3 Nc6 *",
                 playedAt = playedAt,
@@ -81,7 +82,8 @@ class LongDecisionServiceMappingTest {
                 any(),
                 any(),
                 any(),
-                anyOrNull(),
+                any(),
+                any(),
                 any(),
             ),
         ).thenReturn(page)
@@ -110,6 +112,7 @@ class LongDecisionServiceMappingTest {
         val game =
             Game(
                 chessAccount = account,
+                timeControl = "blitz",
                 platformGameId = "game-other-1",
                 pgn = "*",
                 whiteUsername = "white_user",
@@ -133,7 +136,8 @@ class LongDecisionServiceMappingTest {
                 any(),
                 any(),
                 any(),
-                anyOrNull(),
+                any(),
+                any(),
                 any(),
             ),
         ).thenReturn(page)
@@ -159,6 +163,7 @@ class LongDecisionServiceMappingTest {
         val game =
             Game(
                 chessAccount = account,
+                timeControl = "blitz",
                 platformGameId = "game-null-time",
                 pgn = "*",
                 whiteUsername = "white_user",
@@ -182,7 +187,8 @@ class LongDecisionServiceMappingTest {
                 any(),
                 any(),
                 any(),
-                anyOrNull(),
+                any(),
+                any(),
                 any(),
             ),
         ).thenReturn(page)
@@ -207,7 +213,8 @@ class LongDecisionServiceMappingTest {
                 any(),
                 any(),
                 any(),
-                anyOrNull(),
+                any(),
+                any(),
                 any(),
             ),
         ).thenReturn(page)
@@ -231,20 +238,20 @@ class LongDecisionServiceMappingTest {
     }
 
     @Test
-    fun `maps chessComUrl delegating game timeControl for daily games`() {
-        val dailyGame =
+    fun `maps chessComUrl delegating game timeControl for the stored value`() {
+        val storedGame =
             Game(
                 chessAccount = account,
-                platformGameId = "https://chess.com/game/daily/987654",
+                platformGameId = "https://chess.com/game/live/987654",
                 pgn = "*",
-                timeControl = "daily",
+                timeControl = "Rapid",
                 whiteUsername = "tester",
                 blackUsername = "opponent",
             )
         val occ =
             PositionOccurrence(
-                game = dailyGame,
-                position = Position(hash = "hash-daily", fen = "8/8/8/8/8/8/8/8 w - -"),
+                game = storedGame,
+                position = Position(hash = "hash-stored", fen = "8/8/8/8/8/8/8/8 w - -"),
                 chessAccount = account,
                 plyNumber = 12,
                 movePlayed = "d4",
@@ -256,16 +263,17 @@ class LongDecisionServiceMappingTest {
                 any(),
                 any(),
                 any(),
-                anyOrNull(),
+                any(),
+                any(),
                 any(),
             ),
         ).thenReturn(PageImpl(listOf(occ)))
-        whenever(chessComUrlBuilder.buildExactPlyUrl("https://chess.com/game/daily/987654", 12, "daily"))
-            .thenReturn("https://www.chess.com/game/daily/987654?move=12")
+        whenever(chessComUrlBuilder.buildExactPlyUrl("https://chess.com/game/live/987654", 12, "Rapid"))
+            .thenReturn("https://www.chess.com/game/live/987654?move=12")
 
         val response = service.findLongDecisions(accountId, TimeControl.RAPID, 30, 0, 10, principal)
-        assertEquals("https://www.chess.com/game/daily/987654?move=12", response.content[0].chessComUrl)
-        verify(chessComUrlBuilder).buildExactPlyUrl("https://chess.com/game/daily/987654", 12, "daily")
+        assertEquals("https://www.chess.com/game/live/987654?move=12", response.content[0].chessComUrl)
+        verify(chessComUrlBuilder).buildExactPlyUrl("https://chess.com/game/live/987654", 12, "Rapid")
     }
 
     @Test
@@ -294,7 +302,8 @@ class LongDecisionServiceMappingTest {
                 any(),
                 any(),
                 any(),
-                anyOrNull(),
+                any(),
+                any(),
                 any(),
             ),
         ).thenReturn(PageImpl(listOf(occ)))

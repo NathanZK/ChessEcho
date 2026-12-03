@@ -429,7 +429,7 @@ class ControllerContractVerificationTest {
                 timeControl = eq(TimeControl.BLITZ),
                 minDurationSeconds = anyOrNull(),
                 thresholdSeconds = eq(30),
-                severity = anyOrNull(),
+                minSeverity = anyOrNull(),
                 page = eq(0),
                 size = eq(20),
                 principal = eq(testPrincipal),

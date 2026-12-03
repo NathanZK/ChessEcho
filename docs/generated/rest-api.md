@@ -124,7 +124,7 @@ Source: [`backend/src/main/kotlin/com/chessprobe/controller/LongDecisionControll
 
 | Method | Path | Handler | Parameters | Request body | Response | Session |
 |---|---|---|---|---|---|---|
-| GET | `/api/positions/long-decisions` | `getLongDecisions` | query `accountId` (UUID)<br>query `timeControl` (TimeControl)<br>query `minDurationSeconds` (Int, optional)<br>query `thresholdSeconds` (Int, optional)<br>query `severity` (DecisionSeverity, optional)<br>query `page` (Int, optional, default `0`)<br>query `size` (Int, optional, default `20`) |  | [LongDecisionPageResponse](#longdecisionpageresponse) | required |
+| GET | `/api/positions/long-decisions` | `getLongDecisions` | query `accountId` (UUID)<br>query `timeControl` (TimeControl, optional)<br>query `minDurationSeconds` (Int, optional)<br>query `thresholdSeconds` (Int, optional)<br>query `minSeverity` (DecisionSeverity, optional)<br>query `page` (Int, optional, default `0`)<br>query `size` (Int, optional, default `20`) |  | [LongDecisionPageResponse](#longdecisionpageresponse) | required |
 
 ### PositionSimilarityController
 

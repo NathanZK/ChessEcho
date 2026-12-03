@@ -20,29 +20,30 @@ class LongDecisionController(
     private val longDecisionService: LongDecisionService,
 ) {
     /**
-     * Returns one page of [accountId]'s long thinks in [timeControl], longest first. Any signed-in user may
-     * read any existing account.
+     * Returns one page of [accountId]'s long thinks, most severe first. Only the user connected to the account
+     * may read it.
      *
-     * At least one filter is required: [minDurationSeconds] (seconds, >= 0; wins over [thresholdSeconds]),
-     * [thresholdSeconds] (seconds, > 0) or a [severity] band, combined by intersection. [size] is clamped to
-     * 1..100. 400 `VALIDATION_ERROR` for a missing filter, out-of-range value or negative [page]; 404 for
-     * an unknown account.
+     * Omit [timeControl] for all speeds. At least one filter is required: [minSeverity] (`MINOR`,
+     * `SIGNIFICANT` or `CRITICAL`; that band or worse for each decision's own speed), [minDurationSeconds]
+     * (seconds, >= 0; wins over [thresholdSeconds]) or [thresholdSeconds] (seconds, > 0). [size] is clamped to
+     * 1..100. 400 `VALIDATION_ERROR` for a missing filter, out-of-range value or negative [page]; 403 for an
+     * account the user is not connected to; 404 for an unknown account.
      */
     @GetMapping("/long-decisions")
     fun getLongDecisions(
         @RequestParam accountId: UUID,
-        @RequestParam timeControl: TimeControl,
+        @RequestParam(required = false) timeControl: TimeControl?,
         @RequestParam(required = false) minDurationSeconds: Int?,
         @RequestParam(required = false) thresholdSeconds: Int?,
-        @RequestParam(required = false) severity: DecisionSeverity?,
+        @RequestParam(required = false) minSeverity: DecisionSeverity?,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "20") size: Int,
         principal: AuthenticatedPrincipal,
     ): LongDecisionPageResponse {
-        if (minDurationSeconds == null && thresholdSeconds == null && severity == null) {
+        if (minDurationSeconds == null && thresholdSeconds == null && minSeverity == null) {
             throw ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
-                "At least one of severity, minDurationSeconds, or thresholdSeconds is required",
+                "At least one of minSeverity, minDurationSeconds, or thresholdSeconds is required",
             )
         }
         return longDecisionService.findLongDecisions(
@@ -50,7 +51,7 @@ class LongDecisionController(
             timeControl = timeControl,
             minDurationSeconds = minDurationSeconds,
             thresholdSeconds = thresholdSeconds,
-            severity = severity,
+            minSeverity = minSeverity,
             page = page,
             size = size,
             principal = principal,

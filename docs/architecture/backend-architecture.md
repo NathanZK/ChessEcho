@@ -323,7 +323,7 @@ Isolates critical board positions where the player spent an unusually long time 
 
 | Method and path | Controller inputs and execution/data path | Response | Access boundary |
 |---|---|---|---|
-| `GET /api/positions/long-decisions` | `LongDecisionController`; `accountId`, `timeControl`, `severity`, `minDurationSeconds`, `thresholdSeconds`, `page` (default 0), `size` (default 20), required `AuthenticatedPrincipal` → `LongDecisionService.findLongDecisions` → queries `PositionOccurrence` joined with `Game` filtered by move duration. | 200 `LongDecisionPageResponse`; 400 if no filter threshold provided. | Required session and CSRF-exempt GET. |
+| `GET /api/positions/long-decisions` | `LongDecisionController`; `accountId`, optional `timeControl` (omitted = all speeds), `minSeverity`, `minDurationSeconds`, `thresholdSeconds`, `page` (default 0), `size` (default 20), required `AuthenticatedPrincipal` → `LongDecisionService.findLongDecisions` → one paged `PositionOccurrence`/`Game` query that ranks each move by the `DecisionTimingPolicy` bands of its own speed; ordered by severity, share of the Critical threshold, id. | 200 `LongDecisionPageResponse`; 400 without a filter or for a rejected value. | Required session connected to the account (403 otherwise, 404 unknown). |
 
 ## Thematic recurring weaknesses
 
