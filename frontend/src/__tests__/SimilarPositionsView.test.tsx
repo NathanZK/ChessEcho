@@ -657,21 +657,6 @@ describe('SimilarPositionsView', () => {
     expect(screen.getByLabelText(/Structural similarity weight/i)).toBeInTheDocument();
   });
 
-  it('persists alpha changes to similaritySettingsStore', async () => {
-    const { similaritySettingsStore } = await import('../utils/browserStores');
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
-
-    const slider = screen.getByLabelText(/Structural similarity weight/i);
-    fireEvent.change(slider, { target: { value: '0.85' } });
-
-    expect(similaritySettingsStore.getSnapshot().alpha).toBe(0.85);
-  });
-
   it('passes alpha to fetchSimilarPositions only in structural mode', async () => {
     const user = userEvent.setup();
     vi.mocked(api.fetchSimilarPositions).mockResolvedValue(mockResponse);

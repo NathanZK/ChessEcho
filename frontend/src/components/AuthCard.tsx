@@ -17,7 +17,7 @@ export function AuthCard({
 }) {
   return (
     <main className="min-h-screen bg-surface text-on-surface flex items-center justify-center px-4">
-      <form onSubmit={onSubmit} className="w-full max-w-md space-y-5 rounded-2xl border border-outline-variant bg-surface-container-low p-8 shadow-2xl">
+      <form noValidate onSubmit={onSubmit} className="w-full max-w-md space-y-5 rounded-2xl border border-outline-variant bg-surface-container-low p-8 shadow-2xl">
         <div>
           <div className="flex items-center space-x-2.5 mb-3 font-bold tracking-tight text-primary text-emphasis">
             <span className="w-7 h-7 rounded bg-surface-container-high border border-outline-variant flex items-center justify-center text-primary shadow-inner">
@@ -35,3 +35,12 @@ export function AuthCard({
     </main>
   );
 }
+
+/** Shown while `GET /api/me` has not answered, so a signed-in user never sees the form flash. */
+AuthCard.Checking = function AuthCardChecking() {
+  return (
+    <main className="min-h-screen bg-surface text-on-surface flex items-center justify-center px-4">
+      <p role="status" className="text-caption text-on-surface-variant">Checking your session…</p>
+    </main>
+  );
+};

@@ -56,6 +56,7 @@ const mockWeakness: api.WeaknessResponse = {
 describe('Task 3 — Puzzle Back Navigation Regression Test', () => {
   beforeEach(() => {
     localStorage.clear();
+    window.history.replaceState(null, '', '#puzzles');
     activeTabStore.invalidate();
     vi.restoreAllMocks();
   });

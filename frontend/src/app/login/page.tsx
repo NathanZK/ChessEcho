@@ -1,49 +1,55 @@
 'use client';
 
 import Link from 'next/link';
-import { FormEvent, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { FormEvent, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { AuthCard } from '@/components/AuthCard';
-import { login, ensureCsrfToken } from '@/services/api';
+import { AuthAlert, isPlausibleEmail, messageForFailure, type AuthMessage } from '@/components/AuthAlert';
+import { login } from '@/services/api';
+import { useAuthPage } from '@/hooks/useAuthPage';
+import { authPageHref, DEFAULT_SIGN_IN_LANDING } from '@/utils/postAuthRedirect';
 
 export default function LoginPage() {
-  const router = useRouter();
+  const { nextPath, target, ready, bootError, router } = useAuthPage(DEFAULT_SIGN_IN_LANDING);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
-  const [error, setError] = useState('');
+  const [message, setMessage] = useState<AuthMessage | null>(null);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    ensureCsrfToken().catch((err: unknown) => {
-      setError(err instanceof Error ? err.message : 'Unable to initialize secure session.');
-    });
-  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError('');
+    setMessage(null);
+    if (!isPlausibleEmail(email)) {
+      setMessage({ code: 'invalid-email' });
+      return;
+    }
+    if (!password) {
+      setMessage({ code: 'invalid-credentials' });
+      return;
+    }
     setBusy(true);
     const result = await login(email, password);
     if (result.status === 'authenticated') {
-      router.push('/');
+      router.push(target);
     } else {
-      setError(result.error || 'Invalid email or password.');
+      setMessage(messageForFailure(result));
       setBusy(false);
     }
   }
 
+  if (!ready) return <AuthCard.Checking />;
+  const shownMessage: AuthMessage | null = message ?? (bootError ? { code: 'other', text: bootError } : null);
+
   return (
     <AuthCard title="Sign in to ChessProbe" description="Use your email and password to continue." onSubmit={submit}>
-      {error && <p role="alert" className="rounded-lg border border-error-container bg-error-container/20 p-3 text-caption text-error">{error}</p>}
+      {shownMessage && <AuthAlert message={shownMessage} signInHref={authPageHref('/login', nextPath)} />}
       <label className="block text-caption font-medium text-on-surface">
         Email
         <input
           className="mt-1.5 w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-on-surface font-sans text-body outline-none focus:border-primary transition"
           type="email"
           autoComplete="email"
-          required
           value={email}
           onChange={(event) => setEmail(event.target.value)}
         />
@@ -55,8 +61,7 @@ export default function LoginPage() {
             className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 pr-11 text-on-surface font-sans text-body outline-none focus:border-primary transition"
             type={passwordVisible ? 'text' : 'password'}
             autoComplete="current-password"
-            required
-            minLength={8}
+              minLength={8}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
@@ -78,7 +83,7 @@ export default function LoginPage() {
         {busy ? 'Signing in…' : 'Sign in'}
       </button>
       <p className="text-center text-caption text-on-surface-variant">
-        New to ChessProbe? <Link className="text-primary hover:underline" href="/register">Create an account</Link>
+        New to ChessProbe? <Link className="text-primary hover:underline" href={authPageHref('/register', nextPath)}>Create an account</Link>
       </p>
     </AuthCard>
   );

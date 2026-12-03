@@ -117,6 +117,21 @@ class LocalAuthIntegrationTest {
     }
 
     @Test
+    fun `me returns the registered canonical email for the session user`() {
+        val csrf = csrfToken()
+        val register =
+            post("/api/register", """{"email":" Me.Reader@Example.COM ","password":"correct horse battery staple"}""", csrf)
+        val session = requireNotNull(cookieValue(register.headers, sessionCookieName))
+
+        val headers = HttpHeaders()
+        headers.add(HttpHeaders.COOKIE, "$sessionCookieName=$session")
+        val me = restTemplate.exchange(url("/api/me"), HttpMethod.GET, HttpEntity<Void>(headers), String::class.java)
+
+        assertEquals(HttpStatus.OK, me.statusCode)
+        assertTrue(me.body!!.contains("\"email\":\"me.reader@example.com\""), me.body)
+    }
+
+    @Test
     fun `unknown email and wrong password have equivalent generic failure responses and no session`() {
         val csrf = csrfToken()
         val password = "correct horse battery staple"

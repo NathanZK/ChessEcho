@@ -226,4 +226,24 @@ class IdentitySessionServiceTest {
 
         verify(authSessionRepository, never()).save(any<AuthSession>())
     }
+
+    @Test
+    fun `emailOf reads only the principal's own user by primary key`() {
+        val user = AppUser(email = "alice@example.com")
+        whenever(appUserRepository.findById(user.id)).thenReturn(java.util.Optional.of(user))
+
+        assertEquals("alice@example.com", service.emailOf(AuthenticatedPrincipal(user.id, devPrincipal = false)))
+
+        verify(appUserRepository).findById(user.id)
+        org.mockito.kotlin.verifyNoMoreInteractions(appUserRepository)
+    }
+
+    @Test
+    fun `emailOf is null for a development principal without reading any user`() {
+        val principal = AuthenticatedPrincipal(java.util.UUID.randomUUID(), devPrincipal = true)
+
+        assertNull(service.emailOf(principal))
+
+        org.mockito.kotlin.verifyNoInteractions(appUserRepository)
+    }
 }

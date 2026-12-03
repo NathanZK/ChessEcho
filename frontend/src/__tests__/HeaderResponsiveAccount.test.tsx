@@ -89,8 +89,8 @@ describe('Header Responsive Account Integration (#659)', () => {
     );
 
     expect(screen.queryByRole('button', { name: /Account menu/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/login');
-    expect(screen.getByRole('link', { name: 'Register' })).toHaveAttribute('href', '/register');
+    expect(screen.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', expect.stringMatching(/^\/login(\?|$)/));
+    expect(screen.getByRole('link', { name: 'Register' })).toHaveAttribute('href', expect.stringMatching(/^\/register(\?|$)/));
   });
 
   it('keeps sign-in and register entry points visible when the session cannot be determined', () => {
@@ -103,8 +103,8 @@ describe('Header Responsive Account Integration (#659)', () => {
       />
     );
 
-    expect(screen.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/login');
-    expect(screen.getByRole('link', { name: 'Register' })).toHaveAttribute('href', '/register');
+    expect(screen.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', expect.stringMatching(/^\/login(\?|$)/));
+    expect(screen.getByRole('link', { name: 'Register' })).toHaveAttribute('href', expect.stringMatching(/^\/register(\?|$)/));
     expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
   });
 });

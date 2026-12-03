@@ -65,7 +65,7 @@ describe('Puzzle without a backend evaluation', () => {
     continuationService.clear();
     moveEvaluationService.clear();
     localStorage.clear();
-    window.location.hash = '';
+    window.history.replaceState(null, '', '#puzzles');
     localStorage.setItem('chessecho_username', 'testuser');
     vi.mocked(api.fetchPuzzles).mockResolvedValue([puzzleWithoutEval]);
   });

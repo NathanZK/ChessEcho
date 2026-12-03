@@ -119,7 +119,7 @@ describe('Explore Decision After Wrong Puzzle Move', () => {
     continuationService.clear();
     moveEvaluationService.clear();
     localStorage.clear();
-    window.location.hash = '';
+    window.history.replaceState(null, '', '#puzzles');
     localStorage.setItem('chessecho_username', 'testuser');
     vi.mocked(api.fetchPuzzles).mockResolvedValue([integrationPuzzle]);
   });

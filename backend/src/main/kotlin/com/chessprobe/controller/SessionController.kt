@@ -27,10 +27,18 @@ class SessionController(
     private val identitySessionService: IdentitySessionService,
     private val sessionCookieWriter: SessionCookieWriter,
 ) {
-    /** Returns the session's user id and dev flag; 401 `UNAUTHENTICATED` when there is no valid session. */
+    /**
+     * Returns the session's user id, dev flag and canonical email; 401 `UNAUTHENTICATED` when there is no valid
+     * session. The email is one read by primary key of the session's own user; a development principal has none,
+     * so no read happens and `email` is null.
+     */
     @GetMapping("/me")
     fun currentUser(principal: AuthenticatedPrincipal): CurrentUserResponse =
-        CurrentUserResponse(userId = principal.appUserId, devPrincipal = principal.devPrincipal)
+        CurrentUserResponse(
+            userId = principal.appUserId,
+            devPrincipal = principal.devPrincipal,
+            email = identitySessionService.emailOf(principal),
+        )
 
     /**
      * Revokes the session named by the cookie (if any) and returns 204 with a cookie-deletion header. Also

@@ -41,7 +41,6 @@ import {
 import { soundService } from '@/services/soundService';
 import { useLineExploration, type PuzzleFeedbackState } from '@/hooks/useLineExploration';
 import { StopwatchTimer, CountdownTimer } from '@/utils/timedTraining';
-import { puzzleSettingsStore } from '@/utils/browserStores';
 import { EVALUATION_LOSS_THRESHOLD_OPTIONS } from '@/utils/severityNames';
 import { DEFAULT_EVAL_LOSS_THRESHOLD } from '@/utils/gameAnalysisFilters';
 
@@ -144,6 +143,8 @@ const RETURN_TAB_LABELS: Record<TabType, string | null> = {
   'game-analysis': 'Game Analysis',
 };
 
+const subscribeNever = () => () => {};
+
 export function PracticePuzzlesView({
   hidden = false,
   actionsRef,
@@ -191,13 +192,18 @@ export function PracticePuzzlesView({
   const [isFetchingMorePuzzles, setIsFetchingMorePuzzles] = useState<boolean>(false);
 
   // Filter settings
-  const [isSettingsInitialized, setIsSettingsInitialized] = useState<boolean>(false);
   const [minEvalLoss, setMinEvalLoss] = useState<number>(DEFAULT_EVAL_LOSS_THRESHOLD);
   const [minMistakeCount, setMinMistakeCount] = useState<number>(3);
   const [puzzleColorFilter, setPuzzleColorFilter] = useState<'BOTH' | 'WHITE' | 'BLACK'>('BOTH');
   const [showPuzzleSettings, setShowPuzzleSettings] = useState<boolean>(false);
   const [isBoardFlipped, setIsBoardFlipped] = useState<boolean>(false);
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  // Sound is the one setting that is stored: it is read after hydration and follows the toggle below.
+  const [soundOverride, setSoundOverride] = useState<boolean | null>(null);
+  const soundEnabled = useSyncExternalStore(
+    subscribeNever,
+    () => soundOverride ?? soundService.isSoundEnabled(),
+    () => true
+  );
 
   // History stacks
   const [evalHistory, setEvalHistory] = useState<number[]>([35]);
@@ -424,52 +430,23 @@ export function PracticePuzzlesView({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Browser settings restore
-  const settings = useSyncExternalStore(
-    puzzleSettingsStore.subscribe,
-    puzzleSettingsStore.getSnapshot,
-    puzzleSettingsStore.getServerSnapshot
-  );
-  const [appliedSettings, setAppliedSettings] = useState(puzzleSettingsStore.getServerSnapshot);
-
-  if (appliedSettings !== settings) {
-    setAppliedSettings(settings);
-    setPuzzleColorFilter(settings.colorFilter);
-    setMinEvalLoss(settings.minEvalLoss);
-    setMinMistakeCount(settings.minMistakeCount);
-    setSoundEnabled(settings.soundEnabled);
-    setIsSettingsInitialized(true);
-  }
-
   const handleMinMistakeCountChange = (val: number) => {
     invalidatePuzzleRequests();
     setMinMistakeCount(val);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('chessecho_min_mistake_count', String(val));
-    }
   };
 
   const handleMinEvalLossChange = (val: number) => {
     invalidatePuzzleRequests();
     setMinEvalLoss(val);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('chessecho_min_eval_loss', String(val));
-    }
   };
 
   const handleColorFilterChange = (color: 'BOTH' | 'WHITE' | 'BLACK') => {
     invalidatePuzzleRequests();
     setPuzzleColorFilter(color);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('chessecho_puzzle_color_filter', color);
-      const weaknessColor = color === 'BOTH' ? 'ALL' : color;
-      localStorage.setItem('chessecho_weakness_color_filter', weaknessColor);
-    }
   };
 
   const handleToggleSound = () => {
-    const next = soundService.toggleSound();
-    setSoundEnabled(next);
+    setSoundOverride(soundService.toggleSound());
   };
 
   const captureExplorationReturnSnapshot = React.useCallback((tab?: TabType): LongDecisionReturnSnapshot => {
@@ -1027,7 +1004,6 @@ export function PracticePuzzlesView({
 
   // Puzzle query tracking
   const [trackedPuzzleQuery, setTrackedPuzzleQuery] = useState<{
-    isSettingsInitialized: boolean;
     activeUsername?: string;
     puzzleColorFilter: 'BOTH' | 'WHITE' | 'BLACK';
     minEvalLoss: number;
@@ -1036,21 +1012,19 @@ export function PracticePuzzlesView({
 
   if (
     !trackedPuzzleQuery ||
-    trackedPuzzleQuery.isSettingsInitialized !== isSettingsInitialized ||
     trackedPuzzleQuery.activeUsername !== activeUsername ||
     trackedPuzzleQuery.puzzleColorFilter !== puzzleColorFilter ||
     trackedPuzzleQuery.minEvalLoss !== minEvalLoss ||
     trackedPuzzleQuery.minMistakeCount !== minMistakeCount
   ) {
     setTrackedPuzzleQuery({
-      isSettingsInitialized,
       activeUsername,
       puzzleColorFilter,
       minEvalLoss,
       minMistakeCount,
     });
-    if (!isSettingsInitialized || !activeUsername) {
-      if (!activeUsername && activePuzzle?.source !== 'supplied') {
+    if (!activeUsername) {
+      if (activePuzzle?.source !== 'supplied') {
         setPuzzlesList([]);
         setActivePuzzle(null);
         setPuzzleLoadError(false);
@@ -1066,7 +1040,7 @@ export function PracticePuzzlesView({
   }
 
   React.useEffect(() => {
-    if (!isSettingsInitialized || !activeUsername) {
+    if (!activeUsername) {
       return;
     }
     const requestSequence = puzzleLoadSeqRef;
@@ -1133,7 +1107,6 @@ export function PracticePuzzlesView({
       requestSequence.current++;
     };
   }, [
-    isSettingsInitialized,
     activeUsername,
     activeAccountId,
     puzzleColorFilter,

@@ -13,14 +13,41 @@ const SESSION_PROBE_TIMEOUT_MS = 8_000;
  */
 export type SessionState =
   | { status: 'loading' }
-  | { status: 'authenticated'; userId?: string; devPrincipal?: boolean }
+  | { status: 'authenticated'; userId?: string; devPrincipal?: boolean; email?: string }
   | { status: 'unauthenticated' }
   | { status: 'error' };
+
+/** Why a sign-in or registration did not succeed, so the pages can say it in their own plain words. */
+export type AuthFailureKind = 'validation' | 'conflict' | 'rate-limited' | 'server';
 
 export type AuthResult =
   | { status: 'authenticated'; userId?: string; email?: string }
   | { status: 'unauthenticated'; error?: string }
-  | { status: 'error'; error?: string };
+  | { status: 'error'; error?: string; kind?: AuthFailureKind; field?: 'email' | 'password' };
+
+const SESSION_ENDPOINTS = ['/me', '/login', '/register', '/logout'];
+const unauthorizedListeners = new Set<() => void>();
+
+/**
+ * Calls [listener] whenever an API request answers 401. The session endpoints themselves are excluded: a 401 from
+ * `GET /api/me` is a normal guest bootstrap and a 401 from login is a wrong password, not an ended session.
+ */
+export function onUnauthorizedResponse(listener: () => void): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+/** `fetch` for API calls: reports a 401 on a data request to [onUnauthorizedResponse] listeners. */
+function apiFetch(input: string, init?: RequestInit): Promise<Response> {
+  return fetch(input, init).then((response) => {
+    if (response?.status === 401 && !SESSION_ENDPOINTS.some((path) => input.split('?')[0].endsWith(path))) {
+      unauthorizedListeners.forEach((listener) => listener());
+    }
+    return response;
+  });
+}
 
 /** Reads the readable double-submit CSRF token from the `XSRF-TOKEN` cookie. */
 function csrfToken(): string {
@@ -131,7 +158,7 @@ async function authenticate(path: '/register' | '/login', email: string, passwor
       };
     }
 
-    const response = await fetch(`${API_BASE_URL}${path}`, {
+    const response = await apiFetch(`${API_BASE_URL}${path}`, {
       method: 'POST',
       credentials: 'include',
       headers: jsonHeaders(),
@@ -144,7 +171,19 @@ async function authenticate(path: '/register' | '/login', email: string, passwor
     if (response.status === 401) {
       return { status: 'unauthenticated' };
     }
-    return { status: 'error', error: body?.details?.join?.('\n') || body?.error || `Request failed: ${response.status}` };
+    // The server's own field wording is never shown; the pages say these in their own words.
+    const details: string[] = Array.isArray(body?.details) ? body.details : [];
+    const field = details.some((detail) => /^email\b/i.test(detail)) ? 'email' : 'password';
+    if (response.status === 409 || body?.error === 'REGISTRATION_CONFLICT') {
+      return { status: 'error', kind: 'conflict' };
+    }
+    if (response.status === 429 || body?.error === 'TOO_MANY_AUTH_ATTEMPTS') {
+      return { status: 'error', kind: 'rate-limited' };
+    }
+    if (response.status === 400 || body?.error === 'VALIDATION_ERROR') {
+      return { status: 'error', kind: 'validation', field };
+    }
+    return { status: 'error', kind: 'server', error: `Request failed: ${response.status}` };
   } catch {
     return { status: 'error', error: 'Unable to reach ChessProbe. Please try again.' };
   }
@@ -170,10 +209,15 @@ export async function fetchCurrentSession(): Promise<SessionState> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SESSION_PROBE_TIMEOUT_MS);
   try {
-    const response = await fetch(`${API_BASE_URL}/me`, { credentials: 'include', signal: controller.signal });
+    const response = await apiFetch(`${API_BASE_URL}/me`, { credentials: 'include', signal: controller.signal });
     if (response.ok) {
       const body = await response.json().catch(() => ({}));
-      return { status: 'authenticated', userId: body?.userId, devPrincipal: body?.devPrincipal };
+      return {
+        status: 'authenticated',
+        userId: body?.userId,
+        devPrincipal: body?.devPrincipal,
+        email: typeof body?.email === 'string' ? body.email : undefined,
+      };
     }
     if (response.status === 401) {
       return { status: 'unauthenticated' };
@@ -193,7 +237,7 @@ export async function fetchCurrentSession(): Promise<SessionState> {
  */
 export async function logout(): Promise<void> {
   try {
-    await fetch(`${API_BASE_URL}/logout`, {
+    await apiFetch(`${API_BASE_URL}/logout`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'X-XSRF-TOKEN': csrfToken() },
@@ -204,7 +248,7 @@ export async function logout(): Promise<void> {
 }
 
 export async function fetchAccounts(): Promise<AccountSummary[]> {
-  const response = await fetch(`${API_BASE_URL}/accounts`, { credentials: 'include' });
+  const response = await apiFetch(`${API_BASE_URL}/accounts`, { credentials: 'include' });
   if (!response.ok) throw new Error(`Failed to load accounts: ${response.status}`);
   const body: unknown = await response.json();
   if (!Array.isArray(body) || body.length > 1 || !body.every(isAccountSummary)) {
@@ -214,7 +258,7 @@ export async function fetchAccounts(): Promise<AccountSummary[]> {
 }
 
 export async function associateAccount(platform: string, username: string): Promise<AccountSummary> {
-  const response = await fetch(`${API_BASE_URL}/accounts`, {
+  const response = await apiFetch(`${API_BASE_URL}/accounts`, {
     method: 'POST',
     credentials: 'include',
     headers: jsonHeaders(),
@@ -249,7 +293,7 @@ export class DisconnectAccountError extends Error {
 }
 
 export async function disconnectAccount(accountId: string): Promise<void> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/accounts/${encodeURIComponent(accountId)}/connection`,
     {
       method: 'DELETE',
@@ -468,7 +512,7 @@ export async function fetchLongDecisions(
   if (severity) {
     params.set('severity', severity);
   }
-  const response = await fetch(`${API_BASE_URL}/positions/long-decisions?${params}`, {
+  const response = await apiFetch(`${API_BASE_URL}/positions/long-decisions?${params}`, {
     credentials: 'include',
   });
   if (!response.ok) {
@@ -573,7 +617,7 @@ export class PuzzleSubmissionError extends Error {
 }
 
 export async function recordPuzzleEvent(request: PuzzleEventRequest): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/puzzles/events`, {
+  const response = await apiFetch(`${API_BASE_URL}/puzzles/events`, {
     method: 'POST',
     credentials: 'include',
     headers: jsonHeaders(),
@@ -602,7 +646,7 @@ export async function fetchPuzzleAttemptCount(
   playerColor: 'WHITE' | 'BLACK',
 ): Promise<PuzzleAttemptCounts> {
   const params = new URLSearchParams({ accountId, playerColor });
-  const response = await fetch(`${API_BASE_URL}/puzzles/${encodeURIComponent(puzzleId)}/attempt-count?${params}`, {
+  const response = await apiFetch(`${API_BASE_URL}/puzzles/${encodeURIComponent(puzzleId)}/attempt-count?${params}`, {
     credentials: 'include',
   });
   if (!response.ok) throw new Error(`Failed to load your attempts: ${response.status}`);
@@ -624,7 +668,7 @@ export async function fetchPuzzleContinuation(
   if (!fen) return null;
   try {
     const url = `${API_BASE_URL}/puzzles/continuation?fen=${encodeURIComponent(fen)}&mode=${encodeURIComponent(mode)}`;
-    const response = await fetch(url);
+    const response = await apiFetch(url);
     if (!response.ok) return null;
     return await response.json();
   } catch {
@@ -639,7 +683,7 @@ export async function evaluateMove(
   if (!fen || !move) return null;
   try {
     const url = `${API_BASE_URL}/puzzles/evaluate-move?fen=${encodeURIComponent(fen)}&move=${encodeURIComponent(move)}`;
-    const response = await fetch(url);
+    const response = await apiFetch(url);
     if (!response.ok) return null;
     return await response.json();
   } catch {
@@ -658,7 +702,7 @@ export async function evaluateMove(
  * `startImportJob`/`pollJobStatus`; a successful empty result still resolves `[]`.
  */
 async function fetchJsonArray<T>(url: string, resource: string): Promise<T[]> {
-  const response = await fetch(url, { credentials: 'include' });
+  const response = await apiFetch(url, { credentials: 'include' });
 
   if (!response.ok) {
     throw new Error(`Failed to load ${resource}: ${response.status}`);
@@ -802,7 +846,7 @@ export async function fetchPositionProgress(
   const params = new URLSearchParams({ playerColor, minEvalLoss: String(minEvalLoss) });
   if (accountId) params.set('accountId', accountId);
   const url = `${API_BASE_URL}/positions/${encodeURIComponent(positionId)}/progress?${params}`;
-  const response = await fetch(url, { credentials: 'include' });
+  const response = await apiFetch(url, { credentials: 'include' });
   if (!response.ok) {
     throw new Error(`Failed to load position progress: ${response.status}`);
   }
@@ -843,7 +887,7 @@ export async function startImportJob(
   } else {
     body.username = username;
   }
-  const response = await fetch(`${API_BASE_URL}/games/import`, {
+  const response = await apiFetch(`${API_BASE_URL}/games/import`, {
     method: 'POST',
     credentials: 'include',
     headers: jsonHeaders(),
@@ -865,7 +909,7 @@ export async function startImportJob(
 }
 
 export async function pollJobStatus(jobId: string): Promise<JobStatusResponse> {
-  const response = await fetch(`${API_BASE_URL}/jobs/${jobId}`, { credentials: 'include' });
+  const response = await apiFetch(`${API_BASE_URL}/jobs/${jobId}`, { credentials: 'include' });
 
   if (!response.ok) {
     throw new Error(`Failed to poll job status: ${response.status}`);
@@ -878,7 +922,7 @@ export async function pollJobStatus(jobId: string): Promise<JobStatusResponse> {
 export async function triggerAnalysis(
   jobId: string
 ): Promise<Pick<JobStatusResponse, 'jobId' | 'status' | 'analysisStatus'>> {
-  const response = await fetch(`${API_BASE_URL}/analysis/trigger`, {
+  const response = await apiFetch(`${API_BASE_URL}/analysis/trigger`, {
     method: 'POST',
     credentials: 'include',
     headers: jsonHeaders(),
@@ -910,7 +954,7 @@ export async function submitTrainingAttempt(payload: {
   outcome: string;
   recordedAt: string;
 }> {
-  const response = await fetch(`${API_BASE_URL}/puzzles/attempt`, {
+  const response = await apiFetch(`${API_BASE_URL}/puzzles/attempt`, {
     method: 'POST',
     credentials: 'include',
     headers: jsonHeaders(),
@@ -996,7 +1040,7 @@ export async function fetchSimilarPositions(params: {
   if (params.alpha !== undefined) queryParams.set('alpha', params.alpha.toString());
   if (params.maxPositionsPerGame !== undefined) queryParams.set('maxPositionsPerGame', params.maxPositionsPerGame.toString());
 
-  const response = await fetch(`${API_BASE_URL}/positions/similar?${queryParams.toString()}`, {
+  const response = await apiFetch(`${API_BASE_URL}/positions/similar?${queryParams.toString()}`, {
     credentials: 'include',
   });
 
@@ -1105,7 +1149,7 @@ export interface RecurringWeaknessResponse {
 export async function triggerRecurringDiscovery(
   request: RecurringDiscoveryRequest
 ): Promise<RecurringDiscoveryJobResponse> {
-  const response = await fetch(`${API_BASE_URL}/weaknesses/recurring/discover`, {
+  const response = await apiFetch(`${API_BASE_URL}/weaknesses/recurring/discover`, {
     method: 'POST',
     credentials: 'include',
     headers: jsonHeaders(),
@@ -1127,7 +1171,7 @@ export async function getRecurringDiscoveryJobStatus(
   jobId: string,
   guestAccessToken?: string | null
 ): Promise<RecurringDiscoveryJobResponse> {
-  const response = await fetch(`${API_BASE_URL}/weaknesses/recurring/jobs/${encodeURIComponent(jobId)}`, {
+  const response = await apiFetch(`${API_BASE_URL}/weaknesses/recurring/jobs/${encodeURIComponent(jobId)}`, {
     method: 'GET',
     credentials: 'include',
     headers: discoveryJobTokenHeaders(guestAccessToken),
@@ -1148,7 +1192,7 @@ export async function cancelRecurringDiscoveryJob(
   jobId: string,
   guestAccessToken?: string | null
 ): Promise<RecurringDiscoveryJobResponse> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/weaknesses/recurring/jobs/${encodeURIComponent(jobId)}/cancel`,
     {
       method: 'POST',
@@ -1179,7 +1223,7 @@ export async function fetchRecurringWeaknesses(
   if (clusterType) queryParams.set('clusterType', clusterType);
   const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
 
-  const response = await fetch(`${API_BASE_URL}/weaknesses/recurring${queryString}`, {
+  const response = await apiFetch(`${API_BASE_URL}/weaknesses/recurring${queryString}`, {
     method: 'GET',
     credentials: 'include',
   });
@@ -1238,7 +1282,7 @@ export async function fetchGames(params?: {
   if (params?.size !== undefined) queryParams.set('size', params.size.toString());
   const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
 
-  const response = await fetch(`${API_BASE_URL}/games${queryString}`, {
+  const response = await apiFetch(`${API_BASE_URL}/games${queryString}`, {
     method: 'GET',
     credentials: 'include',
   });
@@ -1253,7 +1297,7 @@ export async function fetchGames(params?: {
 }
 
 export async function analyzeGame(gameId: string): Promise<GameAnalysisResponse> {
-  const response = await fetch(`${API_BASE_URL}/games/${gameId}/analyze`, {
+  const response = await apiFetch(`${API_BASE_URL}/games/${gameId}/analyze`, {
     method: 'POST',
     credentials: 'include',
     headers: jsonHeaders(),
@@ -1311,7 +1355,7 @@ export async function getClusterPositions(
   if (params?.accountId) queryParams.set('accountId', params.accountId);
   const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
 
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/weaknesses/recurring/${encodeURIComponent(clusterId)}/positions${queryString}`,
     {
       method: 'GET',

@@ -35,7 +35,7 @@ const puzzle = {
 };
 let counts: { solvedCount: number; failedCount: number };
 async function open() {
-  window.location.hash = '#puzzles';
+  window.history.replaceState(null, '', '#puzzles');
   render(<Home />);
   await screen.findByText('Count fixture', {}, { timeout: 1000 });
 }
@@ -48,7 +48,8 @@ function expectCounts(solved: number, failed: number) {
 
 describe('submitted-answer count in the production puzzle page', () => {
   beforeEach(() => {
-    cleanup(); localStorage.clear(); window.location.hash = ''; vi.resetAllMocks(); counts = { solvedCount: 0, failedCount: 0 };
+    cleanup(); localStorage.clear();
+    window.history.replaceState(null, '', '#puzzles'); vi.resetAllMocks(); counts = { solvedCount: 0, failedCount: 0 };
     vi.mocked(api.fetchCurrentSession).mockResolvedValue({ status: 'authenticated', userId: 'alice' });
     vi.mocked(api.fetchAccounts).mockResolvedValue([{ id: 'account-a', username: 'fixture', platform: 'CHESS_COM' }]);
     vi.mocked(api.fetchPuzzles).mockResolvedValue([puzzle]);

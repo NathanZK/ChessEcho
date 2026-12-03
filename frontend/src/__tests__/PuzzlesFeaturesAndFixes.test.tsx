@@ -115,7 +115,7 @@ function expectWideTopHeader() {
 describe('Puzzles Tab Features and Fixes', () => {
   beforeEach(() => {
     localStorage.clear();
-    window.location.hash = '';
+    window.history.replaceState(null, '', '#puzzles');
     vi.resetAllMocks();
     vi.mocked(api.fetchCurrentSession).mockResolvedValue({ status: 'unauthenticated' });
     vi.mocked(api.fetchAccounts).mockResolvedValue([]);
@@ -163,7 +163,7 @@ describe('Puzzles Tab Features and Fixes', () => {
     });
   });
 
-  it('filters puzzles by player color selection (Both -> White -> Black -> Both) and persists choice in localStorage', async () => {
+  it('filters puzzles by player color selection (Both -> White -> Black -> Both)', async () => {
     localStorage.setItem('chessecho_username', 'hikaru');
 
     render(<Home />);
@@ -192,7 +192,6 @@ describe('Puzzles Tab Features and Fixes', () => {
       expect(api.fetchPuzzles).toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'WHITE', 0.8, 3, 10, 0);
       expect(api.fetchPuzzles).not.toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'BLACK', 0.8, 3, 10, 0);
     });
-    expect(localStorage.getItem('chessecho_puzzle_color_filter')).toBe('WHITE');
 
     vi.clearAllMocks();
 
@@ -204,7 +203,6 @@ describe('Puzzles Tab Features and Fixes', () => {
       expect(api.fetchPuzzles).toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'BLACK', 0.8, 3, 10, 0);
       expect(api.fetchPuzzles).not.toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'WHITE', 0.8, 3, 10, 0);
     });
-    expect(localStorage.getItem('chessecho_puzzle_color_filter')).toBe('BLACK');
 
     vi.clearAllMocks();
 
@@ -216,7 +214,6 @@ describe('Puzzles Tab Features and Fixes', () => {
       expect(api.fetchPuzzles).toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'BOTH', 0.8, 3, 10, 0);
       expect(api.fetchPuzzles).toHaveBeenCalledTimes(1);
     });
-    expect(localStorage.getItem('chessecho_puzzle_color_filter')).toBe('BOTH');
   });
 
   it('regression: puzzle settings and color controls are in the right-side panel, not the old top toolbar', async () => {
@@ -911,38 +908,6 @@ describe('Puzzles Tab Features and Fixes', () => {
       expect(screen.getByText('Source Games')).toBeInTheDocument();
       expect(screen.getByText(/Game #1: https:\/\/www\.chess\.com\/game\/live\/directGameNewest/i)).toBeInTheDocument();
       expect(screen.getByText(/Game #2: https:\/\/www\.chess\.com\/game\/live\/directGameOlder/i)).toBeInTheDocument();
-    });
-
-    it('simulates browser refresh with persisted WHITE filter in localStorage, verifying single fetch and preserved View Games button after async effects settle', async () => {
-      localStorage.setItem('chessecho_username', 'hikaru');
-      localStorage.setItem('chessecho_puzzle_color_filter', 'WHITE');
-      localStorage.setItem('chessecho_min_eval_loss', '0.8');
-      localStorage.setItem('chessecho_min_mistake_count', '3');
-
-      const refreshPuzzle: Puzzle = {
-        ...mockPuzzles[0],
-        puzzleId: 'refresh-puzzle-white',
-        playerColor: 'WHITE',
-        gameUrls: [
-          'https://www.chess.com/game/live/refreshGame1',
-          'https://www.chess.com/game/live/refreshGame2',
-        ],
-      };
-
-      vi.mocked(api.fetchPuzzles).mockResolvedValue([refreshPuzzle]);
-
-      render(<Home />);
-
-      // Verifies persisted WHITE color is restored ONCE before fetching, executing exactly ONE fetchPuzzles call with WHITE
-      await waitFor(() => {
-        expect(api.fetchPuzzles).toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'WHITE', 0.8, 3, 10, 0);
-        expect(api.fetchPuzzles).toHaveBeenCalledTimes(1);
-      });
-
-      // Verifies puzzle returned with non-empty gameUrls renders View Games (2) after async effects settle
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /View Games \(2\)/i })).toBeInTheDocument();
-      });
     });
 
     it('simulates browser refresh with persisted BOTH filter in localStorage, verifying single fetch and preserved View Games button after async effects settle', async () => {

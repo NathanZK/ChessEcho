@@ -117,7 +117,7 @@ function openImportView() {
 describe('connected Chess.com account flow', () => {
   beforeEach(() => {
     localStorage.clear();
-    window.location.hash = '';
+    window.history.replaceState(null, '', '#puzzles');
     vi.resetAllMocks();
     vi.mocked(api.fetchCurrentSession).mockResolvedValue({ status: 'unauthenticated' });
     vi.mocked(api.fetchAccounts).mockResolvedValue([]);
@@ -446,8 +446,8 @@ describe('connected Chess.com account flow', () => {
 
     openImportView();
     expect(await screen.findByText('Not Connected')).toBeInTheDocument();
-    expect(await screen.findByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/login');
-    expect(screen.getByRole('link', { name: 'Register' })).toHaveAttribute('href', '/register');
+    expect(await screen.findByRole('link', { name: 'Sign In' })).toHaveAttribute('href', expect.stringMatching(/^\/login(\?|$)/));
+    expect(screen.getByRole('link', { name: 'Register' })).toHaveAttribute('href', expect.stringMatching(/^\/register(\?|$)/));
     fireEvent.change(await screen.findByPlaceholderText(/e\.g\. Hikaru/i), {
       target: { value: 'guest-player' },
     });
@@ -800,7 +800,7 @@ describe('connected Chess.com account flow', () => {
     });
     vi.mocked(api.fetchAccounts).mockResolvedValueOnce([serverAccount]);
     vi.mocked(api.fetchPuzzles).mockResolvedValueOnce([accountScopedPuzzle]);
-    window.location.hash = '#puzzles';
+    window.history.replaceState(null, '', '#puzzles');
 
     render(<Home />);
 
@@ -839,7 +839,7 @@ describe('connected Chess.com account flow', () => {
     localStorage.setItem('chessecho_username', serverAccount.username);
     localStorage.setItem('chessecho_active_account', JSON.stringify(serverAccount));
     vi.mocked(api.fetchPuzzles).mockResolvedValueOnce([accountScopedPuzzle]);
-    window.location.hash = '#puzzles';
+    window.history.replaceState(null, '', '#puzzles');
 
     render(<Home />);
 

@@ -114,7 +114,7 @@ function mockConnectedAccount(username = 'hikaru'): void {
 describe('Puzzle load error states (Issue #86)', () => {
   beforeEach(() => {
     localStorage.clear();
-    window.location.hash = '';
+    window.history.replaceState(null, '', '#puzzles');
     vi.resetAllMocks();
     vi.mocked(api.fetchCurrentSession).mockResolvedValue({ status: 'unauthenticated' });
     vi.mocked(api.fetchAccounts).mockResolvedValue([]);

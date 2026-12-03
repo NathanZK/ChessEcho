@@ -84,7 +84,7 @@ describe('Practice Puzzles baseline regression tests', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
-    window.location.hash = '';
+    window.history.replaceState(null, '', '#puzzles');
     activeTabStore.set('puzzles');
     capturedBoardOptions = {};
 

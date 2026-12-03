@@ -1268,9 +1268,13 @@ missing, expired, or revoked. Exposes no reusable credential.
 {
   "userId": "b1e5f2c0-0000-0000-0000-000000000000",
   "devPrincipal": false,
-  "email": null
+  "email": "player@example.com"
 }
 ```
+
+`email` is the signed-in user's canonical (lowercased) email, read by primary key
+for the session's own user. A development principal has no email, so `email` is
+`null` and the response is still `200`.
 
 #### `401 Unauthorized`
 ```json

@@ -13,21 +13,29 @@ import RegisterPage from '../app/register/page';
 
 const routerMocks = vi.hoisted(() => ({
   push: vi.fn(),
+  replace: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: routerMocks.push }),
+  useRouter: () => ({ push: routerMocks.push, replace: routerMocks.replace }),
 }));
 
 const apiMocks = vi.hoisted(() => ({
   register: vi.fn(),
   ensureCsrfToken: vi.fn(() => Promise.resolve('mock-token')),
+  fetchCurrentSession: vi.fn(() => Promise.resolve({ status: 'unauthenticated' })),
 }));
 
 vi.mock('@/services/api', () => ({
   register: apiMocks.register,
   ensureCsrfToken: apiMocks.ensureCsrfToken,
+  fetchCurrentSession: apiMocks.fetchCurrentSession,
 }));
+
+async function renderPage() {
+  render(<RegisterPage />);
+  await screen.findByLabelText(/email/i);
+}
 
 function getPasswordInput(): HTMLInputElement {
   return screen.getByLabelText(/password/i, { selector: 'input' }) as HTMLInputElement;
@@ -40,8 +48,8 @@ describe('registration password visibility toggle', () => {
     apiMocks.register.mockResolvedValue({ status: 'authenticated' });
   });
 
-  it('masks the password and exposes a show control by default', () => {
-    render(<RegisterPage />);
+  it('masks the password and exposes a show control by default', async () => {
+    await renderPage();
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Create your ChessProbe account');
 
@@ -52,8 +60,8 @@ describe('registration password visibility toggle', () => {
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('reveals the password and updates the accessible label when activated', () => {
-    render(<RegisterPage />);
+  it('reveals the password and updates the accessible label when activated', async () => {
+    await renderPage();
 
     fireEvent.change(getPasswordInput(), { target: { value: 'correct-horse' } });
     fireEvent.click(screen.getByRole('button', { name: /show password/i }));
@@ -66,8 +74,8 @@ describe('registration password visibility toggle', () => {
     expect(toggle).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('re-masks the password on a second activation while preserving the value', () => {
-    render(<RegisterPage />);
+  it('re-masks the password on a second activation while preserving the value', async () => {
+    await renderPage();
 
     fireEvent.change(getPasswordInput(), { target: { value: 'correct-horse' } });
     fireEvent.click(screen.getByRole('button', { name: /show password/i }));
@@ -79,8 +87,8 @@ describe('registration password visibility toggle', () => {
     expect(screen.getByRole('button', { name: /show password/i })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('does not submit the registration form when the toggle is activated', () => {
-    render(<RegisterPage />);
+  it('does not submit the registration form when the toggle is activated', async () => {
+    await renderPage();
 
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'player@example.com' } });
     fireEvent.change(getPasswordInput(), { target: { value: 'correct-horse' } });
