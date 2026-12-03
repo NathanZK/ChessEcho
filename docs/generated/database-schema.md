@@ -213,6 +213,7 @@ Indexes:
 | `time_control` | `VARCHAR(50)` | yes |  |  |
 | `played_at` | `TIMESTAMP WITH TIME ZONE` | yes |  |  |
 | `result` | `VARCHAR(50)` | yes |  |  |
+| `white_outcome` | `VARCHAR(4)` | yes |  |  |
 | `white_username` | `VARCHAR(255)` | yes |  |  |
 | `black_username` | `VARCHAR(255)` | yes |  |  |
 | `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `CURRENT_TIMESTAMP` |  |
@@ -220,6 +221,7 @@ Indexes:
 
 Constraints:
 
+- column `white_outcome`: `CHECK (white_outcome IN ('WIN', 'DRAW', 'LOSS'))`
 - `uk_game_account_platform_game`: `UNIQUE (chess_account_id, platform_game_id)`
 
 Indexes:

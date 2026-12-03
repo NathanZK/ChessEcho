@@ -2,6 +2,8 @@ package com.chessprobe.domain
 
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
 import jakarta.persistence.FetchType
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
@@ -42,6 +44,10 @@ class Game(
     @Column(name = "played_at")
     val playedAt: Instant? = null,
     val result: String? = null,
+    /** Outcome from White's side, set at import; null when it cannot be determined. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "white_outcome", length = 4)
+    var whiteOutcome: PracticalOutcome? = null,
     @Column(name = "white_username")
     val whiteUsername: String? = null,
     @Column(name = "black_username")

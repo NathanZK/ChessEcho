@@ -446,7 +446,7 @@ duration is independent of move quality.
 Returns the authenticated user's actual-game performance for an exact position and player color, divided into a historical baseline and intervals that start at successful puzzle decisions.
 
 - **Endpoint:** `GET /api/positions/{positionId}/progress?playerColor={WHITE|BLACK}&accountId={UUID}&minEvalLoss={value}`
-- **Query parameters:** `accountId` must identify the caller's current connection. `minEvalLoss` is required, finite, and positive; Progress uses the threshold from the successful Weaknesses request that produced the selected row. The frontend snapshots it with the selection; later global filter changes do not alter the request. Missing, malformed, zero, negative, NaN, or infinite values return HTTP 400 with the existing structured `VALIDATION_ERROR` body. Invalid requests never fall back to a fixed threshold.
+- **Query parameters:** `accountId` must identify the caller's current connection. `minEvalLoss` is required, finite, and positive; A row opened from the Weaknesses list uses the threshold of the successful request that produced it; a row opened from the Progress tab uses the lower bound of its `headlineBand` (0.30, 0.80 or 1.50). The frontend snapshots it with the selection; later global filter changes do not alter the request. Missing, malformed, zero, negative, NaN, or infinite values return HTTP 400 with the existing structured `VALIDATION_ERROR` body. Invalid requests never fall back to a fixed threshold.
 - **Authentication:** Requires the existing authenticated session. The service scopes occurrences and training events to that user, selected account, exact position, and color; it never falls back to another account.
 - **Selection errors:** Missing `accountId` returns `400 ACCOUNT_SELECTION_REQUIRED`. Unknown or unconnected account IDs return `404 ACCOUNT_NOT_FOUND`.
 - **Response fields:** `positionId` is a UUID; `playerColor` is `WHITE` or `BLACK`; `baseline` is null or an object with ISO-8601 `occurredAt`, 0–100 rates, and positive `sourceEncounterCount`.
@@ -492,6 +492,40 @@ Returns the authenticated user's actual-game performance for an exact position a
   "assessment": "You are making fewer mistakes at this position, and your win rate has increased."
 }
 ```
+
+---
+
+### Progress Overview
+
+The Progress tab's reads. All require a session (`401` for guests) and a connected `accountId`: missing returns
+`400 ACCOUNT_SELECTION_REQUIRED`, unknown or unconnected returns `404`. Only the caller's own `SOLVED` events count as
+practice. Rates are percentages (0-100), unrounded; `change` is the relative percent change of the headline rate, null
+without both rates or with a zero rate before. `trend` is `INSUFFICIENT_DATA` when `change` is null or `gamesBefore` or
+`gamesAfter` is below 5, `STEADY` for a change within 10 percent, otherwise `IMPROVING` (down) or `WORSE` (up).
+`headlineBand` is the most severe band reached by any dated evaluated occurrence: `BLUNDER`, else `MISTAKE`, else
+`INACCURACY`. Both lists are ordered by the size of `change`, largest first, nulls last.
+
+**The two lists are not comparable:** exact positions count an unevaluated occurrence as not a mistake; clusters leave it
+out of the rates.
+
+- `GET /api/progress/positions?accountId=&page=0&size=50` returns `{page, size, totalElements, totalPages, hasNext,
+  positions[]}`: one row per practised position and colour with `positionId`, `playerColor`, `fen`, `headlineBand`,
+  `rateBefore`, `rateNow`, `change`, `trend`, `gamesBefore`, `gamesAfter`, `undatedExcluded`. Figures equal
+  `GET /api/positions/{positionId}/progress` at the band's lower bound. Ties order by `positionId`, then `playerColor`.
+  `400` for a negative `page` or a `size` outside 1..100.
+- `GET /api/progress/weaknesses?accountId=` returns an array, one row per cluster of the active
+  snapshots that has a solved member: `clusterId`, `clusterType`, `rank` (per type: a cluster listed by
+  `GET /api/weaknesses/recurring` keeps its position in that list; unlisted ones, below 10 positions or seen in one
+  game, are numbered after them in the same cost order), `headlineBand`, `rateBefore`, `rateNow`, `change`, `trend`, `gamesBefore`, `gamesAfter`,
+  `evaluatedOccurrences`, `unevaluatedOccurrences`, `undatedExcluded`. Ties order by `clusterType`, then `rank`.
+  Occurrence counts cover dated games. With nothing evaluated, `headlineBand` and the rates are null.
+- `GET /api/progress/weaknesses/{clusterId}?accountId=` returns `{clusterId, baseline, points[], currentIntervalState,
+  undatedExcluded}`. The baseline and each point have `startedAt`, `inaccuracyRate`, `mistakeRate`, `blunderRate`,
+  `playedWellRate` (exclusive shares of evaluated occurrences, null when none), `evaluatedOccurrences` and `games`.
+  `404` for a cluster that is not in the account's active snapshots.
+
+Practice and progress belong to exact positions and colours; nothing is stored against a cluster id, so cluster figures
+are derived over the current members on every read.
 
 ---
 

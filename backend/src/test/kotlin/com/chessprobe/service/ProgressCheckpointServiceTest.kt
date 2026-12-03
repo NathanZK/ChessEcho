@@ -10,6 +10,7 @@ import com.chessprobe.domain.Position
 import com.chessprobe.domain.PositionOccurrence
 import com.chessprobe.domain.PuzzleSchedulingEvent
 import com.chessprobe.domain.SchedulingEventType
+import com.chessprobe.domain.withStoredOutcome
 import com.chessprobe.dto.ProgressIntervalState
 import com.chessprobe.dto.ProgressResponse
 import com.chessprobe.repository.EngineAnalysisRepository
@@ -36,7 +37,6 @@ class ProgressCheckpointServiceTest {
             occurrenceRepository,
             schedulingEventRepository,
             analysisRepository,
-            GameOutcomeNormalizer(PgnHeaderTagReader()),
         )
     private val user = AppUser()
     private val account = ChessAccount(platform = "CHESS_COM", username = "player")
@@ -501,7 +501,7 @@ class ProgressCheckpointServiceTest {
                     playedAt = playedAt,
                     whiteUsername = if (color == PlayerColor.WHITE) account.username else "opponent",
                     blackUsername = if (color == PlayerColor.BLACK) account.username else "opponent",
-                ),
+                ).withStoredOutcome(),
             position = position,
             chessAccount = account,
             plyNumber = 1,

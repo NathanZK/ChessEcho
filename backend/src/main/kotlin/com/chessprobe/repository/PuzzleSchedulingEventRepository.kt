@@ -97,6 +97,21 @@ interface PuzzleSchedulingEventRepository : JpaRepository<PuzzleSchedulingEvent,
         @Param("playerColor") playerColor: String,
     ): List<PuzzleSchedulingEvent>
 
+    /** Every puzzle user [appUserId] has solved for account [accountId], oldest first. */
+    @Query(
+        """
+        SELECT new com.chessprobe.repository.SolvedPuzzle(e.id, e.position.id, e.playerColor, e.occurredAt)
+        FROM PuzzleSchedulingEvent e
+        WHERE e.appUser.id = :appUserId AND e.chessAccount.id = :accountId
+          AND e.eventType = com.chessprobe.domain.SchedulingEventType.SOLVED
+        ORDER BY e.occurredAt ASC, e.id ASC
+        """,
+    )
+    fun findSolved(
+        @Param("appUserId") appUserId: UUID,
+        @Param("accountId") accountId: UUID,
+    ): List<SolvedPuzzle>
+
     /**
      * Import-replay conflict recovery (#457). The matching key mirrors the `uk_puzzle_event_source_type`
      * unique index, including its `NULLS NOT DISTINCT` semantics: the `appUserId` predicate must be
@@ -120,3 +135,11 @@ interface PuzzleOutcomeCount {
     val outcome: SchedulingEventType
     val submissionCount: Long
 }
+
+/** One `SOLVED` event, projected by `findSolved`. */
+data class SolvedPuzzle(
+    val id: UUID,
+    val positionId: UUID,
+    val playerColor: String,
+    val occurredAt: Instant,
+)

@@ -241,10 +241,11 @@ abstract class RecurringWeaknessApiFixture : AbstractIntegrationTest() {
         positions: List<Position>,
         index: Int = 0,
         id: UUID = UUID.randomUUID(),
+        size: Int = 10,
     ): PositionCluster {
         val cluster =
             clusterRepository.save(
-                PositionCluster(id = id, snapshotId = snapshot.id, clusterIndex = index, size = 10, centroidVector = "{}"),
+                PositionCluster(id = id, snapshotId = snapshot.id, clusterIndex = index, size = size, centroidVector = "{}"),
             )
         assignmentRepository.saveAll(
             positions.map {

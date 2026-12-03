@@ -40,6 +40,7 @@ class MonthImportCoordinator(
     private val importedArchiveRepository: ImportedArchiveRepository,
     private val derivedProcessingCoordinator: DerivedProcessingCoordinator,
     private val transactionTemplate: TransactionTemplate,
+    private val gameOutcomeNormalizer: GameOutcomeNormalizer,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -187,7 +188,7 @@ class MonthImportCoordinator(
             result = whiteResult,
             whiteUsername = white,
             blackUsername = black,
-        )
+        ).also { it.whiteOutcome = gameOutcomeNormalizer.normalize(it, PlayerColor.WHITE.name, username).outcome }
     }
 
     private fun matchesPlayerColor(

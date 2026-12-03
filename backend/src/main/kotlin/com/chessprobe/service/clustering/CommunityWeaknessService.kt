@@ -3,6 +3,7 @@ package com.chessprobe.service.clustering
 import com.chessprobe.domain.CommunityPatternClassification
 import com.chessprobe.domain.EvaluationLossSeverity
 import com.chessprobe.domain.PositionOccurrence
+import com.chessprobe.domain.PracticalOutcome
 import com.chessprobe.domain.TimeControl
 import com.chessprobe.domain.clustering.PositionCluster
 import com.chessprobe.dto.ClusterResults
@@ -11,7 +12,6 @@ import com.chessprobe.dto.TimeControlDecisionStats
 import com.chessprobe.service.DecisionTimingPolicy
 import com.chessprobe.service.EvaluationLossPolicy
 import com.chessprobe.service.GameOutcomeNormalizer
-import com.chessprobe.service.PracticalOutcome
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -137,16 +137,6 @@ class CommunityWeaknessService(
         )
     }
 
-    // Decimal arithmetic: a binary mean of 0.7 and 0.9 can land just under the 0.80 Mistake threshold.
-    private fun meanErrorLoss(losses: List<Double>): Double? {
-        val errors = losses.filter { it.isFinite() && it >= EvaluationLossPolicy.THRESHOLD_INACCURACY }
-        if (errors.isEmpty()) return null
-        return errors
-            .sumOf { BigDecimal.valueOf(it) }
-            .divide(BigDecimal.valueOf(errors.size.toLong()), MathContext.DECIMAL64)
-            .toDouble()
-    }
-
     private fun decisionStats(occurrences: List<PositionOccurrence>): List<TimeControlDecisionStats> =
         occurrences
             .mapNotNull { occ ->
@@ -184,4 +174,15 @@ class CommunityWeaknessService(
     private companion object {
         const val PERCENT = 100.0
     }
+}
+
+/** Mean of the losses that are errors (inaccuracy or worse), in pawns; null without one. */
+internal fun meanErrorLoss(losses: List<Double>): Double? {
+    val errors = losses.filter { it.isFinite() && it >= EvaluationLossPolicy.THRESHOLD_INACCURACY }
+    if (errors.isEmpty()) return null
+    // Decimal arithmetic: a binary mean of 0.7 and 0.9 can land just under the 0.80 Mistake threshold.
+    return errors
+        .sumOf { BigDecimal.valueOf(it) }
+        .divide(BigDecimal.valueOf(errors.size.toLong()), MathContext.DECIMAL64)
+        .toDouble()
 }

@@ -288,6 +288,10 @@ flowchart TB
     EventController --> EventRepos[("AccountOwnership, occurrence,<br/>user, event repositories")]
     EventRepos --> EventResponse[202 accepted or 404]
     ProgressRoute["GET /api/positions/<br/>{positionId}/progress"] --> Progress[ProgressService]
+    PositionsRoute["GET /api/progress/<br/>positions"] --> Practiced[PracticedPositionProgressService]
+    Practiced --> Progress
+    ClusterRoute["GET /api/progress/<br/>weaknesses"] --> ClusterProgress[ClusterProgressService]
+    ClusterProgress --> ProgressRepos
     Progress --> ProgressRepos[("Selected connection, occurrences,<br/>user SOLVED events,<br/>engine analysis")]
     ProgressRepos --> ProgressResponse[ProgressResponse]
 ```
@@ -298,7 +302,9 @@ account and matching occurrence (retaining only `SOLVED` and `FAILED` outcomes).
 `ProgressService` reconstructs baseline and SOLVED-gated intervals deterministically
 in memory on each read from the explicitly selected current connection's
 occurrences, their `Game.playedAt` timestamps, and the authenticated user's SOLVED
-events for that account. Checkpoint UUIDs serve as stable observation identities.
+events for that account. A game's outcome is read from `game.white_outcome`, stored at
+import and reversed for Black. The practised-positions list runs the same interval computation over a slim occurrence
+projection; cluster progress is derived over the current active snapshot members. Checkpoint UUIDs serve as stable observation identities.
 Late-imported games integrate deterministically upon read without summary invalidation
 or persisted progress rows.
 
@@ -308,6 +314,8 @@ or persisted progress rows.
 | `POST /api/puzzles/events` | `PuzzleEventRequest` JSON and required principal → direct `AccountOwnershipService.resolveSharedAccount`, `PositionOccurrenceRepository` lookup, `AppUserRepository` reference, then `PuzzleSchedulingEventRepository.save`. | 202 empty body; 404 if no matching occurrence. | Required session. No CSRF registration. |
 | `GET /api/puzzles/{positionId}/attempt-count` | `PuzzleEventController`; `positionId` UUID path variable, `accountId` UUID, `playerColor` query param, required principal → `PuzzleSubmissionService.count` queries submission attempt count for the account/position. | 200 `PuzzleAttemptCountResponse`. | Required session. GET is CSRF-exempt. |
 | `GET /api/positions/{positionId}/progress` | `ProgressController`; UUID path value, required `playerColor`, current connected `accountId`, positive finite `minEvalLoss`, and principal → `ProgressService` verifies the connection and reads that account's occurrences plus the user's SOLVED events and engine evaluation; classifies mistakes using the selected Weaknesses threshold and computes baseline/intervals in memory. | 200 `ProgressResponse`; 400 for missing selection or invalid threshold; 404 for unknown/unconnected account. | Required session and current connection. No derived progress row is written. |
+| `GET /api/progress/positions` | `PracticeProgressController`; `accountId`, `page` (0), `size` (50, max 100), principal → `PracticedPositionProgressService` computes every practised position and colour with a fixed number of queries, then pages. | 200 `PracticedPositionsResponse`. | Required session and current connection. |
+| `GET /api/progress/weaknesses`, `/{clusterId}` | `PracticeProgressController`; `accountId`, principal → `ClusterProgressService`, ranks from `RecurringWeaknessQueryService`. No progress row is written. | 200 `ClusterProgressRow[]` or `ClusterProgressResponse`; 404 for a cluster outside the active snapshots. | Required session and current connection. |
 
 ## Long decisions
 
