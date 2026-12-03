@@ -168,7 +168,7 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
   test('F160: signing in returns to the tab you came from', async ({ page }) => {
     await setupJourneyApiMocks(page, { authenticated: false });
     await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
-    await page.getByRole('link', { name: /Sign In/i }).click();
+    await page.getByRole('banner').getByRole('link', { name: /Sign In/i }).click();
     await page.waitForURL(/\/login/);
     await submitLogin(page);
     await expect(page).toHaveURL(/#long-decisions/);

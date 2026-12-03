@@ -74,7 +74,7 @@ const ENTRIES: Entry[] = [
     name: 'Weakness Analysis',
     open: async (page) => {
       await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
-      await page.getByRole('button', { name: /Practice Position/i }).first().click();
+      await page.getByRole('button', { name: 'Practice', exact: true }).first().click();
     },
   },
   {

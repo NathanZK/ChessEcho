@@ -1,6 +1,7 @@
 import { Puzzle, AcceptableMove } from '@/types/puzzle';
 
 import { AnalyzedPly } from '../utils/gameAnalysisFilters';
+import type { EvaluationLossSeverity } from '../utils/severityNames';
 export type { AnalyzedPly };
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api';
@@ -390,6 +391,8 @@ export interface WeaknessResponse {
   evalCp?: number;
   lastSeenAt?: string;
   playerColor?: 'WHITE' | 'BLACK';
+  /** Most severe band among the occurrences counted; drives the board colour. */
+  headlineBand?: EvaluationLossSeverity | null;
   practicalEvidence?: PracticalEvidenceResponse | null;
   timeControlStats?: Record<string, TimeControlStats>;
   phaseStats?: Record<string, PhaseStats>;
@@ -495,27 +498,18 @@ function isLongDecisionPageResponse(value: unknown): value is LongDecisionPageRe
 
 export async function fetchLongDecisions(
   accountId: string,
-  timeControl: LongDecisionTimeControl,
-  thresholdSeconds?: number | null,
+  filters: { minSeverity: 'MINOR' | 'SIGNIFICANT' | 'CRITICAL'; timeControl?: LongDecisionTimeControl },
   page: number = 0,
-  size: number = 20,
-  minDurationSeconds?: number | null,
-  severity?: DecisionSeverity
+  size: number = 20
 ): Promise<LongDecisionPageResponse> {
   const params = new URLSearchParams({
     accountId,
-    timeControl,
+    minSeverity: filters.minSeverity,
     page: String(page),
     size: String(size),
   });
-  if (thresholdSeconds !== undefined && thresholdSeconds !== null) {
-    params.set('thresholdSeconds', String(thresholdSeconds));
-  }
-  if (minDurationSeconds !== undefined && minDurationSeconds !== null) {
-    params.set('minDurationSeconds', String(minDurationSeconds));
-  }
-  if (severity) {
-    params.set('severity', severity);
+  if (filters.timeControl) {
+    params.set('timeControl', filters.timeControl);
   }
   const response = await apiFetch(`${API_BASE_URL}/positions/long-decisions?${params}`, {
     credentials: 'include',
@@ -846,18 +840,65 @@ export async function fetchWeaknesses(
   minEvalLoss: number = 0.8,
   minMistakeCount: number = 3,
   page: number = 0,
-  size: number = 20
+  size: number = 20,
+  filters: OccurrenceFilters = {}
 ): Promise<WeaknessResponse[]> {
   if (!username) return [];
 
-  const formattedPlatform = platform.toUpperCase();
   const formattedColor = playerColor.toUpperCase();
-  const selector = isUuid(username)
-    ? `accountId=${encodeURIComponent(username)}`
-    : `platform=${encodeURIComponent(formattedPlatform)}&username=${encodeURIComponent(username)}`;
-  const url = `${API_BASE_URL}/positions/weaknesses?${selector}&playerColor=${encodeURIComponent(formattedColor)}&minEvalLoss=${minEvalLoss}&minMistakeCount=${minMistakeCount}&page=${page}&size=${size}`;
+  const selector = accountSelector(username, platform);
+  const url = `${API_BASE_URL}/positions/weaknesses?${selector}&playerColor=${encodeURIComponent(formattedColor)}&minEvalLoss=${minEvalLoss}&minMistakeCount=${minMistakeCount}&page=${page}&size=${size}${occurrenceFilterQuery(filters)}`;
 
   return await fetchJsonArray<WeaknessResponse>(url, 'weaknesses');
+}
+
+/** Phase and speed the server narrows occurrences by; omitted means all. */
+export interface OccurrenceFilters {
+  phase?: 'OPENING' | 'MIDDLEGAME' | 'ENDGAME';
+  timeControl?: LongDecisionTimeControl;
+}
+
+function accountSelector(accountIdOrUsername: string, platform: string = 'CHESS_COM'): string {
+  return isUuid(accountIdOrUsername)
+    ? `accountId=${encodeURIComponent(accountIdOrUsername)}`
+    : `platform=${encodeURIComponent(platform.toUpperCase())}&username=${encodeURIComponent(accountIdOrUsername)}`;
+}
+
+function occurrenceFilterQuery({ phase, timeControl }: OccurrenceFilters): string {
+  return `${phase ? `&phase=${phase}` : ''}${timeControl ? `&timeControl=${timeControl}` : ''}`;
+}
+
+/** One time a position was reached, as `GET /api/positions/{positionId}/occurrences` serves it (newest first). */
+export interface PositionOccurrence {
+  gameId: string;
+  platformGameId: string;
+  plyNumber: number;
+  playedAt: string | null;
+  movePlayed: string;
+  evalLoss?: number | null;
+  severity: EvaluationLossSeverity;
+  phase?: string;
+  timeControl?: string | null;
+  gameAnalysed?: boolean;
+}
+
+/** Every occurrence for one position and colour, reading all pages so the list matches the card's count. */
+export async function fetchPositionOccurrences(
+  positionId: string,
+  accountIdOrUsername: string,
+  playerColor: 'WHITE' | 'BLACK',
+  filters: OccurrenceFilters = {}
+): Promise<PositionOccurrence[]> {
+  const base = `${API_BASE_URL}/positions/${encodeURIComponent(positionId)}/occurrences?${accountSelector(accountIdOrUsername)}&playerColor=${playerColor}${occurrenceFilterQuery(filters)}&size=100`;
+  const all: PositionOccurrence[] = [];
+  for (let page = 0; ; page++) {
+    const response = await apiFetch(`${base}&page=${page}`, { credentials: 'include' });
+    if (!response.ok) throw new Error(`Failed to load occurrences: ${response.status}`);
+    const body = await response.json().catch(() => null);
+    if (!Array.isArray(body?.occurrences)) throw new Error('Failed to load occurrences: unexpected response body');
+    all.push(...(body.occurrences as PositionOccurrence[]));
+    if (body.hasNext !== true || body.occurrences.length === 0) return all;
+  }
 }
 
 function isProgressTimestamp(value: unknown): value is string {

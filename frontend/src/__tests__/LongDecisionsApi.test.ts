@@ -31,75 +31,38 @@ describe('fetchLongDecisions', () => {
     vi.restoreAllMocks();
   });
 
-  it('serializes account, time-control, absolute threshold, and pagination independently', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => response,
-      }),
-    );
+  it('serializes account, minimum severity, time control and pagination', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => response }));
 
     await expect(
-      fetchLongDecisions('550e8400-e29b-41d4-a716-446655440010', 'BULLET', 30, 1, 20),
+      fetchLongDecisions('550e8400-e29b-41d4-a716-446655440010', { minSeverity: 'CRITICAL', timeControl: 'BULLET' }, 1, 20),
     ).resolves.toEqual(response);
 
     const [url, options] = vi.mocked(global.fetch).mock.calls[0] as [string, RequestInit];
     expect(url).toContain('/positions/long-decisions?');
     expect(url).toContain('accountId=550e8400-e29b-41d4-a716-446655440010');
+    expect(url).toContain('minSeverity=CRITICAL');
     expect(url).toContain('timeControl=BULLET');
-    expect(url).toContain('thresholdSeconds=30');
     expect(url).toContain('page=1');
     expect(url).toContain('size=20');
     expect(options.credentials).toBe('include');
   });
 
-  it('serializes minDurationSeconds and severity when provided', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => response,
-      }),
-    );
+  it('omits timeControl when searching all speeds', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => response }));
 
-    await expect(
-      fetchLongDecisions('550e8400-e29b-41d4-a716-446655440010', 'RAPID', 30, 0, 10, 45, 'SIGNIFICANT'),
-    ).resolves.toEqual(response);
+    await fetchLongDecisions('550e8400-e29b-41d4-a716-446655440010', { minSeverity: 'SIGNIFICANT' });
 
     const [url] = vi.mocked(global.fetch).mock.calls[0] as [string, RequestInit];
-    expect(url).toContain('minDurationSeconds=45');
-    expect(url).toContain('severity=SIGNIFICANT');
-    expect(url).toContain('thresholdSeconds=30');
-  });
-
-  it('omits thresholdSeconds and minDurationSeconds when undefined or null, querying purely by severity', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => response,
-      }),
-    );
-
-    await expect(
-      fetchLongDecisions('550e8400-e29b-41d4-a716-446655440010', 'RAPID', undefined, 0, 20, undefined, 'CRITICAL'),
-    ).resolves.toEqual(response);
-
-    const [url] = vi.mocked(global.fetch).mock.calls[0] as [string, RequestInit];
-    expect(url).toContain('/positions/long-decisions?');
-    expect(url).toContain('accountId=550e8400-e29b-41d4-a716-446655440010');
-    expect(url).toContain('timeControl=RAPID');
-    expect(url).toContain('severity=CRITICAL');
+    expect(url).toContain('minSeverity=SIGNIFICANT');
     expect(url).toContain('page=0');
     expect(url).toContain('size=20');
-    expect(url).not.toContain('thresholdSeconds');
-    expect(url).not.toContain('minDurationSeconds');
+    expect(url).not.toContain('timeControl');
   });
 
   it('rejects failed requests and malformed page payloads', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500 }));
-    await expect(fetchLongDecisions('account', 'BLITZ', 30, 0, 20)).rejects.toThrow(
+    await expect(fetchLongDecisions('account', { minSeverity: 'MINOR', timeControl: 'BLITZ' }, 0, 20)).rejects.toThrow(
       'Failed to load long decisions: 500',
     );
 
@@ -110,7 +73,7 @@ describe('fetchLongDecisions', () => {
         json: async () => ({ content: 'not-a-list' }),
       }),
     );
-    await expect(fetchLongDecisions('account', 'BLITZ', 30, 0, 20)).rejects.toThrow(
+    await expect(fetchLongDecisions('account', { minSeverity: 'MINOR', timeControl: 'BLITZ' }, 0, 20)).rejects.toThrow(
       'unexpected response body',
     );
   });
@@ -121,14 +84,14 @@ describe('fetchLongDecisions', () => {
       content: [{ ...response.content[0], chessComUrl: null }],
     };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => validWithNullUrl }));
-    await expect(fetchLongDecisions('account', 'BULLET', 30, 1, 20)).resolves.toEqual(validWithNullUrl);
+    await expect(fetchLongDecisions('account', { minSeverity: 'MINOR', timeControl: 'BULLET' }, 1, 20)).resolves.toEqual(validWithNullUrl);
 
     const invalidTypeUrl = {
       ...response,
       content: [{ ...response.content[0], chessComUrl: 12345 }],
     };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => invalidTypeUrl }));
-    await expect(fetchLongDecisions('account', 'BULLET', 30, 1, 20)).rejects.toThrow(
+    await expect(fetchLongDecisions('account', { minSeverity: 'MINOR', timeControl: 'BULLET' }, 1, 20)).rejects.toThrow(
       'unexpected response body',
     );
   });
@@ -139,7 +102,7 @@ describe('fetchLongDecisions', () => {
       content: [{ ...response.content[0], severity: 'INVALID_LEVEL' }],
     };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => invalidSeverity }));
-    await expect(fetchLongDecisions('account', 'BULLET', 30, 1, 20)).rejects.toThrow(
+    await expect(fetchLongDecisions('account', { minSeverity: 'MINOR', timeControl: 'BULLET' }, 1, 20)).rejects.toThrow(
       'unexpected response body',
     );
 
@@ -150,7 +113,7 @@ describe('fetchLongDecisions', () => {
         content: [{ ...response.content[0], severity: sev }],
       };
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => validPayload }));
-      await expect(fetchLongDecisions('account', 'BULLET', 30, 1, 20)).resolves.toEqual(validPayload);
+      await expect(fetchLongDecisions('account', { minSeverity: 'MINOR', timeControl: 'BULLET' }, 1, 20)).resolves.toEqual(validPayload);
     }
   });
 });

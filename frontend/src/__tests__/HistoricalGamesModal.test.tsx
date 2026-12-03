@@ -4,9 +4,14 @@ import { vi, describe, it, expect, afterEach } from 'vitest';
 import { HistoricalGamesModal } from '../components/HistoricalGamesModal';
 
 describe('HistoricalGamesModal', () => {
-  const mockUrls = [
-    'https://www.chess.com/game/live/172923974924',
-    'https://www.chess.com/game/daily/123456789',
+  const mockGames = [
+    {
+      url: 'https://www.chess.com/game/live/172923974924',
+      playedAt: '2026-02-03T12:00:00Z',
+      analyzeHref: '#game-analysis?gameId=g1&ply=3',
+      analysed: true,
+    },
+    { url: 'https://www.chess.com/game/daily/123456789', analyzeHref: '#game-analysis?gameId=g2&ply=5' },
   ];
 
   const mockOnClose = vi.fn();
@@ -15,78 +20,38 @@ describe('HistoricalGamesModal', () => {
     vi.clearAllMocks();
   });
 
-  it('renders the modal with source games', () => {
-    render(
-      <HistoricalGamesModal urls={mockUrls} onClose={mockOnClose} />
-    );
+  it('lists each game with its date and links', () => {
+    render(<HistoricalGamesModal games={mockGames} onClose={mockOnClose} />);
 
     expect(screen.getByText('Source Games')).toBeInTheDocument();
-    expect(screen.getByText('Game #1: https://www.chess.com/game/live/172923974924')).toBeInTheDocument();
-    expect(screen.getByText('Game #2: https://www.chess.com/game/daily/123456789')).toBeInTheDocument();
-  });
-
-  it('renders the Analyze on 6chess link when username is provided', () => {
-    render(
-      <HistoricalGamesModal urls={mockUrls} onClose={mockOnClose} username="testuser" />
-    );
-
-    const analyzeLinks = screen.getAllByText('Analyze on 6chess');
-    expect(analyzeLinks).toHaveLength(2);
-    
-    // Check that the first analyze link has the correct href
-    const firstAnalyzeLink = analyzeLinks[0].closest('a');
-    expect(firstAnalyzeLink).toHaveAttribute('href', 'https://www.6chess.com/game/live/172923974924?username=testuser&move=0');
-  });
-
-  it('does not render Analyze on 6chess link when username is not provided', () => {
-    render(
-      <HistoricalGamesModal urls={mockUrls} onClose={mockOnClose} />
-    );
-
-    expect(screen.queryByText('Analyze on 6chess')).not.toBeInTheDocument();
-  });
-
-  it('does not render Analyze on 6chess link for non-Chess.com URLs', () => {
-    const mixedUrls = [
-      'https://www.chess.com/game/live/172923974924',
-      'https://www.lichess.org/game/abc123',
-    ];
-
-    render(
-      <HistoricalGamesModal urls={mixedUrls} onClose={mockOnClose} username="testuser" />
-    );
-
-    // Should only have one Analyze link for the Chess.com URL
-    const analyzeLinks = screen.getAllByText('Analyze on 6chess');
-    expect(analyzeLinks).toHaveLength(1);
+    expect(screen.getByText(`Game 1 · ${new Date(mockGames[0].playedAt!).toLocaleDateString()}`)).toBeInTheDocument();
+    expect(screen.getByText('Game 2')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View analysis' })).toHaveAttribute('href', '#game-analysis?gameId=g1&ply=3');
+    expect(screen.getByRole('link', { name: 'Analyze' })).toHaveAttribute('href', '#game-analysis?gameId=g2&ply=5');
   });
 
   it('opens the original Chess.com game in a new tab', () => {
-    render(
-      <HistoricalGamesModal urls={mockUrls} onClose={mockOnClose} />
-    );
+    render(<HistoricalGamesModal games={mockGames} onClose={mockOnClose} />);
 
-    const gameLink = screen.getByText('Game #1: https://www.chess.com/game/live/172923974924').closest('a');
+    const gameLink = screen.getAllByRole('link', { name: 'View game' })[0];
     expect(gameLink).toHaveAttribute('href', 'https://www.chess.com/game/live/172923974924');
     expect(gameLink).toHaveAttribute('target', '_blank');
     expect(gameLink).toHaveAttribute('rel', 'noreferrer');
   });
 
-  it('opens the 6chess analysis in a new tab', () => {
-    render(
-      <HistoricalGamesModal urls={mockUrls} onClose={mockOnClose} username="testuser" />
-    );
+  it('shows loading, and an error with Retry', () => {
+    const onRetry = vi.fn();
+    const { rerender } = render(<HistoricalGamesModal games={[]} status="loading" onClose={mockOnClose} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading games…');
 
-    const analyzeLinks = screen.getAllByText('Analyze on 6chess');
-    expect(analyzeLinks.length).toBeGreaterThan(0);
-    const analyzeLink = analyzeLinks[0].closest('a');
-    expect(analyzeLink).toHaveAttribute('target', '_blank');
-    expect(analyzeLink).toHaveAttribute('rel', 'noreferrer');
+    rerender(<HistoricalGamesModal games={[]} status="error" onRetry={onRetry} onClose={mockOnClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it('calls onClose when Close button is clicked', () => {
     render(
-      <HistoricalGamesModal urls={mockUrls} onClose={mockOnClose} />
+      <HistoricalGamesModal games={mockGames} onClose={mockOnClose} />
     );
 
     const closeButton = screen.getByText('Close');
@@ -97,7 +62,7 @@ describe('HistoricalGamesModal', () => {
 
   it('calls onClose when X button is clicked', () => {
     render(
-      <HistoricalGamesModal urls={mockUrls} onClose={mockOnClose} />
+      <HistoricalGamesModal games={mockGames} onClose={mockOnClose} />
     );
 
     const closeButton = screen.getByLabelText('Close modal');
@@ -106,38 +71,20 @@ describe('HistoricalGamesModal', () => {
     expect(mockOnClose).toHaveBeenCalledTimes(1);
   });
 
-  it('renders nothing when urls array is empty', () => {
-    const { container } = render(
-      <HistoricalGamesModal urls={[]} onClose={mockOnClose} />
-    );
+  it('renders nothing when games array is empty', () => {
+    const { container } = render(<HistoricalGamesModal games={[]} onClose={mockOnClose} />);
 
     expect(container.firstChild).toBeNull();
   });
 
-  it('renders nothing when urls is null', () => {
-    const { container } = render(
-      <HistoricalGamesModal urls={null} onClose={mockOnClose} />
-    );
+  it('renders nothing when games is null', () => {
+    const { container } = render(<HistoricalGamesModal games={null} onClose={mockOnClose} />);
 
     expect(container.firstChild).toBeNull();
-  });
-
-  it('preserves original Open Game behavior', () => {
-    render(
-      <HistoricalGamesModal urls={mockUrls} onClose={mockOnClose} username="testuser" />
-    );
-
-    // Both original game links should still be present
-    const gameLinks = screen.getAllByText(/Game #\d+:/);
-    expect(gameLinks).toHaveLength(2);
-    
-    // First game link should still point to Chess.com
-    const firstGameLink = gameLinks[0].closest('a');
-    expect(firstGameLink).toHaveAttribute('href', 'https://www.chess.com/game/live/172923974924');
   });
 
   it('exposes role="dialog", aria-modal="true", and accessible title', () => {
-    render(<HistoricalGamesModal urls={mockUrls} onClose={mockOnClose} />);
+    render(<HistoricalGamesModal games={mockGames} onClose={mockOnClose} />);
 
     const dialog = screen.getByRole('dialog');
     expect(dialog).toBeInTheDocument();
@@ -146,14 +93,14 @@ describe('HistoricalGamesModal', () => {
   });
 
   it('calls onClose when Escape key is pressed', () => {
-    render(<HistoricalGamesModal urls={mockUrls} onClose={mockOnClose} />);
+    render(<HistoricalGamesModal games={mockGames} onClose={mockOnClose} />);
 
     fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' });
     expect(mockOnClose).toHaveBeenCalledTimes(1);
   });
 
   it('calls onClose when clicking the backdrop overlay', () => {
-    const { container } = render(<HistoricalGamesModal urls={mockUrls} onClose={mockOnClose} />);
+    const { container } = render(<HistoricalGamesModal games={mockGames} onClose={mockOnClose} />);
     const backdrop = container.firstElementChild as HTMLElement;
 
     fireEvent.mouseDown(backdrop);
@@ -161,7 +108,7 @@ describe('HistoricalGamesModal', () => {
   });
 
   it('does not call onClose when clicking inside the dialog content', () => {
-    render(<HistoricalGamesModal urls={mockUrls} onClose={mockOnClose} />);
+    render(<HistoricalGamesModal games={mockGames} onClose={mockOnClose} />);
     const dialog = screen.getByRole('dialog');
 
     fireEvent.mouseDown(dialog);
@@ -174,7 +121,7 @@ describe('HistoricalGamesModal', () => {
     triggerButton.focus();
     expect(document.activeElement).toBe(triggerButton);
 
-    const { unmount } = render(<HistoricalGamesModal urls={mockUrls} onClose={mockOnClose} />);
+    const { unmount } = render(<HistoricalGamesModal games={mockGames} onClose={mockOnClose} />);
     unmount();
 
     expect(document.activeElement).toBe(triggerButton);
@@ -182,7 +129,7 @@ describe('HistoricalGamesModal', () => {
   });
 
   it('traps focus inside the modal on Tab key', () => {
-    render(<HistoricalGamesModal urls={mockUrls} onClose={mockOnClose} />);
+    render(<HistoricalGamesModal games={mockGames} onClose={mockOnClose} />);
     const closeIcon = screen.getByLabelText('Close modal');
     const closeBtn = screen.getByText('Close');
 

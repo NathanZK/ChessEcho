@@ -179,7 +179,7 @@ describe('Targeted Mutation & Invariant Guards', () => {
       expect(speedSelect.tagName).toBe('SELECT');
 
       const options = Array.from(speedSelect.querySelectorAll('option')).map((o) => o.value);
-      expect(options).toEqual(['ALL', 'BLITZ', 'RAPID', 'BULLET', 'CLASSICAL']);
+      expect(options).toEqual(['ALL', 'BULLET', 'BLITZ', 'RAPID', 'CLASSICAL']);
     });
 
     it('kills mutant: Threshold filter is a styled select dropdown with prototype pawns labels', async () => {
@@ -191,7 +191,7 @@ describe('Targeted Mutation & Invariant Guards', () => {
       expect(thresholdSelect.tagName).toBe('SELECT');
 
       const values = Array.from(thresholdSelect.querySelectorAll('option')).map((o) => o.value);
-      expect(values).toEqual(['0.3', '0.5', '0.8', '1.2', '1.5', '2']);
+      expect(values).toEqual(['0.3', '0.8', '1.5']);
     });
 
     it('kills mutant: Min Mistakes filter is a styled select dropdown with prototype recurrence options', async () => {
@@ -204,37 +204,6 @@ describe('Targeted Mutation & Invariant Guards', () => {
 
       const values = Array.from(mistakesSelect.querySelectorAll('option')).map((o) => o.value);
       expect(values).toEqual(['1', '3', '5']);
-    });
-  });
-
-  describe('5. View Mode Switching Mutants', () => {
-    it('kills mutant: Toggle between Grid and List switches views and preserves loaded count', async () => {
-      vi.mocked(api.fetchWeaknesses).mockResolvedValue([mockWeakness]);
-
-      render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
-
-      await screen.findByText(/Exact-Position Analysis|Recurring Weakness Library/i);
-      const countIndicator = await screen.findByTestId('weakness-count-indicator');
-      expect(countIndicator.textContent).toBe('1');
-
-      // Initially in grid view (PositionCard elements exist)
-      expect(await screen.findByTestId('weakness-grid-container')).toBeInTheDocument();
-      expect(screen.queryByTestId('weakness-list-container')).not.toBeInTheDocument();
-
-      // Switch to List view
-      const listBtn = screen.getByRole('button', { name: 'List' });
-      fireEvent.click(listBtn);
-
-      // Verify list container is rendered and grid is removed
-      expect(await screen.findByTestId('weakness-list-container')).toBeInTheDocument();
-      expect(screen.queryByTestId('weakness-grid-container')).not.toBeInTheDocument();
-
-      // Switch back to Grid view
-      const gridBtn = screen.getByRole('button', { name: 'Grid' });
-      fireEvent.click(gridBtn);
-
-      expect(await screen.findByTestId('weakness-grid-container')).toBeInTheDocument();
-      expect(screen.queryByTestId('weakness-list-container')).not.toBeInTheDocument();
     });
   });
 

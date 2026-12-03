@@ -17,7 +17,6 @@ import {
   SimilarPositionsView,
   type SimilarPositionsReturnSnapshot,
 } from '@/components/SimilarPositionsView';
-import { PositionProgressView } from '@/components/PositionProgressView';
 import { ProgressView } from '@/components/ProgressView';
 import { ImportGamesView } from '@/components/ImportGamesView';
 import { GameAnalysisView } from '@/components/GameAnalysisView';
@@ -30,6 +29,7 @@ import {
   type SimilarPositionResult,
 } from '@/services/api';
 import { useAccountSession } from '@/hooks/useAccountSession';
+import { LIST_TAB_NAMES, useKeptList } from '@/hooks/useKeptList';
 import {
   activeTabStore,
   activeJobStore,
@@ -52,17 +52,8 @@ export default function Home() {
 
   const practiceActionsRef = React.useRef<PracticePuzzlesViewHandle | null>(null);
   const mainRef = React.useRef<HTMLElement | null>(null);
-  const longDecisionScrollTopRef = React.useRef<number | null>(null);
-
-  // Restore the Decision Timing scroll offset when returning from the practice it launched.
-  React.useLayoutEffect(() => {
-    if (activeTab === 'puzzles') return;
-    const savedScrollTop = longDecisionScrollTopRef.current;
-    longDecisionScrollTopRef.current = null;
-    if (activeTab === 'long-decisions' && savedScrollTop !== null && mainRef.current) {
-      mainRef.current.scrollTop = savedScrollTop;
-    }
-  }, [activeTab]);
+  const lists = useKeptList(activeTab, mainRef);
+  const { keptList, similarLink, keepList, findSimilar, release: releaseLists, reset: resetLists } = lists;
 
   const [activeJobStatus, setActiveJobStatus] = useState<JobStatusResponse | null>(null);
   const [weaknessRefreshKey, setWeaknessRefreshKey] = useState<number>(0);
@@ -76,14 +67,6 @@ export default function Home() {
   }, []);
 
   const [weaknessCount, setWeaknessCount] = useState<number>(0);
-  const [selectedProgress, setSelectedProgress] = useState<{
-    positionId: string;
-    playerColor: 'WHITE' | 'BLACK';
-    minEvalLoss: number;
-    accountId?: string;
-    ecoCode?: string;
-  } | null>(null);
-
   const [hasLongDecisionReturnContext, setHasLongDecisionReturnContext] = useState(false);
   const [hasSimilarPositionsReturnContext, setHasSimilarPositionsReturnContext] = useState(false);
   const [hasGameAnalysisReturnContext, setHasGameAnalysisReturnContext] = useState(false);
@@ -96,7 +79,7 @@ export default function Home() {
     clearLiveJobState();
     practiceActionsRef.current?.clearAccountUiState();
     setWeaknessCount(0);
-    setSelectedProgress(null);
+    resetLists();
     setHasLongDecisionReturnContext(false);
     setHasSimilarPositionsReturnContext(false);
     setHasGameAnalysisReturnContext(false);
@@ -105,7 +88,7 @@ export default function Home() {
     gameAnalysisReturnStore.set(null);
     setWeaknessRefreshKey((key) => key + 1);
     setAccountEpoch((epoch) => epoch + 1);
-  }, [clearLiveJobState]);
+  }, [clearLiveJobState, resetLists]);
 
   const session = useAccountSession({ onClearAccountState });
 
@@ -144,8 +127,9 @@ export default function Home() {
       setHasLongDecisionReturnContext(false);
       setHasSimilarPositionsReturnContext(false);
       setHasGameAnalysisReturnContext(false);
+      if (tab !== 'similar-positions') releaseLists();
     }
-  }, []);
+  }, [releaseLists]);
 
   const handleSetUsername = (user: string | undefined) => {
     if (user !== session.activeUsername) {
@@ -190,7 +174,7 @@ export default function Home() {
     const scrollTop = mainRef.current?.scrollTop ?? 0;
     const success = practiceActionsRef.current?.exploreLongDecision(occurrenceOrFen) ?? false;
     if (success) {
-      longDecisionScrollTopRef.current = scrollTop;
+      lists.rememberScroll('long-decisions', scrollTop);
       setHasLongDecisionReturnContext(true);
       changeTab('puzzles');
     }
@@ -215,6 +199,7 @@ export default function Home() {
       setWeaknessClusterSnapshot(context);
     }
     const returnTab = activeTab === 'weakness-analysis' ? 'weakness-analysis' : 'weaknesses';
+    if (returnTab === 'weakness-analysis') keepList(returnTab);
     changeTab('puzzles');
     practiceActionsRef.current?.selectPracticeFromLibrary(puzzle, fullList, returnTab);
   };
@@ -318,18 +303,21 @@ export default function Home() {
     );
   };
 
-  const showingPositionProgress =
-    (activeTab === 'weaknesses' || activeTab === 'weakness-analysis') &&
-    selectedProgress !== null;
+  const showExactPositions = activeTab === 'weakness-analysis' || keptList === 'weakness-analysis';
+  const showLongDecisions = activeTab === 'long-decisions' || hasLongDecisionReturnContext || keptList === 'long-decisions';
 
   return (
     <div
-      className={`${showingPositionProgress ? 'h-dvh' : 'h-screen'} bg-surface text-on-surface flex flex-col font-sans selection:bg-primary-container selection:text-on-primary-container overflow-hidden`}
+      className={`h-screen bg-surface text-on-surface flex flex-col font-sans selection:bg-primary-container selection:text-on-primary-container overflow-hidden`}
     >
       {/* Top Header */}
       <Header
         activeTab={activeTab}
-        setActiveTab={changeTab}
+        setActiveTab={(tab) => {
+          // Choosing a tab in the header ends a Similar Positions visit another page started.
+          lists.endSimilarVisit();
+          changeTab(tab);
+        }}
         onExplorePosition={handleExplorePosition}
         username={session.displayedUsername}
         email={session.sessionEmail}
@@ -345,8 +333,6 @@ export default function Home() {
       <main
         ref={mainRef}
         className={`flex-1 min-w-0 flex flex-col ${
-          showingPositionProgress ? 'min-h-0' : ''
-        } ${
           // Import centres itself with auto margins (ImportGamesView), which never push content above the top the
           // way justify-center does; a window too short for it scrolls instead of clipping.
           activeTab === 'import' ? 'overflow-y-auto py-2' : 'justify-start overflow-y-auto py-2'
@@ -406,30 +392,23 @@ export default function Home() {
           )}
 
           {/* TAB 1b: EXACT-POSITION ANALYSIS */}
-          {activeTab === 'weakness-analysis' && (
-            <>
+          {showExactPositions && (
+            <div hidden={activeTab !== 'weakness-analysis'}>
               <WeaknessesList
+                key={accountEpoch}
                 mode="analysis"
                 accountId={session.sessionGateOpen ? session.connectedAccount?.id : undefined}
                 username={session.sessionGateOpen ? session.weaknessDisplayUsername : undefined}
                 sessionStatus={session.sessionStatus}
+                accountStatus={session.accountStatus}
+                onRetryAccountLoad={session.retryAccountLoad}
+                onNavigateImport={() => changeTab('import')}
+                onFindSimilar={(fen) => findSimilar('weakness-analysis', fen)}
                 minEvalLoss={minEvalLoss}
                 onMinEvalLossChange={handleMinEvalLossChange}
                 minMistakeCount={minMistakeCount}
                 onMinMistakeCountChange={handleMinMistakeCountChange}
                 onSelectPractice={handleSelectPracticeFromLibrary}
-                onViewProgress={
-                  session.sessionStatus === 'unauthenticated' || session.connectedAccount?.id
-                    ? (positionId, playerColor, minEvalLossVal, ecoCode) =>
-                        setSelectedProgress({
-                          positionId,
-                          playerColor,
-                          minEvalLoss: minEvalLossVal,
-                          accountId: session.connectedAccount?.id,
-                          ecoCode,
-                        })
-                    : undefined
-                }
                 onWeaknessCountChange={setWeaknessCount}
                 activeColorFilter={puzzleColorFilter}
                 onColorFilterChange={handleColorFilterChange}
@@ -438,23 +417,10 @@ export default function Home() {
                 }
                 refreshKey={weaknessRefreshKey}
               />
-
-              {selectedProgress && (
-                <PositionProgressView
-                  positionId={selectedProgress.positionId}
-                  playerColor={selectedProgress.playerColor}
-                  minEvalLoss={selectedProgress.minEvalLoss}
-                  accountId={selectedProgress.accountId}
-                  ecoCode={selectedProgress.ecoCode}
-                  sessionStatus={session.sessionStatus}
-                  onBack={() => setSelectedProgress(null)}
-                  onClose={() => setSelectedProgress(null)}
-                />
-              )}
-            </>
+            </div>
           )}
 
-          {(activeTab === 'long-decisions' || hasLongDecisionReturnContext) && (
+          {showLongDecisions && (
             <div hidden={activeTab !== 'long-decisions'}>
               <LongDecisionsView
                 key={accountEpoch}
@@ -464,6 +430,7 @@ export default function Home() {
                 onRetryAccountLoad={session.retryAccountLoad}
                 onNavigateImport={() => changeTab('import')}
                 onExplorePosition={handleLongDecisionExplorePosition}
+                onFindSimilar={(fen) => findSimilar('long-decisions', fen)}
               />
             </div>
           )}
@@ -481,6 +448,12 @@ export default function Home() {
                 onExplorePosition={handleSimilarPositionsExplorePosition}
                 initialSnapshot={similarPositionsSnapshot}
                 onSnapshotChange={handleSimilarPositionsSnapshotChange}
+                linkedFen={similarLink?.fen}
+                back={
+                  similarLink
+                    ? { label: `Back to ${LIST_TAB_NAMES[similarLink.from]}`, onClick: () => changeTab(similarLink.from) }
+                    : undefined
+                }
               />
             </div>
           )}

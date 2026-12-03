@@ -15,7 +15,6 @@ const accountApi = vi.hoisted(() => ({
   fetchAccounts: vi.fn(),
   associateAccount: vi.fn(),
   disconnectAccount: vi.fn(),
-  fetchPositionProgress: vi.fn(),
   startAccountImportJob: vi.fn(),
   startImportJob: vi.fn(),
   pollJobStatus: vi.fn(),
@@ -49,25 +48,8 @@ vi.mock('react-chessboard', () => ({
 }));
 
 vi.mock('../components/WeaknessesList', () => ({
-  WeaknessesList: ({
-    username,
-    accountId,
-    onViewProgress,
-  }: {
-    username?: string;
-    accountId?: string;
-    onViewProgress?: (positionId: string, playerColor: 'WHITE' | 'BLACK', minEvalLoss: number) => void;
-  }) => (
-    <div
-      data-testid="weaknesses-list"
-      data-username={username}
-      data-account-id={accountId}
-      data-progress-enabled={String(!!onViewProgress)}
-    >
-      <button type="button" onClick={() => onViewProgress?.('position-1', 'BLACK', 0.3)}>
-        View account progress
-      </button>
-    </div>
+  WeaknessesList: ({ username, accountId }: { username?: string; accountId?: string }) => (
+    <div data-testid="weaknesses-list" data-username={username} data-account-id={accountId} />
   ),
 }));
 
@@ -121,17 +103,6 @@ describe('connected Chess.com account flow', () => {
     vi.mocked(api.fetchAccounts).mockResolvedValue([]);
     vi.mocked(api.associateAccount).mockResolvedValue(serverAccount);
     vi.mocked(api.disconnectAccount).mockResolvedValue(undefined);
-    vi.mocked(api.fetchPositionProgress).mockResolvedValue({
-      positionId: 'position-1',
-      playerColor: 'BLACK',
-      baseline: null,
-      points: [],
-      currentIntervalState: 'NO_CHECKPOINT',
-      excludedUndatedEncounters: 0,
-      mistakeRateChange: null,
-      winRateChange: null,
-      assessment: 'Retained account history is available.',
-    });
     vi.mocked(api.startAccountImportJob).mockResolvedValue({ jobId: 'account-job', status: 'QUEUED' });
     vi.mocked(api.startImportJob).mockResolvedValue({ jobId: 'guest-job', status: 'QUEUED' });
     vi.mocked(api.fetchPuzzles).mockResolvedValue([]);
@@ -442,35 +413,6 @@ describe('connected Chess.com account flow', () => {
     expect(api.startAccountImportJob).not.toHaveBeenCalled();
   });
 
-  it('routes guests to the sign-in prompt when opening private progress', async () => {
-    vi.mocked(api.fetchCurrentSession).mockResolvedValueOnce({ status: 'unauthenticated' });
-
-    render(<Home />);
-    const toolsButton = screen.queryByRole('button', { name: /Explore \/ Tools/i });
-    if (toolsButton) {
-      fireEvent.click(toolsButton);
-      const analysisOption = screen.queryByRole('menuitem', { name: /Exact-Position Analysis/i });
-      if (analysisOption) {
-        fireEvent.click(analysisOption);
-      }
-    } else {
-      fireEvent.click(await screen.findByRole('button', { name: /^(Recurring Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i }));
-      const analysisOption = screen.queryByRole('menuitem', { name: /Exact-Position Analysis/i });
-      if (analysisOption) {
-        fireEvent.click(analysisOption);
-      }
-    }
-
-    const progressButton = await screen.findByRole('button', { name: /view account progress/i });
-    await waitFor(() => {
-      expect(screen.getByTestId('weaknesses-list')).toHaveAttribute('data-progress-enabled', 'true');
-    });
-    fireEvent.click(progressButton);
-
-    expect(await screen.findByRole('heading', { name: /sign in to view progress/i })).toBeInTheDocument();
-    expect(api.fetchPositionProgress).not.toHaveBeenCalled();
-  });
-
   it('calls the disconnect endpoint and clears active account state only after it succeeds', async () => {
     vi.mocked(api.fetchCurrentSession).mockResolvedValueOnce({
       status: 'authenticated',
@@ -508,7 +450,7 @@ describe('connected Chess.com account flow', () => {
     expect(screen.queryByRole('link', { name: 'Register' })).not.toBeInTheDocument();
   });
 
-  it('reconnects the same account and loads progress using its retained account identity', async () => {
+  it('reconnects the same account and reads weaknesses with its retained account identity', async () => {
     vi.mocked(api.fetchCurrentSession).mockResolvedValueOnce({
       status: 'authenticated',
       userId: 'user-1',
@@ -544,9 +486,7 @@ describe('connected Chess.com account flow', () => {
         fireEvent.click(analysisOption2);
       }
     }
-    fireEvent.click(await screen.findByRole('button', { name: /view account progress/i }));
-    expect(await screen.findByText('Retained account history is available.')).toBeInTheDocument();
-    expect(api.fetchPositionProgress).toHaveBeenCalledWith('position-1', 'BLACK', serverAccount.id, 0.3);
+    expect(await screen.findByTestId('weaknesses-list')).toHaveAttribute('data-account-id', serverAccount.id);
   });
 
   it('reconciles a disconnect 404 against an empty account list without reporting success', async () => {

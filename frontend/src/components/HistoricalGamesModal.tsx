@@ -2,58 +2,61 @@
 
 import React, { useEffect, useRef } from 'react';
 import { ExternalLink, X } from 'lucide-react';
-import { convertTo6chessUrl } from '../utils/urlUtils';
+import { formatPlayedDate } from '@/utils/formatters';
 
-interface HistoricalGamesModalProps {
-  urls: string[] | null;
-  onClose: () => void;
-  username?: string;
+export interface HistoricalGame {
+  /** Chess.com link, or null when the stored id cannot be turned into one. */
+  url: string | null;
+  playedAt?: string | null;
+  /** Where "Analyze" goes; omitted when the game cannot be opened in My Games. */
+  analyzeHref?: string;
+  analysed?: boolean;
 }
 
-const GameUrlItem: React.FC<{ url: string; idx: number; username?: string }> = ({
-  url,
-  idx,
-  username,
-}) => {
-  const sixChessUrl = username ? convertTo6chessUrl(url, username) : null;
-  return (
-    <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-      <a
-        href={url}
-        target="_blank"
-        rel="noreferrer"
-        className="flex items-center justify-between text-caption font-semibold text-slate-300 hover:text-emerald-400 transition"
-      >
-        <span className="truncate max-w-[280px]">
-          Game #{idx + 1}: {url}
-        </span>
-        <ExternalLink className="w-3.5 h-3.5 shrink-0 ml-2 text-slate-400" />
-      </a>
-      {sixChessUrl && (
-        <a
-          href={sixChessUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="flex items-center gap-1.5 text-caption font-medium text-slate-400 hover:text-emerald-400 transition"
-        >
-          <ExternalLink className="w-3 h-3" />
-          <span>Analyze on 6chess</span>
+interface HistoricalGamesModalProps {
+  /** null closes the dialog. */
+  games: HistoricalGame[] | null;
+  status?: 'loading' | 'error';
+  onRetry?: () => void;
+  onClose: () => void;
+}
+
+const LINK = 'font-semibold text-slate-300 hover:text-emerald-400 hover:underline transition';
+
+const GameItem: React.FC<{ game: HistoricalGame; idx: number }> = ({ game, idx }) => (
+  <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-950 border border-slate-800 text-caption">
+    <span className="text-slate-400">
+      Game {idx + 1}
+      {game.playedAt !== undefined && ` · ${formatPlayedDate(game.playedAt)}`}
+    </span>
+    <span className="flex gap-3">
+      {game.url && (
+        <a href={game.url} target="_blank" rel="noreferrer" className={LINK}>
+          View game
         </a>
       )}
-    </div>
-  );
-};
+      {game.analyzeHref && (
+        <a href={game.analyzeHref} className={LINK}>
+          {game.analysed ? 'View analysis' : 'Analyze'}
+        </a>
+      )}
+    </span>
+  </div>
+);
 
 export const HistoricalGamesModal: React.FC<HistoricalGamesModalProps> = ({
-  urls,
+  games,
+  status,
+  onRetry,
   onClose,
-  username,
 }) => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const previousActiveElementRef = useRef<HTMLElement | null>(null);
 
+  const isOpen = games !== null && (games.length > 0 || status !== undefined);
+
   useEffect(() => {
-    if (!urls || urls.length === 0) return;
+    if (!isOpen) return;
 
     previousActiveElementRef.current = document.activeElement as HTMLElement | null;
 
@@ -107,9 +110,9 @@ export const HistoricalGamesModal: React.FC<HistoricalGamesModalProps> = ({
         previousActiveElementRef.current.focus();
       }
     };
-  }, [urls, onClose]);
+  }, [isOpen, onClose]);
 
-  if (!urls || urls.length === 0) return null;
+  if (!isOpen || !games) return null;
 
   return (
     <div
@@ -148,8 +151,15 @@ export const HistoricalGamesModal: React.FC<HistoricalGamesModalProps> = ({
         </p>
 
         <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
-          {urls.map((url, idx) => (
-            <GameUrlItem key={idx} url={url} idx={idx} username={username} />
+          {status === 'loading' && <p role="status" className="text-caption text-slate-400">Loading games…</p>}
+          {status === 'error' && (
+            <p role="alert" className="text-caption text-rose-300">
+              We couldn&apos;t load these games.{' '}
+              <button type="button" onClick={onRetry} className="font-semibold underline cursor-pointer">Retry</button>
+            </p>
+          )}
+          {games.map((game, idx) => (
+            <GameItem key={idx} game={game} idx={idx} />
           ))}
         </div>
 

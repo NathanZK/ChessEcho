@@ -121,12 +121,12 @@ describe('Weakness Library to Line Exploration and Return journey', () => {
     });
   });
 
-  it('completes full journey: Weakness Library -> Practice Position -> Continue Exploration -> Exit Exploration preserves Practice -> Back to Weaknesses restores Weaknesses Tab', async () => {
+  it('completes full journey: Weakness Library -> Practice -> Continue Exploration -> Exit Exploration preserves Practice -> Back to Exact-Position Analysis restores that page', async () => {
     render(<Home />);
-    const practiceBtn = await screen.findByRole('button', { name: /Practice Position/i });
+    const practiceBtn = await screen.findByRole('button', { name: 'Practice' });
     expect(practiceBtn).toBeInTheDocument();
 
-    // 2. Click Practice Position on the weakness card
+    // 2. Click Practice on the weakness card
     fireEvent.click(practiceBtn);
 
     // 3. Puzzles view is active
@@ -152,15 +152,15 @@ describe('Weakness Library to Line Exploration and Return journey', () => {
 
     // 8. Observable restored state: Active puzzle context in Practice is preserved, not ejected to Weaknesses
     expect(activeTabStore.getSnapshot()).toBe('puzzles');
-    expect(await screen.findByRole('button', { name: /Back to Weaknesses/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Back to Exact-Position Analysis' })).toBeInTheDocument();
 
-    // 9. Clicking explicit "Back to Weaknesses" returns to Weaknesses Library
-    const backToWeaknessesBtn = screen.getByRole('button', { name: /Back to Weaknesses/i });
+    // 9. Clicking explicit back button returns to Exact-Position Analysis
+    const backToWeaknessesBtn = screen.getByRole('button', { name: 'Back to Exact-Position Analysis' });
     fireEvent.click(backToWeaknessesBtn);
 
     await waitFor(() => {
       expect(activeTabStore.getSnapshot()).toBe('weakness-analysis');
     });
-    expect(await screen.findByRole('button', { name: /Practice Position/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Practice' })).toBeInTheDocument();
   });
 });

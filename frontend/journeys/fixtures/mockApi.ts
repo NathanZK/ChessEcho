@@ -48,6 +48,11 @@ export interface MockOptions {
   };
 }
 
+/** One page of `GET /api/positions/{id}/occurrences` (#901). */
+export const occurrencePage = (occurrences: unknown[], page = 0, hasNext = false) => ({
+  page, size: 100, totalElements: occurrences.length, totalPages: 1, hasNext, occurrences,
+});
+
 export const DEFAULT_MOCK_ACCOUNT = {
   id: '550e8400-e29b-41d4-a716-446655440010',
   platform: 'CHESS_COM',
@@ -659,6 +664,18 @@ export async function setupJourneyApiMocks(
       contentType: 'application/json',
       body: JSON.stringify(results),
     });
+  });
+
+  // #901: every time a position was played, one row per mocked game.
+  await page.route('**/api/positions/*/occurrences*', async (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2);
+    const weakness = weaknesses.find((w) => w.positionId === id);
+    const urls = (weakness?.gameUrls ?? []) as string[];
+    const rows = urls.map((url, i) => ({
+      gameId: `game-${i}`, platformGameId: url, plyNumber: 4, playedAt: '2026-03-20T10:00:00Z',
+      movePlayed: 'Bc5', evalLoss: 1.3, severity: 'MISTAKE', timeControl: 'rapid', gameAnalysed: false,
+    }));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(occurrencePage(rows)) });
   });
 
   await page.route('**/api/puzzles/evaluate-move*', async (route) => {

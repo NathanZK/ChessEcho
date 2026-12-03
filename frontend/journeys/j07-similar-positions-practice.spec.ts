@@ -142,7 +142,6 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   });
 
   test('"Find similar positions" on a card opens this page with that position searched, and Back returns', async ({ page }) => {
-    test.fail(true, 'Not built: Find similar positions on Exact-Position cards (F132)');
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [DEFAULT_MOCK_WEAKNESS], similarPositions: [DEFAULT_MOCK_SIMILAR_POSITION] });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
     const request = page.waitForRequest((r) => SIMILAR_REQUEST.test(r.url()) && r.url().includes(encodeURIComponent(DEFAULT_MOCK_WEAKNESS.fen.split(' ')[0])));
@@ -284,7 +283,6 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   });
 
   test('a reload keeps the position and searches it again', async ({ page }) => {
-    test.fail(true, 'Not built: the position carried in the link (F140)');
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [DEFAULT_MOCK_WEAKNESS], similarPositions: [DEFAULT_MOCK_SIMILAR_POSITION] });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Find similar positions' }).first().click();

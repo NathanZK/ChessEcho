@@ -52,7 +52,6 @@ test.describe('Journey J06: Decision Timing Practice & Return Flow', () => {
   const LONG_DECISION_REQUEST = /\/api\/positions\/long-decisions/;
 
   test('the page opens on all speeds and "Significant and above", and asks the server for exactly that', async ({ page }) => {
-    test.fail(true, 'Not built: All speeds and Significant and above to begin with (F116, F117; backend #905)');
     await setupJourneyApiMocks(page, { authenticated: true, longDecisions: [DEFAULT_MOCK_LONG_DECISION] });
     const request = page.waitForRequest(
       (r) => LONG_DECISION_REQUEST.test(r.url()) && r.url().includes('minSeverity=SIGNIFICANT') && !r.url().includes('timeControl=')
@@ -63,7 +62,6 @@ test.describe('Journey J06: Decision Timing Practice & Return Flow', () => {
   });
 
   test('speed chips and the severity menu are sent to the server together', async ({ page }) => {
-    test.fail(true, 'Not built: speed chips and a minimum-severity menu (F116, F117; backend #905)');
     await setupJourneyApiMocks(page, { authenticated: true, longDecisions: [DEFAULT_MOCK_LONG_DECISION] });
     await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
     for (const name of ['All', 'Bullet', 'Blitz', 'Rapid', 'Classical']) {
@@ -80,7 +78,6 @@ test.describe('Journey J06: Decision Timing Practice & Return Flow', () => {
   });
 
   test('a line under the filters says what the bands mean for the chosen speed', async ({ page }) => {
-    test.fail(true, 'Not built: explanation of the timing bands (F118)');
     await setupJourneyApiMocks(page, { authenticated: true, longDecisions: [DEFAULT_MOCK_LONG_DECISION] });
     await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Rapid', exact: true }).click();
@@ -88,7 +85,6 @@ test.describe('Journey J06: Decision Timing Practice & Return Flow', () => {
   });
 
   test('a card has "View game" and its clock time, and the page has no counter, toggle or eyebrow', async ({ page }) => {
-    test.fail(true, 'Not built: shared board card and plain page text on Decision Timing (F119, F120)');
     await setupJourneyApiMocks(page, { authenticated: true, longDecisions: [DEFAULT_MOCK_LONG_DECISION] });
     await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('link', { name: 'View game' })).toBeVisible();
@@ -102,7 +98,6 @@ test.describe('Journey J06: Decision Timing Practice & Return Flow', () => {
   });
 
   test('with nothing to show it says so and offers "Clear filters"', async ({ page }) => {
-    test.fail(true, 'Not built: plain empty state with Clear filters (F120)');
     await setupJourneyApiMocks(page, { authenticated: true, longDecisions: [] });
     await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText('No long decisions found with these filters.')).toBeVisible();
@@ -110,7 +105,6 @@ test.describe('Journey J06: Decision Timing Practice & Return Flow', () => {
   });
 
   test('a decision card has "Find similar positions"', async ({ page }) => {
-    test.fail(true, 'Not built: Find similar positions on Decision Timing cards (F132)');
     await setupJourneyApiMocks(page, { authenticated: true, longDecisions: [DEFAULT_MOCK_LONG_DECISION] });
     await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('button', { name: 'Find similar positions' }).first()).toBeVisible();
@@ -129,9 +123,48 @@ test.describe('Journey J06: Decision Timing Practice & Return Flow', () => {
     for (const id of asked) expect(id).toBe(String(DEFAULT_MOCK_ACCOUNT.id));
   });
 
+  test('a signed-out visitor is offered Sign in beside Go to Import, and nothing is asked', async ({ page }) => {
+    const asked: string[] = [];
+    await setupJourneyApiMocks(page, { authenticated: false });
+    page.on('request', (request) => {
+      if (LONG_DECISION_REQUEST.test(request.url())) asked.push(request.url());
+    });
+    await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('Sign in to see your positions.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Sign in' }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Go to Import' })).toBeVisible();
+    expect(asked).toHaveLength(0);
+  });
+
+  test('returning from practice keeps the speed, the severity and the place in the list', async ({ page }) => {
+    const longDecisions = Array.from({ length: 12 }, (_, i) => ({ ...DEFAULT_MOCK_LONG_DECISION, id: `6ba7b810-9dad-11d1-80b4-00c04fd430${10 + i}`, opponentUsername: `opponent-${i}` }));
+    await setupJourneyApiMocks(page, { authenticated: true, longDecisions });
+    await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Rapid', exact: true }).click();
+    await page.getByLabel('Severity').selectOption({ label: 'Critical only' });
+    const card = page.getByTestId('board-card').filter({ has: page.getByText('Opponent: opponent-11', { exact: true }) });
+    await card.getByRole('button', { name: 'Practice this decision' }).click();
+    await expect(page).toHaveURL(/#puzzles/);
+    await page.getByRole('button', { name: 'Back to Decision Timing' }).click();
+    await expect(page.getByRole('button', { name: 'Rapid', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByLabel('Severity')).toHaveValue('CRITICAL');
+    await expect(card).toBeInViewport();
+  });
+
+  test('"Find similar positions" searches that position, and Back returns', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true, longDecisions: [DEFAULT_MOCK_LONG_DECISION] });
+    await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
+    const search = page.waitForRequest((r) => r.url().includes('/api/positions/similar'));
+    await page.getByRole('button', { name: 'Find similar positions' }).click();
+    await expect(page).toHaveURL(/#similar-positions\?fen=/);
+    expect(new URL((await search).url()).searchParams.get('fen')).toBe(DEFAULT_MOCK_LONG_DECISION.fen);
+    await expect(page.getByLabel('FEN Position')).toHaveValue(DEFAULT_MOCK_LONG_DECISION.fen);
+    await page.getByRole('button', { name: 'Back to Decision Timing' }).click();
+    await expect(page).toHaveURL(/#long-decisions/);
+  });
+
   // Loading, error and no-account states use the Exact-Position wording (F120, F169).
   test('Decision Timing says it is loading, then shows the decisions', async ({ page }) => {
-    test.fail(true, 'Not built: the shared loading line (F169)');
     await setupJourneyApiMocks(page, { authenticated: true, longDecisions: [DEFAULT_MOCK_LONG_DECISION] });
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -146,7 +179,6 @@ test.describe('Journey J06: Decision Timing Practice & Return Flow', () => {
   });
 
   test('a failed load says so plainly and Retry loads the decisions', async ({ page }) => {
-    test.fail(true, 'Not built: plain load error with Retry on Decision Timing (F169)');
     await setupJourneyApiMocks(page, { authenticated: true, longDecisions: [DEFAULT_MOCK_LONG_DECISION] });
     let failed = false;
     await page.route('**/api/positions/long-decisions*', (route) => {
@@ -163,7 +195,6 @@ test.describe('Journey J06: Decision Timing Practice & Return Flow', () => {
   });
 
   test('with no connected account it points to Import', async ({ page }) => {
-    test.fail(true, 'Not built: plain no-account message with Go to Import on Decision Timing (F169)');
     await setupJourneyApiMocks(page, { authenticated: true, accounts: [] });
     await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText('Connect your Chess.com account on the Import page to see your positions.')).toBeVisible();

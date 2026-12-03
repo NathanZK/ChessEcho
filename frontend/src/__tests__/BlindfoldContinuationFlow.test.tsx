@@ -390,7 +390,7 @@ describe('Blindfold continuation flow', () => {
     fireEvent.click(toolsBtn);
     const analysisItem = await screen.findByRole('menuitem', { name: /Exact-Position Analysis/i });
     fireEvent.click(analysisItem);
-    fireEvent.click(await screen.findByRole('button', { name: /Practice Position/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Practice' }));
 
     await waitFor(() => expect(board().dataset.position).toBe(whitePuzzle.fen));
     expect(screen.queryByText('Blindfold continuation')).toBeNull();

@@ -66,7 +66,7 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
     });
 
     // Click Practice Position on the first weakness card
-    const practiceButtons = await screen.findAllByRole('button', { name: /Practice Position/i });
+    const practiceButtons = await screen.findAllByRole('button', { name: 'Practice' });
     expect(practiceButtons.length).toBe(7);
 
     await act(async () => {
@@ -285,10 +285,10 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
       expect(screen.getByText(/Exact-Position Analysis|Recurring Weakness Library/)).toBeInTheDocument();
     });
 
-    // 1. Change threshold from 0.8 to 0.5 in Weaknesses tab
+    // 1. Change threshold from 0.8 to 1.5 in Weaknesses tab
     const selectEl = screen.getByLabelText('Filter by Threshold') as HTMLSelectElement;
     await act(async () => {
-      fireEvent.change(selectEl, { target: { value: '0.5' } });
+      fireEvent.change(selectEl, { target: { value: '1.5' } });
     });
 
     // 2. Navigate to Puzzles tab then return to Weaknesses tab
@@ -302,9 +302,9 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
     const analysisItem = await screen.findByRole('menuitem', { name: /Exact-Position Analysis/i });
     fireEvent.click(analysisItem);
 
-    // Verify threshold is STILL 0.5 after tab navigation
+    // Verify threshold is STILL 1.5 after tab navigation
     const selectElAfterNav = screen.getByLabelText('Filter by Threshold') as HTMLSelectElement;
-    expect(Number(selectElAfterNav.value)).toBe(0.5);
+    expect(Number(selectElAfterNav.value)).toBe(1.5);
   });
 
   it('NEW ISSUE 3 — Previous Puzzle button traverses backwards and wraps around 1 <- 7', async () => {

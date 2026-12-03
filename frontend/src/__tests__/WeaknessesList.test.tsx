@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { WeaknessesList, adaptWeaknessToPuzzle, formatLastSeen } from '../components/WeaknessesList';
+import { WeaknessesList, adaptWeaknessToPuzzle, formatLastPlayed } from '../components/WeaknessesList';
 import * as api from '../services/api';
 import { WeaknessResponse } from '../services/api';
 
@@ -27,6 +27,7 @@ vi.mock('../services/api', async () => {
   return {
     ...actual,
     fetchWeaknesses: vi.fn(),
+    fetchPositionOccurrences: vi.fn(),
     fetchRecurringWeaknesses: vi.fn().mockResolvedValue([]),
     getClusterPositions: vi.fn().mockResolvedValue({
       page: 0,
@@ -96,77 +97,21 @@ const mockWeaknessItem: WeaknessResponse = {
   },
 };
 
+const RATE = 'Mistake rate 33.3% (5 of 15)';
+const ALL_PHASES_AND_SPEEDS = { phase: undefined, timeControl: undefined };
+const EMPTY = 'No recurring weaknesses found with these filters.';
+const FAILED = "We couldn't load your positions.";
+
 describe('Weaknesses Tab MVP', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(api.fetchWeaknesses).mockResolvedValue([mockWeaknessItem]);
     vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValue([]);
+    vi.mocked(api.fetchPositionOccurrences).mockResolvedValue([]);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-  });
-
-  describe('Weakness Library Redesign & View Modes', () => {
-    it('supports switching between Grid and List views with loaded position count display', async () => {
-      render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
-
-      await waitFor(() => {
-        expect(screen.getByText(/33.3% \(5x\)/i)).toBeInTheDocument();
-      });
-
-      // Position count indicator
-      expect(screen.getByTestId('weakness-count-indicator')).toHaveTextContent('1');
-
-      // Grid view button is active by default
-      const btnGrid = screen.getByRole('button', { name: /^Grid$/i });
-      const btnList = screen.getByRole('button', { name: /^List$/i });
-      expect(btnGrid).toBeInTheDocument();
-      expect(btnList).toBeInTheDocument();
-
-      // Switch to List view
-      fireEvent.click(btnList);
-      expect(screen.getByTestId('weakness-list-container')).toBeInTheDocument();
-
-      // Switch back to Grid view
-      fireEvent.click(btnGrid);
-      expect(screen.getByTestId('weakness-grid-container')).toBeInTheDocument();
-    });
-
-    it('renders dense list row with opening ECO link and metrics and suppresses bestMove', async () => {
-      const weaknessWithEco: WeaknessResponse = {
-        ...mockWeaknessItem,
-        bestMove: 'Nc6',
-        openingContext: {
-          eco: 'B12',
-          ecoUrl: 'https://www.chess.com/openings/Caro-Kann-Defense',
-        },
-      };
-      vi.mocked(api.fetchWeaknesses).mockResolvedValue([weaknessWithEco]);
-
-      render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /^List$/i })).toBeInTheDocument();
-      });
-
-      // Switch to list view
-      fireEvent.click(screen.getByRole('button', { name: /^List$/i }));
-
-      // List row elements
-      expect(screen.getByRole('link', { name: 'ECO B12' })).toHaveAttribute(
-        'href',
-        'https://www.chess.com/openings/Caro-Kann-Defense'
-      );
-      expect(screen.getByText(/W \/ D \/ L/i)).toBeInTheDocument();
-      expect(screen.getByText(/Score Rate \/ Win Rate/i)).toBeInTheDocument();
-
-      // Suppresses optimal move (Nc6)
-      expect(screen.queryByText('Nc6')).not.toBeInTheDocument();
-      expect(screen.queryByText(/^Optimal Move/i)).not.toBeInTheDocument();
-      expect(screen.queryByText(/Best Move|Engine Solution/i)).not.toBeInTheDocument();
-      expect(screen.queryByText(/Critical Leak/i)).not.toBeInTheDocument();
-      expect(screen.queryByText(/Queue Rank Score/i)).not.toBeInTheDocument();
-    });
   });
 
   describe('1. API Service Serialization', () => {
@@ -240,8 +185,8 @@ describe('Weaknesses Tab MVP', () => {
     it('renders disconnected state when no username is provided', () => {
       render(<WeaknessesList username={undefined} onSelectPractice={vi.fn()} />);
 
-      expect(screen.getByText('No Connected Account')).toBeInTheDocument();
-      expect(screen.getByText(/Connect your Chess\.com account in the Import Games tab/i)).toBeInTheDocument();
+      expect(screen.getByText('Connect your Chess.com account on the Import page to see your positions.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Go to Import' })).toBeInTheDocument();
       expect(api.fetchWeaknesses).not.toHaveBeenCalled();
     });
 
@@ -254,12 +199,12 @@ describe('Weaknesses Tab MVP', () => {
 
       render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
 
-      expect(screen.getByText('Loading Recurring Weaknesses...')).toBeInTheDocument();
+      expect(screen.getByText('Loading positions…')).toBeInTheDocument();
 
       resolveFn!([mockWeaknessItem]);
 
       await waitFor(() => {
-        expect(screen.getByText('33.3% (5x)')).toBeInTheDocument();
+        expect(screen.getByText(RATE)).toBeInTheDocument();
       });
     });
 
@@ -276,12 +221,10 @@ describe('Weaknesses Tab MVP', () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByText('No Recurring Weaknesses Found')).toBeInTheDocument();
-        expect(screen.getByText(/No positions met your weakness filter criteria/i)).toBeInTheDocument();
-        expect(screen.getByText(/chess-player-470/i)).toBeInTheDocument();
+        expect(screen.getByText(EMPTY)).toBeInTheDocument();
       });
       expect(screen.queryByText(accountId)).not.toBeInTheDocument();
-      expect(api.fetchWeaknesses).toHaveBeenCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 0, 20);
+      expect(api.fetchWeaknesses).toHaveBeenCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 0, 20, ALL_PHASES_AND_SPEEDS);
     });
 
     it('does not render an account selector as a name when the username is unavailable', async () => {
@@ -298,8 +241,8 @@ describe('Weaknesses Tab MVP', () => {
       );
 
       await waitFor(() => {
-        expect(api.fetchWeaknesses).toHaveBeenCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 0, 20);
-        expect(screen.getByText('No Recurring Weaknesses Found')).toBeInTheDocument();
+        expect(api.fetchWeaknesses).toHaveBeenCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 0, 20, ALL_PHASES_AND_SPEEDS);
+        expect(screen.getByText(EMPTY)).toBeInTheDocument();
       });
       expect(screen.queryByText(accountId)).not.toBeInTheDocument();
       expect(screen.queryByText(/Analysis active/i)).not.toBeInTheDocument();
@@ -311,12 +254,12 @@ describe('Weaknesses Tab MVP', () => {
       render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
 
       await waitFor(() => {
-        expect(screen.getByText(/We couldn't load your weaknesses/i)).toBeInTheDocument();
+        expect(screen.getByText(FAILED)).toBeInTheDocument();
       });
 
       // A failed load must be distinguished from an empty successful result.
-      expect(screen.queryByText('No Recurring Weaknesses Found')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument();
+      expect(screen.queryByText(EMPTY)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     });
 
     it('renders real weakness card with evidence metrics without displaying raw priority value', async () => {
@@ -330,17 +273,11 @@ describe('Weaknesses Tab MVP', () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByText('Playing as Black')).toBeInTheDocument();
-        expect(screen.getByText('33.3% (5x)')).toBeInTheDocument();
-        expect(screen.getByText('15')).toBeInTheDocument();
-        expect(screen.getByText('-1.25 pawns')).toBeInTheDocument();
-        expect(screen.queryByText('4.20')).not.toBeInTheDocument();
-        expect(screen.getByText(/Your Decisions in Source Games:/i)).toBeInTheDocument();
-        expect(screen.getByText(/Bc5 \(4x, -1\.30 pawns\)/i)).toBeInTheDocument();
-        expect(screen.getByText(/Actual-game results at this exact position/i)).toBeInTheDocument();
-        expect(screen.getByText(/Wins 2 · Draws 1 · Losses 1/i)).toBeInTheDocument();
-        expect(screen.getByText(/62\.5% score rate/i)).toBeInTheDocument();
-        expect(screen.getByText(/4 eligible games/i)).toBeInTheDocument();
+        expect(screen.getByText(RATE)).toBeInTheDocument();
+        expect(screen.getByText('Average loss: Mistake')).toBeInTheDocument();
+        expect(screen.queryByText(/4\.20/)).not.toBeInTheDocument();
+        expect(screen.getByText('Wins 2 · Draws 1 · Losses 1')).toBeInTheDocument();
+        expect(screen.getByText('62.5% score rate · 4 eligible games')).toBeInTheDocument();
       });
 
       await waitFor(() => {
@@ -367,11 +304,9 @@ describe('Weaknesses Tab MVP', () => {
 
         render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
 
-        const title = await screen.findByText('Actual-game results at this exact position');
-        const results = within(title.parentElement!);
+        const results = within(await screen.findByTestId('board-card'));
         expect(results.getByText('Wins 9 · Draws 1 · Losses 15')).toBeInTheDocument();
-        expect(results.getByText('38.0% score rate')).toBeInTheDocument();
-        expect(results.getByText('25 eligible games')).toBeInTheDocument();
+        expect(results.getByText('38.0% score rate · 25 eligible games')).toBeInTheDocument();
         expect(results.queryByText(/evidence confidence|insufficient|inconclusive|ranking eligible|practical evidence|training/i)).not.toBeInTheDocument();
       }
     );
@@ -397,10 +332,9 @@ describe('Weaknesses Tab MVP', () => {
 
       render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
 
-      const title = await screen.findByText('Actual-game results at this exact position');
-      const results = within(title.parentElement!);
+      const results = within(await screen.findByTestId('board-card'));
       expect(results.getByText(`No score available from actual games (${eligibleGames} eligible games)`)).toBeInTheDocument();
-      expect(results.queryByText(/%|score rate/i)).not.toBeInTheDocument();
+      expect(results.queryByText(/% score rate/i)).not.toBeInTheDocument();
       expect(results.queryByText(/evidence confidence|insufficient|inconclusive|ranking eligible|practical evidence|training/i)).not.toBeInTheDocument();
     });
 
@@ -411,8 +345,8 @@ describe('Weaknesses Tab MVP', () => {
 
       render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
 
-      expect(await screen.findByText('33.3% (5x)')).toBeInTheDocument();
-      expect(screen.queryByText('Actual-game results at this exact position')).not.toBeInTheDocument();
+      expect(await screen.findByText(RATE)).toBeInTheDocument();
+      expect(screen.queryByText(/score rate|eligible games/i)).not.toBeInTheDocument();
     });
 
     it('refetches and resets page 0 when color filter, min mistake count, or minEvalLoss threshold changes', async () => {
@@ -429,7 +363,7 @@ describe('Weaknesses Tab MVP', () => {
       );
 
       await waitFor(() => {
-        expect(api.fetchWeaknesses).toHaveBeenCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 0, 20);
+        expect(api.fetchWeaknesses).toHaveBeenCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 0, 20, ALL_PHASES_AND_SPEEDS);
       });
 
       vi.clearAllMocks();
@@ -439,31 +373,42 @@ describe('Weaknesses Tab MVP', () => {
       fireEvent.click(whiteFilterBtn);
 
       await waitFor(() => {
-        expect(api.fetchWeaknesses).toHaveBeenCalledWith(accountId, 'CHESS_COM', 'WHITE', 0.8, 3, 0, 20);
+        expect(api.fetchWeaknesses).toHaveBeenCalledWith(accountId, 'CHESS_COM', 'WHITE', 0.8, 3, 0, 20, ALL_PHASES_AND_SPEEDS);
       });
 
       vi.clearAllMocks();
 
       // Change Mistake Threshold selector
       const thresholdSelect = screen.getByLabelText('Filter by Threshold');
-      fireEvent.change(thresholdSelect, { target: { value: '0.5' } });
+      fireEvent.change(thresholdSelect, { target: { value: '1.5' } });
 
-      expect(onMinEvalLossChange).toHaveBeenCalledWith(0.5);
+      expect(onMinEvalLossChange).toHaveBeenCalledWith(1.5);
     });
 
     it('opens historical games modal when View Games is clicked', async () => {
+      const urls = ['https://www.chess.com/game/live/10001?move=3', 'https://www.chess.com/game/live/10002?move=3'];
+      vi.mocked(api.fetchPositionOccurrences).mockResolvedValue(
+        urls.map((url, i) => ({
+          gameId: `g-${i}`,
+          platformGameId: url.split('?')[0],
+          plyNumber: 3,
+          playedAt: null,
+          movePlayed: 'Bc5',
+          severity: 'MISTAKE' as const,
+        }))
+      );
       render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
 
       await waitFor(() => {
-        expect(screen.getByText(/View Games \(2\)/i)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^View Games/ })).toBeInTheDocument();
       });
 
-      const viewGamesBtn = screen.getByText(/View Games \(2\)/i);
+      const viewGamesBtn = screen.getByRole('button', { name: /^View Games/ });
       fireEvent.click(viewGamesBtn);
 
       expect(screen.getByText('Source Games')).toBeInTheDocument();
-      expect(screen.getByText(/Game #1: https:\/\/www\.chess\.com\/game\/live\/10001/i)).toBeInTheDocument();
-      expect(screen.getByText(/Game #2: https:\/\/www\.chess\.com\/game\/live\/10002/i)).toBeInTheDocument();
+      const links = await screen.findAllByRole('link', { name: 'View game' });
+      expect(links.map((link) => link.getAttribute('href'))).toEqual(urls);
 
       // Close modal
       const closeBtn = screen.getByRole('button', { name: /^Close$/i });
@@ -471,6 +416,31 @@ describe('Weaknesses Tab MVP', () => {
 
       expect(screen.queryByText('Source Games')).not.toBeInTheDocument();
       expect(screen.queryByText('Historical Games')).not.toBeInTheDocument();
+    });
+
+    it('lists every game once, including one where the move was good', async () => {
+      const occurrence = (platformGameId: string, severity: 'MISTAKE' | 'NO_CONCERN'): api.PositionOccurrence => ({
+        gameId: platformGameId,
+        platformGameId: `https://www.chess.com/game/live/${platformGameId}`,
+        plyNumber: 3,
+        playedAt: '2026-02-03T12:00:00Z',
+        movePlayed: 'Bc5',
+        severity,
+      });
+      vi.mocked(api.fetchPositionOccurrences).mockResolvedValue([
+        occurrence('10001', 'MISTAKE'),
+        occurrence('10001', 'MISTAKE'),
+        occurrence('99999', 'NO_CONCERN'),
+      ]);
+      render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
+
+      fireEvent.click(await screen.findByRole('button', { name: /^View Games/ }));
+
+      const dialog = within(screen.getByRole('dialog'));
+      await waitFor(() => expect(dialog.getAllByRole('link', { name: 'Analyze' })).toHaveLength(2));
+      const hrefs = dialog.getAllByRole('link').map((link) => link.getAttribute('href'));
+      expect(hrefs.some((href) => href?.includes('99999'))).toBe(true);
+      expect(dialog.getAllByRole('link', { name: 'View game' })).toHaveLength(2);
     });
 
     it('renders engine analysis active indicator when isAnalysisActive is true and hides it when false', async () => {
@@ -488,7 +458,7 @@ describe('Weaknesses Tab MVP', () => {
         'Analysis active: evaluating positions for chess-player-470.'
       );
       expect(screen.queryByText(accountId)).not.toBeInTheDocument();
-      expect(api.fetchWeaknesses).toHaveBeenCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 0, 20);
+      expect(api.fetchWeaknesses).toHaveBeenCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 0, 20, ALL_PHASES_AND_SPEEDS);
 
       rerender(
         <WeaknessesList
@@ -515,7 +485,7 @@ describe('Weaknesses Tab MVP', () => {
 
       await waitFor(() => {
         expect(api.fetchWeaknesses).toHaveBeenCalledTimes(1);
-        expect(api.fetchWeaknesses).toHaveBeenLastCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 0, 20);
+        expect(api.fetchWeaknesses).toHaveBeenLastCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 0, 20, ALL_PHASES_AND_SPEEDS);
       });
 
       rerender(
@@ -529,19 +499,19 @@ describe('Weaknesses Tab MVP', () => {
 
       await waitFor(() => {
         expect(api.fetchWeaknesses).toHaveBeenCalledTimes(2);
-        expect(api.fetchWeaknesses).toHaveBeenLastCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 0, 20);
+        expect(api.fetchWeaknesses).toHaveBeenLastCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 0, 20, ALL_PHASES_AND_SPEEDS);
       });
     });
 
-    it('invokes onSelectPractice with adapted Puzzle when Practice Position is clicked', async () => {
+    it('invokes onSelectPractice with adapted Puzzle when Practice is clicked', async () => {
       const onSelectPractice = vi.fn();
       render(<WeaknessesList username="hikaru" onSelectPractice={onSelectPractice} />);
 
       await waitFor(() => {
-        expect(screen.getByRole('button', { name: /Practice Position/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Practice' })).toBeInTheDocument();
       });
 
-      const practiceBtn = screen.getByRole('button', { name: /Practice Position/i });
+      const practiceBtn = screen.getByRole('button', { name: 'Practice' });
       fireEvent.click(practiceBtn);
 
       expect(onSelectPractice).toHaveBeenCalledTimes(1);
@@ -577,36 +547,35 @@ describe('Weaknesses Tab MVP', () => {
       );
 
       // Verify persistent sentinel div is mounted in DOM
-      const sentinel = await screen.findByTestId('weaknesses-sentinel');
+      const sentinel = await screen.findByTestId('board-grid-sentinel');
       expect(sentinel).toBeInTheDocument();
 
-      const loadMoreBtn = await screen.findByRole('button', { name: /Load More Weaknesses/i });
+      const loadMoreBtn = await screen.findByRole('button', { name: 'Load more positions' });
       fireEvent.click(loadMoreBtn);
 
       await waitFor(() => {
-        expect(api.fetchWeaknesses).toHaveBeenCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 1, 20);
+        expect(api.fetchWeaknesses).toHaveBeenCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 1, 20, ALL_PHASES_AND_SPEEDS);
       });
 
       // After loading page 1 (5 items < 20), sentinel remains mounted but loadMore button is no longer shown
       await waitFor(() => {
-        expect(screen.queryByRole('button', { name: /Load More Weaknesses/i })).not.toBeInTheDocument();
-        expect(screen.getByTestId('weaknesses-sentinel')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Load more positions' })).not.toBeInTheDocument();
+        expect(screen.getByTestId('board-grid-sentinel')).toBeInTheDocument();
       });
     });
   });
 
   describe('4. lastSeenAt Display & Formatting', () => {
     it('formats lastSeenAt correctly into relative time and returns null for invalid/null dates', async () => {
-      const { formatLastSeen } = await import('../components/WeaknessesList');
-      expect(formatLastSeen(null)).toBeNull();
-      expect(formatLastSeen(undefined)).toBeNull();
-      expect(formatLastSeen('invalid-date')).toBeNull();
+      expect(formatLastPlayed(null)).toBeNull();
+      expect(formatLastPlayed(undefined)).toBeNull();
+      expect(formatLastPlayed('invalid-date')).toBeNull();
 
       const nowISO = new Date().toISOString();
-      expect(formatLastSeen(nowISO)).toBe('Last seen today');
+      expect(formatLastPlayed(nowISO)).toBe('Last played today');
 
       const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
-      expect(formatLastSeen(threeDaysAgo)).toBe('Last seen 3 days ago');
+      expect(formatLastPlayed(threeDaysAgo)).toBe('Last played 3 days ago');
     });
 
     it('renders lastSeenAt relative date text when present', async () => {
@@ -619,7 +588,7 @@ describe('Weaknesses Tab MVP', () => {
       render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
 
       await waitFor(() => {
-        expect(screen.getByText(/Last seen 3 days ago/i)).toBeInTheDocument();
+        expect(screen.getByText(/Last played 3 days ago/i)).toBeInTheDocument();
       });
     });
 
@@ -633,216 +602,79 @@ describe('Weaknesses Tab MVP', () => {
       render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
 
       await waitFor(() => {
-        expect(screen.getByText('Weakness Position')).toBeInTheDocument();
+        expect(screen.getByTestId('board-card')).toBeInTheDocument();
       });
 
-      expect(screen.queryByText(/Last seen/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Last played/i)).not.toBeInTheDocument();
       expect(screen.queryByText(/NaN/i)).not.toBeInTheDocument();
       expect(screen.queryByText(/Invalid Date/i)).not.toBeInTheDocument();
     });
   });
 
-  describe('formatLastSeen Local Calendar Day Formatting', () => {
+  describe('formatLastPlayed Local Calendar Day Formatting', () => {
     it('returns null for null, undefined, or invalid date strings', () => {
-      expect(formatLastSeen(null)).toBeNull();
-      expect(formatLastSeen(undefined)).toBeNull();
-      expect(formatLastSeen('not-a-valid-date')).toBeNull();
+      expect(formatLastPlayed(null)).toBeNull();
+      expect(formatLastPlayed(undefined)).toBeNull();
+      expect(formatLastPlayed('not-a-valid-date')).toBeNull();
     });
 
-    it('returns "Last seen today" for a game played earlier today', () => {
+    it('returns "Last played today" for a game played earlier today', () => {
       const now = new Date();
       const earlierToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 1, 0, 0);
-      expect(formatLastSeen(earlierToday.toISOString())).toBe('Last seen today');
+      expect(formatLastPlayed(earlierToday.toISOString())).toBe('Last played today');
     });
 
-    it('returns "Last seen yesterday" for a game played yesterday late at night (fewer than 24h elapsed)', () => {
+    it('returns "Last played yesterday" for a game played yesterday late at night (fewer than 24h elapsed)', () => {
       const now = new Date();
       const yesterdayNight = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 30, 0);
-      expect(formatLastSeen(yesterdayNight.toISOString())).toBe('Last seen yesterday');
+      expect(formatLastPlayed(yesterdayNight.toISOString())).toBe('Last played yesterday');
     });
 
-    it('returns "Last seen yesterday" for a timestamp near midnight yesterday (e.g. 23:59:59 yesterday)', () => {
+    it('returns "Last played yesterday" for a timestamp near midnight yesterday (e.g. 23:59:59 yesterday)', () => {
       const now = new Date();
       const yesterdayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59);
-      expect(formatLastSeen(yesterdayMidnight.toISOString())).toBe('Last seen yesterday');
+      expect(formatLastPlayed(yesterdayMidnight.toISOString())).toBe('Last played yesterday');
     });
 
-    it('returns "Last seen 2 days ago" for a game played 2 local calendar days ago', () => {
+    it('returns "Last played 2 days ago" for a game played 2 local calendar days ago', () => {
       const now = new Date();
       const twoDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 2, 15, 0, 0);
-      expect(formatLastSeen(twoDaysAgo.toISOString())).toBe('Last seen 2 days ago');
+      expect(formatLastPlayed(twoDaysAgo.toISOString())).toBe('Last played 2 days ago');
     });
 
   });
-  describe('5. Phase Filter Interactions', () => {
-    it('filters weaknesses by phase and displays phase-specific stats when a phase filter is applied', async () => {
-      const itemWithOpening = {
-        ...mockWeaknessItem,
-        positionId: 'w-pos-opening',
-        phaseStats: {
-          OPENING: { timesReached: 20, mistakeCount: 5, mistakeRate: 0.25, averageLoss: 0.8 }
-        }
-      };
-
-      vi.mocked(api.fetchWeaknesses).mockResolvedValue([mockWeaknessItem, itemWithOpening]);
-
+  describe('5. Phase and Speed Filters', () => {
+    it('asks the server for the chosen phase and speed', async () => {
       render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
 
-      const phaseSelect = await screen.findByLabelText('Filter by Phase');
-      fireEvent.change(phaseSelect, { target: { value: 'OPENING' } });
+      fireEvent.change(await screen.findByLabelText('Filter by Phase'), { target: { value: 'OPENING' } });
+      fireEvent.change(screen.getByLabelText('Filter by Speed'), { target: { value: 'BLITZ' } });
 
       await waitFor(() => {
-        expect(screen.getByText('25.0% (5x)')).toBeInTheDocument();
+        expect(api.fetchWeaknesses).toHaveBeenLastCalledWith('hikaru', 'CHESS_COM', 'BOTH', 0.8, 3, 0, 20, {
+          phase: 'OPENING',
+          timeControl: 'BLITZ',
+        });
       });
     });
   });
 
-  describe('6. Per-Time-Control Practical Breakdown', () => {
-    it('renders separate Bullet, Blitz, and Rapid performance in card view and omits zero-game categories', async () => {
-      const itemWithTcStats: api.WeaknessResponse = {
-        ...mockWeaknessItem,
-        positionId: 'w-pos-tc-breakdown',
-        timeControlStats: {
-          BULLET: {
-            timesReached: 5,
-            mistakeCount: 2,
-            mistakeRate: 0.4,
-            averageLoss: 1.1,
-            eligibleGames: 3,
-            wins: 2,
-            draws: 0,
-            losses: 1,
-            scoreRate: 0.667,
-          },
-          BLITZ: {
-            timesReached: 10,
-            mistakeCount: 3,
-            mistakeRate: 0.3,
-            averageLoss: 0.9,
-            eligibleGames: 6,
-            wins: 3,
-            draws: 2,
-            losses: 1,
-            scoreRate: 0.667,
-          },
-          RAPID: {
-            timesReached: 2,
-            mistakeCount: 0,
-            mistakeRate: 0.0,
-            averageLoss: 0.0,
-            eligibleGames: 0,
-            wins: 0,
-            draws: 0,
-            losses: 0,
-            scoreRate: null,
-          },
-        },
-      };
-
-      vi.mocked(api.fetchWeaknesses).mockResolvedValue([itemWithTcStats]);
-
-      render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
-
-      // Bullet and Blitz breakdowns rendered, Rapid omitted
-      const breakdown = await screen.findByTestId('time-control-breakdown');
-      expect(within(breakdown).getByText('Bullet')).toBeInTheDocument();
-      expect(within(breakdown).getByText('2W · 0D · 1L')).toBeInTheDocument();
-      expect(within(breakdown).getByText('66.7% score rate (3 games)')).toBeInTheDocument();
-
-      expect(within(breakdown).getByText('Blitz')).toBeInTheDocument();
-      expect(within(breakdown).getByText('3W · 2D · 1L')).toBeInTheDocument();
-      expect(within(breakdown).getByText('66.7% score rate (6 games)')).toBeInTheDocument();
-
-      // Rapid has 0 eligible games, so it must be omitted
-      expect(within(breakdown).queryByText('Rapid')).not.toBeInTheDocument();
-    });
-
-    it('renders per-time-control breakdown in list view', async () => {
-      const itemWithTcStats: api.WeaknessResponse = {
-        ...mockWeaknessItem,
-        positionId: 'w-pos-tc-list',
-        timeControlStats: {
-          BLITZ: {
-            timesReached: 10,
-            mistakeCount: 3,
-            mistakeRate: 0.3,
-            averageLoss: 0.9,
-            eligibleGames: 4,
-            wins: 2,
-            draws: 1,
-            losses: 1,
-            scoreRate: 0.625,
-          },
-        },
-      };
-
-      vi.mocked(api.fetchWeaknesses).mockResolvedValue([itemWithTcStats]);
-
-      render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
-
-      // Switch to list view
-      const listViewBtn = await screen.findByRole('button', { name: /^list$/i });
-      fireEvent.click(listViewBtn);
-
-      const listBreakdown = await screen.findByTestId('time-control-breakdown-list');
-      expect(within(listBreakdown).getByText(/Blitz:/i)).toBeInTheDocument();
-      expect(within(listBreakdown).getByText(/2W·1D·1L/i)).toBeInTheDocument();
-      expect(within(listBreakdown).getByText('62.5%')).toBeInTheDocument();
-    });
-
-    describe('7. Issue #664: Consistent Empty and Populated Structure & Actionable Guidance', () => {
-      it('maintains space-y-4 container and full-width card styling without max-w-lg in empty state', async () => {
-        vi.mocked(api.fetchWeaknesses).mockResolvedValue([]);
+  describe('6. Empty state and Clear filters', () => {
+      it('restores the populated state when Clear filters resets a filter that matched nothing', async () => {
+        vi.mocked(api.fetchWeaknesses).mockImplementation(async (...args) => (args[7]?.phase ? [] : [mockWeaknessItem]));
         render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
+        await screen.findByText(RATE);
 
-        await waitFor(() => {
-          expect(screen.getByText('No Recurring Weaknesses Found')).toBeInTheDocument();
-        });
+        fireEvent.change(screen.getByLabelText('Filter by Phase'), { target: { value: 'OPENING' } });
+        expect(await screen.findByText(EMPTY)).toBeInTheDocument();
 
-        const emptyCard = screen.getByTestId('weakness-empty-state');
-        expect(emptyCard).toBeInTheDocument();
-        expect(emptyCard.parentElement).toHaveClass('space-y-4');
-        expect(emptyCard).not.toHaveClass('max-w-lg');
-        expect(emptyCard).not.toHaveClass('shadow-xl');
+        fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
 
-        // Header controls stay stable
-        expect(screen.getByTestId('weakness-count-indicator')).toHaveTextContent('0');
-        expect(screen.getByRole('button', { name: /^Grid$/i })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /^List$/i })).toBeInTheDocument();
+        expect(await screen.findByText(RATE)).toBeInTheDocument();
+        expect(screen.queryByText(EMPTY)).not.toBeInTheDocument();
       });
 
-      it('shows active filter badges and Reset Filters button when filters result in 0 weaknesses, and restores populated state on reset', async () => {
-        vi.mocked(api.fetchWeaknesses).mockResolvedValue([mockWeaknessItem]);
-        render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
-
-        await waitFor(() => {
-          expect(screen.getByText(/33.3% \(5x\)/i)).toBeInTheDocument();
-        });
-
-        // Change Phase filter to Opening (mockWeaknessItem only has MIDDLEGAME)
-        const phaseSelect = screen.getByLabelText('Filter by Phase');
-        fireEvent.change(phaseSelect, { target: { value: 'OPENING' } });
-
-        await waitFor(() => {
-          expect(screen.getByText('No Recurring Weaknesses Found')).toBeInTheDocument();
-        });
-
-        expect(screen.getByText(/Active filters:/i)).toBeInTheDocument();
-        expect(screen.getByText(/Phase: Opening/i)).toBeInTheDocument();
-
-        const resetBtn = screen.getByRole('button', { name: /Reset Filters/i });
-        expect(resetBtn).toBeInTheDocument();
-
-        // Clicking Reset Filters clears the active filter
-        fireEvent.click(resetBtn);
-
-        await waitFor(() => {
-          expect(screen.getByText(/33.3% \(5x\)/i)).toBeInTheDocument();
-        });
-        expect(screen.queryByText('No Recurring Weaknesses Found')).not.toBeInTheDocument();
-      });
-
-      it('invokes parent filter callbacks when Reset Filters is clicked with non-default parent-controlled filters', async () => {
+      it('invokes parent filter callbacks when Clear filters is clicked with non-default parent-controlled filters', async () => {
         vi.mocked(api.fetchWeaknesses).mockResolvedValue([]);
         const onColorFilterChange = vi.fn();
         const onMinEvalLossChange = vi.fn();
@@ -862,42 +694,21 @@ describe('Weaknesses Tab MVP', () => {
         );
 
         await waitFor(() => {
-          expect(screen.getByText('No Recurring Weaknesses Found')).toBeInTheDocument();
+          expect(screen.getByText(EMPTY)).toBeInTheDocument();
         });
 
-        const emptyCard = screen.getByTestId('weakness-empty-state');
-        expect(within(emptyCard).getByText(/Color: White/i)).toBeInTheDocument();
-        expect(within(emptyCard).getByText(/Threshold: 1.2/i)).toBeInTheDocument();
-        expect(within(emptyCard).getByText(/Min Mistakes: 5/i)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
 
-        const resetBtn = within(emptyCard).getByRole('button', { name: /Reset Filters/i });
-        fireEvent.click(resetBtn);
-
-        expect(onColorFilterChange).toHaveBeenCalledWith('ALL');
+        expect(onColorFilterChange).toHaveBeenCalledWith('BOTH');
         expect(onMinEvalLossChange).toHaveBeenCalledWith(0.8);
         expect(onMinMistakeCountChange).toHaveBeenCalledWith(3);
       });
 
-      it('does not render Reset Filters button or filter badges when weaknesses are empty under default filter criteria', async () => {
-        vi.mocked(api.fetchWeaknesses).mockResolvedValue([]);
-        render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
-
-        await waitFor(() => {
-          expect(screen.getByText('No Recurring Weaknesses Found')).toBeInTheDocument();
-        });
-
-        expect(screen.queryByRole('button', { name: /Reset Filters/i })).not.toBeInTheDocument();
-        expect(screen.queryByText(/Active filters:/i)).not.toBeInTheDocument();
-        expect(screen.getByText(/Try lowering the minimum mistakes filter or importing more games/i)).toBeInTheDocument();
-      });
-
-      it('transitions to error banner if API fetch fails after clicking Reset Filters', async () => {
+      it('transitions to error banner if API fetch fails after clicking Clear filters', async () => {
         vi.mocked(api.fetchWeaknesses).mockResolvedValue([mockWeaknessItem]);
         render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
 
-        await waitFor(() => {
-          expect(screen.getByText(/33.3% \(5x\)/i)).toBeInTheDocument();
-        });
+        await screen.findByText(RATE);
 
         // Set color filter to White, which returns empty
         vi.mocked(api.fetchWeaknesses).mockResolvedValue([]);
@@ -905,156 +716,41 @@ describe('Weaknesses Tab MVP', () => {
         fireEvent.click(whiteBtn);
 
         await waitFor(() => {
-          expect(screen.getByRole('button', { name: /Reset Filters/i })).toBeInTheDocument();
+          expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument();
         });
 
-        // Next fetch on reset fails
+        // Next fetch on clear fails
         vi.mocked(api.fetchWeaknesses).mockRejectedValue(new Error('Network error on reset'));
-        fireEvent.click(screen.getByRole('button', { name: /Reset Filters/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
 
         await waitFor(() => {
-          expect(screen.getByText(/We couldn't load your weaknesses/i)).toBeInTheDocument();
+          expect(screen.getByText(FAILED)).toBeInTheDocument();
         });
-        expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
       });
-    });
   });
 
-  describe('Issue #666: Truthful Opening Context & Player Color Attribution', () => {
-    it('binds player attribution context and board orientation to item.playerColor (WHITE) while deriving turn from FEN (b)', async () => {
-      const whitePlayerBlackToMove: api.WeaknessResponse = {
-        ...mockWeaknessItem,
-        positionId: 'white-player-b-fen',
-        fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2',
-        playerColor: 'WHITE',
-        openingContext: {
-          eco: 'C40',
-          ecoUrl: 'https://www.chess.com/openings/Kings-Knight-Opening',
-        },
-      };
-
-      vi.mocked(api.fetchWeaknesses).mockResolvedValue([whitePlayerBlackToMove]);
+  describe('Issue #666: Player Color Attribution', () => {
+    it('orients the board by item.playerColor (WHITE) even when the FEN turn is b', async () => {
+      vi.mocked(api.fetchWeaknesses).mockResolvedValue([
+        { ...mockWeaknessItem, fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2', playerColor: 'WHITE' },
+      ]);
 
       render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
 
-      // Player attribution badge
-      expect(await screen.findByText('Playing as White')).toBeInTheDocument();
-      expect(screen.queryByText('Playing as Black')).not.toBeInTheDocument();
-
-      // Board orientation matches playerColor 'white'
-      const board = screen.getByTestId('mock-chessboard');
-      const options = JSON.parse(board.getAttribute('data-options') || '{}');
-      expect(options.boardOrientation).toBe('white');
-
-      // Turn indicator derived from FEN active color ('b' -> Black to move)
-      expect(screen.getByText('Turn: Black to move')).toBeInTheDocument();
-      expect(screen.queryByText('Turn: White')).not.toBeInTheDocument();
-      expect(screen.queryByText('Turn: Black')).not.toBeInTheDocument();
-
-      // Opening context
-      const openingLink = screen.getByRole('link', { name: 'Opening: C40' });
-      expect(openingLink).toHaveAttribute('href', 'https://www.chess.com/openings/Kings-Knight-Opening');
+      const board = await screen.findByTestId('mock-chessboard');
+      expect(JSON.parse(board.getAttribute('data-options') || '{}').boardOrientation).toBe('white');
     });
 
-    it('binds player attribution context and board orientation to item.playerColor (BLACK) while deriving turn from FEN (w)', async () => {
-      const blackPlayerWhiteToMove: api.WeaknessResponse = {
-        ...mockWeaknessItem,
-        positionId: 'black-player-w-fen',
-        fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2',
-        playerColor: 'BLACK',
-        openingContext: {
-          eco: 'C20',
-          ecoUrl: 'https://www.chess.com/openings/Kings-Pawn-Opening',
-        },
-      };
-
-      vi.mocked(api.fetchWeaknesses).mockResolvedValue([blackPlayerWhiteToMove]);
+    it('orients the board by item.playerColor (BLACK) even when the FEN turn is w', async () => {
+      vi.mocked(api.fetchWeaknesses).mockResolvedValue([
+        { ...mockWeaknessItem, fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2', playerColor: 'BLACK' },
+      ]);
 
       render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
 
-      // Player attribution badge
-      expect(await screen.findByText('Playing as Black')).toBeInTheDocument();
-      expect(screen.queryByText('Playing as White')).not.toBeInTheDocument();
-
-      // Board orientation matches playerColor 'black'
-      const board = screen.getByTestId('mock-chessboard');
-      const options = JSON.parse(board.getAttribute('data-options') || '{}');
-      expect(options.boardOrientation).toBe('black');
-
-      // Turn indicator derived from FEN active color ('w' -> White to move)
-      expect(screen.getByText('Turn: White to move')).toBeInTheDocument();
-
-      // Opening context
-      const openingLink = screen.getByRole('link', { name: 'Opening: C20' });
-      expect(openingLink).toHaveAttribute('href', 'https://www.chess.com/openings/Kings-Pawn-Opening');
-    });
-
-    it('renders ECO link in list view without regex slug parsing', async () => {
-      const itemWithEco: api.WeaknessResponse = {
-        ...mockWeaknessItem,
-        positionId: 'list-eco-item',
-        playerColor: 'WHITE',
-        openingContext: {
-          eco: 'B01',
-          ecoUrl: 'https://www.chess.com/openings/B01-Scandinavian-Defense',
-        },
-      };
-
-      vi.mocked(api.fetchWeaknesses).mockResolvedValue([itemWithEco]);
-
-      render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
-
-      const listViewBtn = await screen.findByRole('button', { name: /^list$/i });
-      fireEvent.click(listViewBtn);
-
-      const link = await screen.findByRole('link', { name: 'ECO B01' });
-      expect(link).toHaveAttribute('href', 'https://www.chess.com/openings/B01-Scandinavian-Defense');
-      expect(screen.getByText('Playing as White')).toBeInTheDocument();
-    });
-
-    it('does not guess player color or render attribution badge when playerColor is missing/unattributed', async () => {
-      const unattributedItem: api.WeaknessResponse = {
-        ...mockWeaknessItem,
-        positionId: 'unattributed-item',
-        playerColor: undefined,
-        openingContext: null,
-      };
-
-      vi.mocked(api.fetchWeaknesses).mockResolvedValue([unattributedItem]);
-
-      render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
-
-      await waitFor(() => {
-        expect(screen.getByText('Turn: Black to move')).toBeInTheDocument();
-      });
-
-      // Does not guess player color
-      expect(screen.queryByText('Playing as White')).not.toBeInTheDocument();
-      expect(screen.queryByText('Playing as Black')).not.toBeInTheDocument();
-      expect(screen.queryByText('As WHITE')).not.toBeInTheDocument();
-      expect(screen.queryByText('As BLACK')).not.toBeInTheDocument();
-
-      // Missing opening context fallback
-      expect(screen.getByText('Weakness Position')).toBeInTheDocument();
-    });
-
-    it('calls onViewProgress with item.playerColor', async () => {
-      const onViewProgress = vi.fn();
-      const item: api.WeaknessResponse = {
-        ...mockWeaknessItem,
-        positionId: 'progress-test-item',
-        fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2',
-        playerColor: 'BLACK',
-      };
-
-      vi.mocked(api.fetchWeaknesses).mockResolvedValue([item]);
-
-      render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} onViewProgress={onViewProgress} />);
-
-      const progressBtn = await screen.findByTitle('View progress');
-      fireEvent.click(progressBtn);
-
-      expect(onViewProgress).toHaveBeenCalledWith('progress-test-item', 'BLACK', 0.8);
+      const board = await screen.findByTestId('mock-chessboard');
+      expect(JSON.parse(board.getAttribute('data-options') || '{}').boardOrientation).toBe('black');
     });
   });
 

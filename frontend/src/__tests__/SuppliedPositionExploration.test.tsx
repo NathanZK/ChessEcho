@@ -184,14 +184,11 @@ describe('user-supplied position exploration', () => {
     await waitFor(() => expect(api.fetchAccounts).toHaveBeenCalled());
     await waitFor(() => expect(api.fetchLongDecisions).toHaveBeenCalledWith(
       'account-a',
-      'RAPID',
-      undefined,
+      { minSeverity: 'SIGNIFICANT', timeControl: undefined },
       0,
       20,
-      undefined,
-      'SIGNIFICANT',
     ));
-    expect(await screen.findByText('e5')).toBeInTheDocument();
+    expect(await screen.findByText('45.0 s')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Practice this decision' }));
 
     expect(getVisibleBoard()).toHaveAttribute('data-position', BLACK_TO_MOVE_FEN);
@@ -215,9 +212,9 @@ describe('user-supplied position exploration', () => {
 
     fireEvent.click(screen.getByTitle('Exit Exploration'));
     expect(screen.getByRole('region', { name: /Decision Timing|Long Decisions/ })).toBeInTheDocument();
-    expect(screen.getByLabelText('Time control')).toHaveValue('RAPID');
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByLabelText('Severity')).toHaveValue('SIGNIFICANT');
-    expect(screen.getByText('e5')).toBeInTheDocument();
+    expect(screen.getByText('45.0 s')).toBeInTheDocument();
     expect(api.submitTrainingAttempt).not.toHaveBeenCalled();
   });
 
@@ -298,9 +295,9 @@ describe('user-supplied position exploration', () => {
     render(<Home />);
 
     await waitFor(() => expect(api.fetchAccounts).toHaveBeenCalled());
-    fireEvent.change(screen.getByLabelText('Time control'), { target: { value: 'BLITZ' } });
-    fireEvent.change(screen.getByLabelText('Severity'), { target: { value: 'SIGNIFICANT' } });
-    expect(await screen.findByText('e5')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Blitz' }));
+    fireEvent.change(screen.getByLabelText('Severity'), { target: { value: 'CRITICAL' } });
+    expect(await screen.findByText('45.0 s')).toBeInTheDocument();
     const searchCount = vi.mocked(api.fetchLongDecisions).mock.calls.length;
 
     const main = screen.getByRole('main');
@@ -317,9 +314,9 @@ describe('user-supplied position exploration', () => {
     fireEvent.click(screen.getByTitle('Exit Exploration'));
 
     expect(screen.getByRole('region', { name: /Decision Timing|Long Decisions/ })).toBeInTheDocument();
-    expect(screen.getByLabelText('Time control')).toHaveValue('BLITZ');
-    expect(screen.getByLabelText('Severity')).toHaveValue('SIGNIFICANT');
-    expect(screen.getByText('e5')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Blitz' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Severity')).toHaveValue('CRITICAL');
+    expect(screen.getByText('45.0 s')).toBeInTheDocument();
     expect(api.fetchLongDecisions).toHaveBeenCalledTimes(searchCount);
     await waitFor(() => expect(main.scrollTop).toBe(480));
   });
@@ -385,7 +382,7 @@ describe('user-supplied position exploration', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Explore \/ Tools/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: /Decision Timing|Long Decisions/i }));
-    await screen.findByText('e5');
+    await screen.findByText('45.0 s');
     fireEvent.click(screen.getByRole('button', { name: 'Practice this decision' }));
     expect(pauseStopwatch).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Practice Puzzles' })).toBeInTheDocument();
@@ -393,7 +390,7 @@ describe('user-supplied position exploration', () => {
     expect(resumeStopwatch).toHaveBeenCalledTimes(1);
 
     expect(screen.getByRole('region', { name: /Decision Timing|Long Decisions/ })).toBeInTheDocument();
-    expect(screen.getByText('e5')).toBeInTheDocument();
+    expect(screen.getByText('45.0 s')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Practice Puzzles' }));
     expect(screen.getByText('Restorable puzzle')).toBeInTheDocument();
     expect(getVisibleBoard()).toHaveAttribute('data-position', AFTER_D4_FEN);
@@ -462,12 +459,12 @@ describe('user-supplied position exploration', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Explore \/ Tools/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: /Decision Timing|Long Decisions/i }));
-    await screen.findByText('e5');
+    await screen.findByText('45.0 s');
     fireEvent.click(screen.getByRole('button', { name: 'Practice this decision' }));
 
     expect(screen.getByRole('alert')).toHaveTextContent('Could not start practice');
     expect(screen.getByRole('region', { name: /Decision Timing|Long Decisions/ })).toBeInTheDocument();
-    expect(screen.getByText('e5')).toBeInTheDocument();
+    expect(screen.getByText('45.0 s')).toBeInTheDocument();
     expect(api.submitTrainingAttempt).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Practice Puzzles' }));
