@@ -151,7 +151,8 @@ describe('Session bootstrap gating (Issue #113)', () => {
         expect.any(Number),
         expect.any(Number),
         0,
-        20
+        20,
+        { phase: undefined, timeControl: undefined }
       );
     });
   });

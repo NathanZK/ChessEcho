@@ -121,7 +121,8 @@ const isTab = (value: string | null): value is TabValue =>
   value === 'progress';
 
 const readHashTab = (): TabValue | null => {
-  const hash = window.location.hash.replace('#', '');
+  // A link may carry parameters after the tab ("#similar-positions?fen=…").
+  const hash = window.location.hash.replace('#', '').split('?')[0];
   return isTab(hash) ? hash : null;
 };
 
@@ -287,12 +288,14 @@ export const reconcileSessionStorageOwner = (userId: string | undefined): boolea
 };
 
 /**
- * Drops the query string from the address, keeping the path and the tab. A typed-in or searched position can be
- * carried in the link, and signing out must not leave it there for the next person.
+ * Drops the query string from the address, including one after the tab, keeping the path and the tab. A typed-in or
+ * searched position can be carried in the link, and signing out must not leave it there for the next person.
  */
 export const clearPersonalAddressState = () => {
-  if (typeof window === 'undefined' || !window.location.search) return;
-  window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.hash}`);
+  if (typeof window === 'undefined') return;
+  const { pathname, search, hash } = window.location;
+  if (!search && !hash.includes('?')) return;
+  window.history.replaceState(window.history.state, '', `${pathname}${hash.split('?')[0]}`);
 };
 
 /** Forgets the connected account. The import record stays: only a sign-out or another user removes it. */

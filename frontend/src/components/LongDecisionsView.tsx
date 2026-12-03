@@ -1,20 +1,17 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  LongDecisionGridCard,
-  LongDecisionListRow,
-} from './LongDecisionCard';
+import React, { useCallback, useState } from 'react';
+import { AccountNeeded, BoardCardGrid } from './BoardCardGrid';
+import { LongDecisionBoardCard, SPEED_NAMES } from './LongDecisionBoardCard';
 import { StatusBanner } from './StatusBanner';
-import { decisionSeverityLabel } from '@/utils/severityNames';
-import {
-  fetchLongDecisions,
-  type LongDecisionOccurrence,
-  type LongDecisionTimeControl,
-} from '../services/api';
+import { usePagedList } from '@/hooks/usePagedList';
+import { fetchLongDecisions, type LongDecisionOccurrence, type LongDecisionTimeControl } from '@/services/api';
+import { DECISION_NAMES, DECISION_TIMING_THRESHOLDS_SECONDS } from '@/utils/severityNames';
 
 type SessionStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'error';
 type AccountStatus = 'loading' | 'connected' | 'unconnected' | 'error';
+type MinSeverity = keyof typeof DECISION_NAMES;
+type Speed = LongDecisionTimeControl | 'ALL';
 
 interface LongDecisionsViewProps {
   accountId?: string;
@@ -23,422 +20,144 @@ interface LongDecisionsViewProps {
   onRetryAccountLoad?: () => void;
   onNavigateImport?: () => void;
   onExplorePosition?: (occurrence: LongDecisionOccurrence) => boolean | void;
-}
-
-interface SubmittedQuery {
-  timeControl: LongDecisionTimeControl;
-  severity: 'CRITICAL' | 'SIGNIFICANT' | 'MINOR';
+  onFindSimilar?: (fen: string) => void;
 }
 
 const PAGE_SIZE = 20;
-const TIME_CONTROLS: LongDecisionTimeControl[] = ['BULLET', 'BLITZ', 'RAPID', 'CLASSICAL'];
+const DEFAULT_SEVERITY: MinSeverity = 'SIGNIFICANT';
+const SPEEDS = Object.keys(SPEED_NAMES) as LongDecisionTimeControl[];
+const SEVERITY_OPTIONS: Array<{ value: MinSeverity; label: string }> = [
+  { value: 'SIGNIFICANT', label: `${DECISION_NAMES.SIGNIFICANT} and above` },
+  { value: 'MINOR', label: `${DECISION_NAMES.MINOR} and above` },
+  { value: 'CRITICAL', label: `${DECISION_NAMES.CRITICAL} only` },
+];
+const decisionId = (decision: LongDecisionOccurrence) => decision.id;
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Please try again.';
+function bandLine(speed: LongDecisionTimeControl): string {
+  const seconds = DECISION_TIMING_THRESHOLDS_SECONDS[speed];
+  return `${SPEED_NAMES[speed]}: ${DECISION_NAMES.SIGNIFICANT} from ${seconds.SIGNIFICANT} s, ${DECISION_NAMES.CRITICAL} from ${seconds.CRITICAL} s`;
 }
 
-export const LongDecisionsView: React.FC<LongDecisionsViewProps> = ({
-  accountId,
-  sessionStatus,
-  accountStatus,
-  onRetryAccountLoad,
-  onNavigateImport,
-  onExplorePosition,
-}) => {
-  const [reloadToken, setReloadToken] = useState(0);
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [timeControl, setTimeControl] = useState<LongDecisionTimeControl>('RAPID');
-  const [severityFilter, setSeverityFilter] = useState<'CRITICAL' | 'SIGNIFICANT' | 'MINOR'>('CRITICAL');
-  const [submittedQuery, setSubmittedQuery] = useState<SubmittedQuery | null>(null);
-  const [occurrences, setOccurrences] = useState<LongDecisionOccurrence[]>([]);
-  const [currentPage, setCurrentPage] = useState(0);
-  const [hasNext, setHasNext] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
-  const [submittedAccountId, setSubmittedAccountId] = useState<string | null>(null);
-  const [explorationErrorId, setExplorationErrorId] = useState<string | null>(null);
-  const requestVersion = useRef(0);
-  const loadingMore = useRef(false);
+function Filters({ speed, severity, onSpeed, onSeverity }: {
+  speed: Speed;
+  severity: MinSeverity;
+  onSpeed: (speed: Speed) => void;
+  onSeverity: (severity: MinSeverity) => void;
+}) {
+  return (
+    <section role="region" aria-label="Filter decisions" className="space-y-3 rounded-xl border border-outline-variant/80 bg-surface-container-low p-4 shadow-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <div role="group" aria-label="Speed" className="flex rounded-lg border border-outline-variant bg-surface-container-lowest p-0.5 text-caption">
+          {(['ALL', ...SPEEDS] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={speed === value}
+              onClick={() => onSpeed(value)}
+              className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
+                speed === value ? 'bg-surface-container text-primary' : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              {value === 'ALL' ? 'All' : SPEED_NAMES[value]}
+            </button>
+          ))}
+        </div>
+        <select
+          aria-label="Severity"
+          value={severity}
+          onChange={(event) => onSeverity(event.target.value as MinSeverity)}
+          className="bg-surface-container border border-outline-variant rounded-lg px-2.5 py-1 text-caption text-on-surface cursor-pointer"
+        >
+          {SEVERITY_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </div>
+      <div className="space-y-0.5 text-caption text-on-surface-variant">
+        {(speed === 'ALL' ? SPEEDS : [speed]).map((value) => (
+          <p key={value}>{bandLine(value)}</p>
+        ))}
+      </div>
+    </section>
+  );
+}
 
-  const hasConnectedAccount =
-    sessionStatus === 'authenticated' && accountStatus === 'connected' && !!accountId;
-  const hasCurrentQuery = submittedQuery !== null && submittedAccountId === accountId;
+function useDecisionPages(accountId: string | undefined, speed: Speed, severity: MinSeverity) {
+  const fetchPage = useCallback(
+    async (page: number) => {
+      const result = await fetchLongDecisions(
+        accountId ?? '',
+        { minSeverity: severity, timeControl: speed === 'ALL' ? undefined : speed },
+        page,
+        PAGE_SIZE
+      );
+      return { rows: result.content, hasMore: result.hasNext };
+    },
+    [accountId, speed, severity]
+  );
+  return usePagedList(accountId ? fetchPage : null, decisionId);
+}
 
-  useEffect(() => {
-    let active = true;
-    if (!accountId || !hasConnectedAccount) {
-      requestVersion.current++;
-      loadingMore.current = false;
-      queueMicrotask(() => {
-        if (!active) return;
-        setSubmittedAccountId(null);
-        setSubmittedQuery(null);
-        setOccurrences([]);
-        setCurrentPage(0);
-        setHasNext(false);
-        setIsLoading(false);
-        setIsLoadingMore(false);
-        setError(null);
-        setLoadMoreError(null);
-        setExplorationErrorId(null);
-      });
-      return () => {
-        active = false;
-      };
-    }
+export const LongDecisionsView: React.FC<LongDecisionsViewProps> = (props) => {
+  const { sessionStatus, accountStatus } = props;
+  const [speed, setSpeed] = useState<Speed>('ALL');
+  const [severity, setSeverity] = useState<MinSeverity>(DEFAULT_SEVERITY);
+  const connectedId = sessionStatus === 'authenticated' && accountStatus === 'connected' ? props.accountId : undefined;
+  const pages = useDecisionPages(connectedId, speed, severity);
 
-    const currentAccountId = accountId;
-    const version = ++requestVersion.current;
-    const query: SubmittedQuery = { timeControl, severity: severityFilter };
-    loadingMore.current = false;
-
-    async function executeSearch() {
-      setIsLoading(true);
-      setError(null);
-      setLoadMoreError(null);
-      setExplorationErrorId(null);
-      setSubmittedAccountId(currentAccountId);
-      setSubmittedQuery(query);
-      setOccurrences([]);
-      setCurrentPage(0);
-      setHasNext(false);
-      setIsLoadingMore(false);
-
-      try {
-        const result = await fetchLongDecisions(
-          currentAccountId,
-          query.timeControl,
-          undefined,
-          0,
-          PAGE_SIZE,
-          undefined,
-          query.severity,
-        );
-        if (!active || requestVersion.current !== version) return;
-        setOccurrences(result.content);
-        setCurrentPage(result.page);
-        setHasNext(result.hasNext);
-      } catch (requestError: unknown) {
-        if (!active || requestVersion.current !== version) return;
-        setError(errorMessage(requestError));
-      } finally {
-        if (active && requestVersion.current === version) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    void executeSearch();
-
-    return () => {
-      active = false;
-    };
-  }, [accountId, hasConnectedAccount, timeControl, severityFilter, reloadToken]);
-
-  const retrySearch = () => {
-    setReloadToken((prev) => prev + 1);
+  const clearFilters = () => {
+    setSpeed('ALL');
+    setSeverity(DEFAULT_SEVERITY);
   };
 
-  const loadMore = async () => {
-    if (!accountId || !submittedQuery || !hasNext || loadingMore.current || isLoadingMore) return;
-    const version = requestVersion.current;
-    const nextPage = currentPage + 1;
-    loadingMore.current = true;
-    setIsLoadingMore(true);
-    setLoadMoreError(null);
-
-    try {
-      const result = await fetchLongDecisions(
-        accountId,
-        submittedQuery.timeControl,
-        undefined,
-        nextPage,
-        PAGE_SIZE,
-        undefined,
-        submittedQuery.severity,
-      );
-      if (requestVersion.current !== version) return;
-      setOccurrences((current) => [...current, ...result.content]);
-      setCurrentPage(result.page);
-      setHasNext(result.hasNext);
-    } catch (requestError: unknown) {
-      if (requestVersion.current === version) setLoadMoreError(errorMessage(requestError));
-    } finally {
-      if (requestVersion.current === version) {
-        loadingMore.current = false;
-        setIsLoadingMore(false);
-      }
+  const renderBody = () => {
+    if (sessionStatus === 'loading' || (sessionStatus === 'authenticated' && accountStatus === 'loading')) {
+      return <StatusBanner variant="loading" message="Loading your positions…" />;
     }
+    if (sessionStatus === 'error') {
+      // The session check runs once on load, so only a reload asks again.
+      return <StatusBanner variant="error" message="We couldn't load your positions." action={{ label: 'Retry', onClick: () => window.location.reload() }} />;
+    }
+    if (sessionStatus === 'authenticated' && accountStatus === 'error') {
+      return <StatusBanner variant="error" message="We couldn't load your positions." action={{ label: 'Retry', onClick: props.onRetryAccountLoad }} />;
+    }
+    if (!connectedId) {
+      return <AccountNeeded signedOut={sessionStatus === 'unauthenticated'} tab="long-decisions" onGoToImport={props.onNavigateImport} />;
+    }
+    return (
+      <BoardCardGrid
+        loadingMessage="Loading your positions…"
+        isLoading={pages.isLoading}
+        failed={pages.failed}
+        onRetry={pages.reload}
+        isEmpty={pages.rows.length === 0}
+        emptyMessage="No long decisions found with these filters."
+        onClearFilters={clearFilters}
+        hasMore={pages.hasMore}
+        isLoadingMore={pages.isLoadingMore}
+        loadMoreFailed={pages.loadMoreFailed}
+        onLoadMore={pages.loadMore}
+      >
+        {pages.rows.map((occurrence) => (
+          <LongDecisionBoardCard
+            key={occurrence.id}
+            occurrence={occurrence}
+            onExplorePosition={props.onExplorePosition}
+            onFindSimilar={props.onFindSimilar}
+          />
+        ))}
+      </BoardCardGrid>
+    );
   };
 
   return (
-    <section className="space-y-6" aria-labelledby="decision-timing-title">
-      {/* Section Header */}
-      <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-outline-variant pb-5">
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-caption font-semibold">
-            <span className="material-symbols-outlined text-body" aria-hidden="true">timer</span>
-            <span>TEMPO ANALYSIS</span>
-          </div>
-          <h2 id="decision-timing-title" className="text-section md:text-page font-bold text-on-surface tracking-tight">
-            Decision Timing
-          </h2>
-          <p className="text-caption text-on-surface-variant max-w-2xl leading-relaxed">
-            Analyze individual positions where you spent unusually expensive thinking time relative to the time control. Decision timing describes duration only, not move quality.
-          </p>
-        </div>
-
-        {/* View Switcher & Paging Scope Indicator */}
-        <div className="flex items-center space-x-3 shrink-0 self-end sm:self-center">
-          <div className="px-3 py-1.5 rounded-xl bg-surface-container-low border border-outline-variant text-caption flex items-center gap-1.5">
-            <span className="text-outline">Loaded:</span>
-            <strong data-testid="decision-timing-count-indicator" className="text-primary font-bold">
-              {occurrences.length}
-            </strong>
-            <span className="text-outline text-caption">positions</span>
-          </div>
-
-          <div className="flex items-center bg-surface-container-lowest p-1 rounded-xl border border-outline-variant">
-            <button
-              type="button"
-              onClick={() => setViewMode('grid')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-caption transition cursor-pointer ${
-                viewMode === 'grid'
-                  ? 'bg-surface-container text-primary font-semibold shadow-sm'
-                  : 'text-outline hover:text-on-surface'
-              }`}
-            >
-              <span className="material-symbols-outlined text-body" aria-hidden="true">grid_view</span>
-              <span>Grid</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-caption transition cursor-pointer ${
-                viewMode === 'list'
-                  ? 'bg-surface-container text-primary font-semibold shadow-sm'
-                  : 'text-outline hover:text-on-surface'
-              }`}
-            >
-              <span className="material-symbols-outlined text-body" aria-hidden="true">view_list</span>
-              <span>List</span>
-            </button>
-          </div>
-        </div>
+    <section className="space-y-4" aria-labelledby="decision-timing-title">
+      <section className="space-y-1 border-b border-outline-variant pb-4">
+        <h2 id="decision-timing-title" className="text-section md:text-page font-bold tracking-tight text-on-surface">Decision Timing</h2>
+        <p className="text-caption text-on-surface-variant">Decision time, not move quality.</p>
       </section>
-
-      {/* Filters Bar */}
-      <section
-        className="bg-surface-container-low border border-outline-variant rounded-2xl p-4 space-y-3 shadow-sm"
-        role="region"
-        aria-label="Filter decisions"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center space-x-1.5 text-caption font-semibold text-outline mr-1">
-              <span className="material-symbols-outlined text-emphasis" aria-hidden="true">filter_list</span>
-              <span>Filters:</span>
-            </div>
-
-            {/* Time Control Filter */}
-            <div className="relative">
-              <select
-                aria-label="Time control"
-                value={timeControl}
-                onChange={(event) => setTimeControl(event.target.value as LongDecisionTimeControl)}
-                className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-xl pl-3 pr-8 py-1.5 text-caption text-on-surface cursor-pointer outline-none focus:border-primary transition"
-              >
-                {TIME_CONTROLS.map((control) => (
-                  <option key={control} value={control}>
-                    {control}
-                  </option>
-                ))}
-              </select>
-              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-outline material-symbols-outlined text-body" aria-hidden="true">
-                expand_more
-              </span>
-            </div>
-
-            {/* Severity Filter */}
-            <div className="relative">
-              <select
-                aria-label="Severity"
-                value={severityFilter}
-                onChange={(event) =>
-                  setSeverityFilter(event.target.value as 'CRITICAL' | 'SIGNIFICANT' | 'MINOR')
-                }
-                className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-xl pl-3 pr-8 py-1.5 text-caption text-on-surface cursor-pointer outline-none focus:border-primary transition"
-              >
-                {(['CRITICAL', 'SIGNIFICANT', 'MINOR'] as const).map((severity) => (
-                  <option key={severity} value={severity}>
-                    {decisionSeverityLabel(severity)}
-                  </option>
-                ))}
-              </select>
-              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-outline material-symbols-outlined text-body" aria-hidden="true">
-                tune
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <p className="text-caption text-on-surface-variant">
-          Time control chooses which games to search. Severity filters occurrences by analytical thinking time.
-        </p>
-      </section>
-
-      {sessionStatus === 'loading' ||
-      (sessionStatus === 'authenticated' && accountStatus === 'loading') ? (
-        <StatusBanner variant="loading" message="Checking your Chess.com account" />
-      ) : sessionStatus === 'error' ? (
-        <div
-          className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-2xl border border-error-container shadow-xl"
-          role="alert"
-        >
-          <div className="w-14 h-14 rounded-2xl bg-error-container/20 border border-error-container flex items-center justify-center mx-auto text-error">
-            <span className="material-symbols-outlined text-page" aria-hidden="true">error</span>
-          </div>
-          <div>
-            <h3 className="text-section font-bold text-on-surface">Session Check Failed</h3>
-            <p className="text-caption text-error mt-1">
-              Unable to check your ChessProbe session. Refresh the page to try again.
-            </p>
-          </div>
-        </div>
-      ) : sessionStatus === 'authenticated' && accountStatus === 'error' ? (
-        <div
-          className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-2xl border border-error-container shadow-xl"
-          role="alert"
-        >
-          <div className="w-14 h-14 rounded-2xl bg-error-container/20 border border-error-container flex items-center justify-center mx-auto text-error">
-            <span className="material-symbols-outlined text-page" aria-hidden="true">error</span>
-          </div>
-          <div>
-            <h3 className="text-section font-bold text-on-surface">Failed to Load Account</h3>
-            <p className="text-caption text-error mt-1">Unable to load your connected Chess.com account.</p>
-          </div>
-          <button
-            type="button"
-            onClick={onRetryAccountLoad}
-            className="px-4 py-2 bg-surface-container-high hover:bg-surface-bright text-on-surface text-caption font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-body" aria-hidden="true">refresh</span>
-            <span>Retry account loading</span>
-          </button>
-        </div>
-      ) : !hasConnectedAccount ? (
-        <div className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-2xl border border-outline-variant shadow-xl">
-          <div className="w-14 h-14 rounded-2xl bg-surface-container-lowest border border-outline-variant flex items-center justify-center mx-auto text-primary">
-            <span className="material-symbols-outlined text-page" aria-hidden="true">timer</span>
-          </div>
-          <div>
-            <h3 className="text-section font-bold text-on-surface">No Connected Account</h3>
-            <p className="text-caption text-on-surface-variant mt-1">
-              Connect a Chess.com account to search its imported decisions.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onNavigateImport}
-            className="px-4 py-2 bg-primary hover:bg-primary-container text-on-primary-container text-caption font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            Go to Import Games
-          </button>
-        </div>
-      ) : isLoading || !hasCurrentQuery ? (
-        <StatusBanner variant="loading" message="Searching long-decision occurrences" />
-      ) : error ? (
-        <div
-          className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-2xl border border-error-container shadow-xl"
-          role="alert"
-        >
-          <div className="w-14 h-14 rounded-2xl bg-error-container/20 border border-error-container flex items-center justify-center mx-auto text-error">
-            <span className="material-symbols-outlined text-page" aria-hidden="true">error</span>
-          </div>
-          <div>
-            <h3 className="text-section font-bold text-on-surface">Failed to Load Decisions</h3>
-            <p className="text-caption text-error mt-1">{error}</p>
-          </div>
-          <button
-            type="button"
-            onClick={retrySearch}
-            className="px-4 py-2 bg-surface-container-high hover:bg-surface-bright text-on-surface text-caption font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-body" aria-hidden="true">refresh</span>
-            <span>Retry search</span>
-          </button>
-        </div>
-      ) : occurrences.length === 0 ? (
-        <div className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-2xl border border-outline-variant shadow-xl">
-          <div className="w-14 h-14 rounded-2xl bg-surface-container-lowest border border-outline-variant flex items-center justify-center mx-auto text-outline">
-            <span className="material-symbols-outlined text-page" aria-hidden="true">timer_off</span>
-          </div>
-          <div>
-            <h3 className="text-section font-bold text-on-surface">No Occurrences Found</h3>
-            <p className="text-caption text-on-surface-variant mt-1">
-              No occurrences met this threshold or filter criteria in the selected time control.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <p className="text-caption text-on-surface-variant">
-            {occurrences.length} occurrence{occurrences.length === 1 ? '' : 's'} shown. Positions are not grouped.
-          </p>
-          <div className={viewMode === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5' : 'flex flex-col space-y-4'}>
-            {occurrences.map((occurrence) =>
-              viewMode === 'grid' ? (
-                <LongDecisionGridCard
-                  key={occurrence.id}
-                  occurrence={occurrence}
-                  onExplorePosition={onExplorePosition}
-                  explorationErrorId={explorationErrorId}
-                  setExplorationErrorId={setExplorationErrorId}
-                />
-              ) : (
-                <LongDecisionListRow
-                  key={occurrence.id}
-                  occurrence={occurrence}
-                  onExplorePosition={onExplorePosition}
-                  explorationErrorId={explorationErrorId}
-                  setExplorationErrorId={setExplorationErrorId}
-                />
-              ),
-            )}
-          </div>
-          {loadMoreError && (
-            <div className="p-4 bg-surface-container-low rounded-xl border border-error-container text-caption text-error space-y-2" role="alert">
-              <p>Could not load more occurrences. {loadMoreError}</p>
-              <button
-                type="button"
-                className="px-4 py-2 bg-surface-container-high hover:bg-surface-bright text-on-surface text-caption font-bold rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
-                onClick={() => void loadMore()}
-              >
-                <span className="material-symbols-outlined text-body" aria-hidden="true">refresh</span>
-                <span>Retry loading more</span>
-              </button>
-            </div>
-          )}
-          {hasNext && (
-            <div className="pt-2 text-center">
-              <button
-                type="button"
-                className="px-4 py-2 bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-on-surface text-caption font-bold rounded-xl border border-outline-variant transition cursor-pointer disabled:opacity-50"
-                disabled={isLoadingMore}
-                onClick={() => void loadMore()}
-              >
-                {isLoadingMore ? 'Loading more…' : 'Load more'}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {hasCurrentQuery && occurrences.length > 0 && (
-        <p className="text-caption text-outline">This result describes decision time, not move quality.</p>
-      )}
+      <Filters speed={speed} severity={severity} onSpeed={setSpeed} onSeverity={setSeverity} />
+      {renderBody()}
     </section>
   );
 };

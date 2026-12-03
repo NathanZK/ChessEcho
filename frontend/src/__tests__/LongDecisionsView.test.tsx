@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LongDecisionsView } from '../components/LongDecisionsView';
 import * as api from '../services/api';
@@ -74,100 +74,88 @@ describe('LongDecisionsView', () => {
     vi.restoreAllMocks();
   });
 
-  it('defaults to RAPID and CRITICAL and loads occurrences automatically for connected accounts', async () => {
+  const chooseSpeed = (user: ReturnType<typeof userEvent.setup>, name: string) =>
+    user.click(screen.getByRole('button', { name }));
+
+  it('defaults to all speeds at Significant and above and loads decisions for connected accounts', async () => {
     render(<LongDecisionsView {...connectedProps} />);
 
-    expect(screen.getByLabelText('Time control')).toHaveValue('RAPID');
-    expect(screen.getByLabelText('Severity')).toHaveValue('CRITICAL');
-
-    // Threshold input and Search button are removed
-    expect(screen.queryByLabelText(/Decision-time threshold/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument();
-
-    // Helper text reflects simplified filters
-    expect(
-      screen.getByText('Time control chooses which games to search. Severity filters occurrences by analytical thinking time.'),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Severity')).toHaveValue('SIGNIFICANT');
+    expect(screen.getByText('Decision time, not move quality.')).toBeInTheDocument();
 
     await waitFor(() =>
       expect(api.fetchLongDecisions).toHaveBeenCalledWith(
         accountId,
-        'RAPID',
-        undefined,
+        { minSeverity: 'SIGNIFICANT', timeControl: undefined },
         0,
         20,
-        undefined,
-        'CRITICAL',
       ),
     );
 
-    expect(await screen.findByTestId('long-decision-board')).toHaveTextContent(
-      '8/8/8/8/8/8/8/8 w - -',
-    );
-    expect(screen.getByText('120 seconds')).toBeInTheDocument();
-    expect(screen.getByText('Nf3')).toBeInTheDocument();
-    expect(screen.getByText('opponent')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open game' })).toHaveAttribute(
+    expect(await screen.findByTestId('long-decision-board')).toHaveTextContent('8/8/8/8/8/8/8/8 w - -');
+    expect(screen.getByText('120.0 s')).toBeInTheDocument();
+    expect(screen.getByText('Opponent: opponent')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View game' })).toHaveAttribute(
       'href',
       'https://www.chess.com/game/live/172923974924?move=1',
     );
-    expect(screen.getByText(/This result describes decision time, not move quality/i)).toBeInTheDocument();
   });
 
-  it('restricts severity dropdown options strictly to Critical, Significant, and Minor', async () => {
+  it('offers the severity options and says what the bands mean for the chosen speed', async () => {
+    const user = userEvent.setup();
     render(<LongDecisionsView {...connectedProps} />);
 
-    const severitySelect = screen.getByLabelText('Severity');
-    const options = Array.from(severitySelect.querySelectorAll('option')).map((o) => o.value);
-    expect(options).toEqual(['CRITICAL', 'SIGNIFICANT', 'MINOR']);
-    expect(options).not.toContain('ALL');
-    expect(options).not.toContain('NO_CONCERN');
+    const options = Array.from(screen.getByLabelText('Severity').querySelectorAll('option')).map((o) => o.value);
+    expect(options).toEqual(['SIGNIFICANT', 'MINOR', 'CRITICAL']);
+    expect(screen.getAllByText(/: Significant from \d+ s, Critical from \d+ s$/)).toHaveLength(4);
 
-    await waitFor(() => expect(api.fetchLongDecisions).toHaveBeenCalled());
+    await chooseSpeed(user, 'Rapid');
+    expect(screen.getByText('Rapid: Significant from 60 s, Critical from 120 s')).toBeInTheDocument();
+    expect(screen.getAllByText(/: Significant from/)).toHaveLength(1);
+    await screen.findByTestId('long-decision-board');
   });
 
-  it('triggers automatic search when timeControl or severity changes', async () => {
+  it('triggers automatic search when speed or severity changes', async () => {
     const user = userEvent.setup();
     render(<LongDecisionsView {...connectedProps} />);
 
     await waitFor(() => expect(api.fetchLongDecisions).toHaveBeenCalledTimes(1));
 
-    // Change time control to BLITZ
-    await user.selectOptions(screen.getByLabelText('Time control'), 'BLITZ');
+    await chooseSpeed(user, 'Blitz');
     await waitFor(() =>
-      expect(api.fetchLongDecisions).toHaveBeenCalledWith(
+      expect(api.fetchLongDecisions).toHaveBeenLastCalledWith(
         accountId,
-        'BLITZ',
-        undefined,
+        { minSeverity: 'SIGNIFICANT', timeControl: 'BLITZ' },
         0,
         20,
-        undefined,
-        'CRITICAL',
       ),
     );
 
-    // Change severity to SIGNIFICANT
-    await user.selectOptions(screen.getByLabelText('Severity'), 'SIGNIFICANT');
+    await user.selectOptions(screen.getByLabelText('Severity'), 'CRITICAL');
     await waitFor(() =>
-      expect(api.fetchLongDecisions).toHaveBeenCalledWith(
+      expect(api.fetchLongDecisions).toHaveBeenLastCalledWith(
         accountId,
-        'BLITZ',
-        undefined,
+        { minSeverity: 'CRITICAL', timeControl: 'BLITZ' },
         0,
         20,
-        undefined,
-        'SIGNIFICANT',
       ),
     );
   });
 
-  it('displays empty results state when query returns no occurrences', async () => {
+  it('displays the empty state and Clear filters restores the defaults', async () => {
+    const user = userEvent.setup();
     vi.mocked(api.fetchLongDecisions).mockResolvedValue(page([]));
     render(<LongDecisionsView {...connectedProps} />);
+    await chooseSpeed(user, 'Blitz');
+    await user.selectOptions(screen.getByLabelText('Severity'), 'CRITICAL');
 
-    expect(
-      await screen.findByText('No occurrences met this threshold or filter criteria in the selected time control.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('No long decisions found with these filters.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Severity')).toHaveValue('SIGNIFICANT');
+    expect(await screen.findByText('No long decisions found with these filters.')).toBeInTheDocument();
   });
 
   it('renders loading, request error, and retry states', async () => {
@@ -179,19 +167,18 @@ describe('LongDecisionsView', () => {
       }),
     );
     render(<LongDecisionsView {...connectedProps} />);
-    expect(await screen.findByRole('status')).toHaveTextContent('Searching long-decision occurrences');
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading your positions…');
     resolvePage(page([occurrence('loaded')]));
-    expect(await screen.findByText('Open game')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'View game' })).toBeInTheDocument();
 
     vi.mocked(api.fetchLongDecisions)
       .mockRejectedValueOnce(new Error('service unavailable'))
       .mockResolvedValueOnce(page([occurrence('retried')]));
 
-    // Change filter to trigger retry
-    await user.selectOptions(screen.getByLabelText('Time control'), 'BLITZ');
-    expect(await screen.findByText(/service unavailable/i)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Retry search' }));
-    expect(await screen.findByRole('link', { name: 'Open game' })).toHaveAttribute(
+    await chooseSpeed(user, 'Blitz');
+    expect(await screen.findByText("We couldn't load your positions.")).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('link', { name: 'View game' })).toHaveAttribute(
       'href',
       'https://www.chess.com/game/live/172923974924?move=1',
     );
@@ -223,27 +210,28 @@ describe('LongDecisionsView', () => {
 
     render(<LongDecisionsView {...connectedProps} />);
 
-    // Trigger second query by changing time control
-    await user.selectOptions(screen.getByLabelText('Time control'), 'BLITZ');
-    expect(await screen.findByRole('link', { name: 'Open game' })).toHaveAttribute(
+    // Trigger second query by changing speed
+    await chooseSpeed(user, 'Blitz');
+    expect(await screen.findByRole('link', { name: 'View game' })).toHaveAttribute(
       'href',
       'https://www.chess.com/game/live/111?move=1',
     );
 
     // Resolve first query (stale)
-    resolveFirst(page([occurrence('stale')]));
+    await act(async () => resolveFirst(page([occurrence('stale')])));
 
-    await user.click(screen.getByRole('button', { name: 'Load more' }));
-    await waitFor(() => expect(screen.getAllByRole('link', { name: 'Open game' })).toHaveLength(2));
-    expect(screen.getAllByRole('link', { name: 'Open game' })[1]).toHaveAttribute(
+    await user.click(screen.getByRole('button', { name: 'Load more positions' }));
+    await waitFor(() => expect(screen.getAllByRole('link', { name: 'View game' })).toHaveLength(2));
+    expect(screen.getAllByRole('link', { name: 'View game' })[1]).toHaveAttribute(
       'href',
       'https://www.chess.com/game/live/222?move=2',
     );
     expect(screen.getAllByTestId('long-decision-board')).toHaveLength(2);
-    expect(screen.queryByText('game-stale')).not.toBeInTheDocument();
   });
 
-  it('renders ChessProbe session error alert when session check fails', () => {
+  it('reloads the page to retry a failed session check', () => {
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
     render(
       <LongDecisionsView
         {...connectedProps}
@@ -253,10 +241,11 @@ describe('LongDecisionsView', () => {
       />,
     );
 
-    expect(
-      screen.getByText('Unable to check your ChessProbe session. Refresh the page to try again.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText("We couldn't load your positions.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(reload).toHaveBeenCalledOnce();
     expect(api.fetchLongDecisions).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it('offers account loading, retry, and no-account states without querying', () => {
@@ -270,7 +259,7 @@ describe('LongDecisionsView', () => {
         accountStatus="loading"
       />,
     );
-    expect(screen.getByText('Checking your Chess.com account')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading your positions…');
     expect(api.fetchLongDecisions).not.toHaveBeenCalled();
 
     rerender(
@@ -282,7 +271,7 @@ describe('LongDecisionsView', () => {
         onNavigateImport={onNavigateImport}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Retry account loading' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onRetry).toHaveBeenCalledOnce();
     expect(api.fetchLongDecisions).not.toHaveBeenCalled();
 
@@ -294,7 +283,7 @@ describe('LongDecisionsView', () => {
         onNavigateImport={onNavigateImport}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Go to Import Games' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Import' }));
     expect(onNavigateImport).toHaveBeenCalledOnce();
     expect(api.fetchLongDecisions).not.toHaveBeenCalled();
   });
@@ -308,10 +297,12 @@ describe('LongDecisionsView', () => {
         accountStatus="unconnected"
       />,
     );
+    expect(screen.getByText('Sign in to see your positions.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument();
     expect(api.fetchLongDecisions).not.toHaveBeenCalled();
   });
 
-  it('adopts valid backend chessComUrl with target="_blank" and rel="noreferrer"', async () => {
+  it('adopts valid backend chessComUrl with target="_blank" and rel="noopener noreferrer"', async () => {
     vi.mocked(api.fetchLongDecisions).mockResolvedValue(
       page([
         occurrence('valid-backend', {
@@ -321,10 +312,10 @@ describe('LongDecisionsView', () => {
       ]),
     );
     render(<LongDecisionsView {...connectedProps} />);
-    const link = await screen.findByRole('link', { name: 'Open game' });
+    const link = await screen.findByRole('link', { name: 'View game' });
     expect(link).toHaveAttribute('href', 'https://www.chess.com/game/live/999?move=7');
     expect(link).toHaveAttribute('target', '_blank');
-    expect(link).toHaveAttribute('rel', 'noreferrer');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
   it('falls back to buildExactPlyChessComUrl when chessComUrl is null or undefined', async () => {
@@ -339,7 +330,7 @@ describe('LongDecisionsView', () => {
       ]),
     );
     render(<LongDecisionsView {...connectedProps} />);
-    const link = await screen.findByRole('link', { name: 'Open game' });
+    const link = await screen.findByRole('link', { name: 'View game' });
     expect(link).toHaveAttribute('href', 'https://www.chess.com/game/live/123456789?move=4');
   });
 
@@ -355,7 +346,7 @@ describe('LongDecisionsView', () => {
       ]),
     );
     render(<LongDecisionsView {...connectedProps} />);
-    const link = await screen.findByRole('link', { name: 'Open game' });
+    const link = await screen.findByRole('link', { name: 'View game' });
     expect(link).toHaveAttribute('href', 'https://www.chess.com/game/daily/987654?move=15');
   });
 
@@ -370,11 +361,11 @@ describe('LongDecisionsView', () => {
       ]),
     );
     render(<LongDecisionsView {...connectedProps} />);
-    const link = await screen.findByRole('link', { name: 'Open game' });
+    const link = await screen.findByRole('link', { name: 'View game' });
     expect(link).toHaveAttribute('href', 'https://www.chess.com/game/live/123?move=2');
   });
 
-  it('omits Open game link when both chessComUrl and fallback resolution are unresolvable', async () => {
+  it('omits View game link when both chessComUrl and fallback resolution are unresolvable', async () => {
     vi.mocked(api.fetchLongDecisions).mockResolvedValue(
       page([
         occurrence('unresolvable', {
@@ -384,68 +375,27 @@ describe('LongDecisionsView', () => {
       ]),
     );
     render(<LongDecisionsView {...connectedProps} />);
-    expect(await screen.findByText('120 seconds')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Open game' })).not.toBeInTheDocument();
+    expect(await screen.findByText('120.0 s')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'View game' })).not.toBeInTheDocument();
   });
 
-  it('renders loaded count badge and toggles between grid and list views', async () => {
-    const user = userEvent.setup();
+  it('shows the server order with each decision\'s band name', async () => {
     vi.mocked(api.fetchLongDecisions).mockResolvedValue(
-      page([occurrence('occ-1'), occurrence('occ-2')]),
+      page(
+        (['MINOR', 'CRITICAL', 'SIGNIFICANT', 'NO_CONCERN', 'UNKNOWN'] as const).map((severity) =>
+          occurrence(severity, { severity }),
+        ),
+      ),
     );
     render(<LongDecisionsView {...connectedProps} />);
 
-    const badge = await screen.findByTestId('decision-timing-count-indicator');
-    expect(badge).toHaveTextContent('2');
-
-    // Default view mode is grid
-    const gridButton = screen.getByRole('button', { name: 'Grid' });
-    const listButton = screen.getByRole('button', { name: 'List' });
-    expect(gridButton).toBeInTheDocument();
-    expect(listButton).toBeInTheDocument();
-
-    // Toggle to list view
-    await user.click(listButton);
-    expect(listButton).toHaveClass('font-semibold');
-
-    // Toggle back to grid view
-    await user.click(gridButton);
-    expect(gridButton).toHaveClass('font-semibold');
+    const cards = await screen.findAllByTestId('board-card');
+    ['Minor', 'Critical', 'Significant', 'No concern', 'Unclassified'].forEach((label, index) => {
+      expect(within(cards[index]).getByText(label)).toBeInTheDocument();
+    });
   });
 
-  it('renders severity pills with appropriate labels and color styling for each severity level', async () => {
-    vi.mocked(api.fetchLongDecisions).mockResolvedValue(
-      page([
-        occurrence('crit', { severity: 'CRITICAL' }),
-        occurrence('sig', { severity: 'SIGNIFICANT' }),
-        occurrence('min', { severity: 'MINOR' }),
-        occurrence('none', { severity: 'NO_CONCERN' }),
-        occurrence('unk', { severity: 'UNKNOWN' }),
-      ]),
-    );
-    render(<LongDecisionsView {...connectedProps} />);
-
-    const critPill = await screen.findByTestId('severity-pill-crit');
-    expect(critPill).toHaveTextContent('Critical');
-    expect(critPill).toHaveClass('text-rose-400');
-
-    const sigPill = screen.getByTestId('severity-pill-sig');
-    expect(sigPill).toHaveTextContent('Significant');
-    expect(sigPill).toHaveClass('text-amber-400');
-
-    const minPill = screen.getByTestId('severity-pill-min');
-    expect(minPill).toHaveTextContent('Minor');
-    expect(minPill).toHaveClass('text-blue-400');
-
-    const nonePill = screen.getByTestId('severity-pill-none');
-    expect(nonePill).toHaveTextContent('No concern');
-    expect(nonePill).toHaveClass('text-slate-300');
-
-    const unkPill = screen.getByTestId('severity-pill-unk');
-    expect(unkPill).toHaveTextContent('Unclassified');
-  });
-
-  it('formats duration correctly for singular second and displays date unavailable for missing/invalid dates', async () => {
+  it('formats clock time to one decimal and says when a date is missing or invalid', async () => {
     vi.mocked(api.fetchLongDecisions).mockResolvedValue(
       page([
         occurrence('one-sec', { decisionTimeMs: 1_000, playedAt: null }),
@@ -454,9 +404,9 @@ describe('LongDecisionsView', () => {
     );
     render(<LongDecisionsView {...connectedProps} />);
 
-    expect(await screen.findByText('1 second')).toBeInTheDocument();
-    expect(screen.getByText('1.5 seconds')).toBeInTheDocument();
-    expect(screen.getAllByText('Date unavailable')).toHaveLength(2);
+    expect(await screen.findByText('1.0 s')).toBeInTheDocument();
+    expect(screen.getByText('1.5 s')).toBeInTheDocument();
+    expect(screen.getAllByText('Date unknown')).toHaveLength(2);
   });
 
   it('renders loadMore failure error and successfully retries loading more', async () => {
@@ -472,28 +422,14 @@ describe('LongDecisionsView', () => {
 
     render(<LongDecisionsView {...connectedProps} />);
 
-    expect(await screen.findByRole('button', { name: 'Load more' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await user.click(await screen.findByRole('button', { name: 'Load more positions' }));
 
-    expect(await screen.findByText(/Could not load more occurrences. pagination error/i)).toBeInTheDocument();
-    const retryBtn = screen.getByRole('button', { name: 'Retry loading more' });
-    expect(retryBtn).toBeInTheDocument();
+    expect(await screen.findByText("We couldn't load more positions.")).toBeInTheDocument();
+    expect(screen.getAllByTestId('board-card')).toHaveLength(1);
 
-    await user.click(retryBtn);
-    await waitFor(() => expect(screen.getAllByRole('link', { name: 'Open game' })).toHaveLength(2));
-    expect(screen.queryByText(/pagination error/i)).not.toBeInTheDocument();
-  });
-
-  it('falls back to default message when error thrown is not an Error instance', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.fetchLongDecisions).mockResolvedValue(page([occurrence('initial')]));
-    render(<LongDecisionsView {...connectedProps} />);
-    expect(await screen.findByTestId('long-decision-board')).toBeInTheDocument();
-
-    vi.mocked(api.fetchLongDecisions).mockRejectedValue('string error');
-    await user.selectOptions(screen.getByLabelText('Time control'), 'BLITZ');
-
-    expect(await screen.findByText(/Please try again./i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getAllByRole('link', { name: 'View game' })).toHaveLength(2));
+    expect(screen.queryByText("We couldn't load more positions.")).not.toBeInTheDocument();
   });
 
   it('invokes onExplorePosition with the complete occurrence context when Practice this decision is clicked', async () => {

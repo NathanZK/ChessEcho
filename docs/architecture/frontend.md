@@ -18,7 +18,7 @@ The [API contract](../../API_CONTRACT.md) defines request and response details.
 
 This route map leads to the focused flows below: [import and jobs](#import-games-and-job-monitoring),
 [long decisions](#long-decisions),
-[weaknesses and progress](#weaknesses-library-and-position-progress), and
+[weaknesses and progress](#exact-position-analysis-and-position-progress), and
 [practice and exploration](#practice-puzzles-and-exploration).
 
 ```mermaid
@@ -54,7 +54,7 @@ guest-eligible reads use a username after bootstrap resolves.
 
 | Route or view | UI and state owner | Data boundary and rendered outcome |
 | --- | --- | --- |
-| `/` — shared shell | `app/page.tsx` composes `Header`, `ImportGamesView`, `LongDecisionsView`, `WeaknessesList`, `SimilarPositionsView`, `GameAnalysisView`, `PositionProgressView`, `ProgressView`, `PracticePuzzlesView`, and `ExplorePositionModal`. `Header` changes the selected tab. The tab is reflected in the URL hash and browser storage. | A single page switches among the 7 analytical views (Import Games, Tactical Weaknesses, Practice Puzzles, Long Decisions, Similar Positions, Game Analysis, and Progress); opening a tab does not navigate to another route. `ExplorePositionModal` opens an interactive Stockfish exploration overlay from any view. |
+| `/` — shared shell | `app/page.tsx` composes `Header`, `ImportGamesView`, `LongDecisionsView`, `WeaknessesList`, `SimilarPositionsView`, `GameAnalysisView`, `ProgressView`, `PracticePuzzlesView`, and `ExplorePositionModal`. `Header` changes the selected tab. The tab is reflected in the URL hash and browser storage. | A single page switches among the 7 analytical views (Import Games, Tactical Weaknesses, Practice Puzzles, Long Decisions, Similar Positions, Game Analysis, and Progress); opening a tab does not navigate to another route. `ExplorePositionModal` opens an interactive Stockfish exploration overlay from any view. |
 | `/` — session and account context | `useAccountSession` bootstraps session state in memory, then loads connected accounts for an authenticated user. `browserStores.ts` retains selected display context. | `GET /api/me` establishes authenticated, unauthenticated, or error UI state. Only an authenticated response triggers `GET /api/accounts`; a valid empty list becomes unconnected, while a failed or malformed list becomes a retryable account-loading error. |
 | `/login` | `app/login/page.tsx` owns controlled email/password fields, password visibility, submit state, and error text. | `POST /api/login`; success navigates to `/`, while invalid credentials or request errors remain on the form with an alert. |
 | `/register` | `app/register/page.tsx` owns the equivalent registration form state and links to `/login`. | `POST /api/register`; success navigates to `/`, while registration or request errors remain on the form with an alert. |
@@ -165,62 +165,51 @@ for the restored record.
 ## Long Decisions
 
 `LongDecisionsView` is available to authenticated users with a connected
-Chess.com account. Filters default to Rapid time control and Critical severity,
-automatically loading matching occurrences upon connection readiness and on
-dropdown changes without requiring a manual Search button or numeric threshold
-input. The time-control selector chooses the games to search; the severity selector
-restricts occurrences by analytical duration band (Critical, Significant, Minor).
-Search calls `GET /api/positions/long-decisions` with those independent values and
-the selected account UUID. A result is an individual position occurrence whose
-derived decision duration falls within the selected severity band. The UI displays the
-duration, board/position, move, color, opponent, date, ply, and game link.
-Occurrences remain individually pageable and are not grouped. Long decision
-time is not presented as move quality; the list itself runs no engine
-evaluation. Each occurrence's "Practice this decision" action opens a timed
-(Stopwatch) practice from its returned pre-move FEN, whose elapsed time is
-compared with the historical decision time; the historical move and game link
-remain context and are not used as an answer or position reconstruction.
-Leaving that practice (or Line Exploration entered from it) returns to this view
-with its filters, results, and `<main>` scroll offset intact; starting another
-practice always begins with Line Exploration reset.
+Chess.com account; signed out, it offers Sign in and sends no request. Speed
+chips (All, Bullet, Blitz, Rapid, Classical; All on open) and a minimum severity
+("Significant and above" on open) call `GET /api/positions/long-decisions` with
+`minSeverity`, an optional `timeControl` and the connected account UUID. A line
+under the filters gives each speed's cut-offs from `utils/severityNames.ts`.
+Decisions are shown in the server's order as shared `BoardCard`s with the clock
+time, band, opponent, date, "View game", "Find similar positions" and
+"Practice this decision". Long decision time is not presented as move quality.
+"Practice this decision" opens a timed (Stopwatch) practice from the returned
+pre-move FEN; the historical move is not used as an answer. Returning from
+practice or Similar Positions keeps the filters, rows and `<main>` scroll
+offset, because the view stays mounted (`useKeptList`).
 
-The view distinguishes session/account loading, account-loading errors,
-unconnected accounts, search loading, empty results, request errors, and
-pagination errors. Search and pagination retries are explicit. A newer search
-suppresses stale responses; results are only shown for the account used by the
-current query.
+Loading, failure with Retry, empty with "Clear filters", paging and the account
+states come from `BoardCardGrid`. `usePagedList` drops pages of an older query.
 
 Representative tests:
 [`LongDecisionsApi.test.ts`](../../frontend/src/__tests__/LongDecisionsApi.test.ts)
 and
 [`LongDecisionsView.test.tsx`](../../frontend/src/__tests__/LongDecisionsView.test.tsx).
 
-## Weaknesses Library and position progress
+## Exact-Position Analysis and position progress
 
 ```mermaid
 %%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false}}}%%
 flowchart TB
-  context["Resolved accountId<br/>or guest username"] --> weaknesses["GET /api/positions/weaknesses<br/>(shared account data)"]
-  weaknesses --> list["WeaknessesList<br/>(20 rows/page)"]
-  list -->|"Practice Position"| localPuzzle["Local puzzle conversion"]
-  localPuzzle --> practice["Existing / practice tab"]
-  list -->|"View Progress"| selected["Selected position<br/>+ color"]
-  selected -->|"authenticated"| progress["GET /api/positions/<br/>{positionId}/progress<br/>(personal history)"]
-  selected -->|"guest"| signIn["Sign-in prompt"]
-  progress --> view["PositionProgressView"]
+  context["Resolved accountId<br/>or guest username"] --> weaknesses["GET /api/positions/weaknesses<br/>(color, phase, speed, thresholds)"]
+  weaknesses --> list["ExactPositionView<br/>(BoardCard grid, 20 per page)"]
+  list -->|"Practice"| practice["Existing / practice tab"]
+  list -->|"Show all n times / View Games"| occurrences["GET /api/positions/<br/>{positionId}/occurrences"]
+  list -->|"Find similar positions"| similar["#similar-positions?fen="]
 ```
 
 After session bootstrap, `Home` passes the connected account UUID for an
-authenticated user or the selected username for a guest to `WeaknessesList`.
-The list calls `GET /api/positions/weaknesses` with color and mistake filters,
-loading the first 20 rows and fetching further pages from its scroll sentinel.
-Changing selector or filters invalidates in-flight requests; stale completions
-cannot replace the current result.
+authenticated user or the selected username for a guest to `WeaknessesList`,
+which renders `ExactPositionView` outside Library mode. All filtering and
+ordering is the server's. Pages load on scroll or with "Load more positions";
+a changed query drops late pages of the old one.
 
-The list distinguishes loading, no account/selector, request failure, and an
-empty successful result. Initial failure offers Retry. Pagination failure
-preserves already-rendered rows and requires explicit Retry instead of
-auto-retrying. Cards render the returned weakness evidence, authoritative player color context (`Playing as White` / `Playing as Black`), board orientation matched to the player's perspective, FEN active turn indicators, truthful ECO opening links without manufactured URL slug names, and optional actual game results; clicking **Practice Position** converts the row to the local puzzle shape and selects it on the existing `/` practice tab without another read request.
+Each `BoardCard` colours its board by `headlineBand` and shows the rate for the
+chosen threshold, actual-game results and "Last played". "Show all n times" and
+"View Games" read every occurrence page for the card's colour and filters; the
+dialog lists each game once, good moves included, and the button's count is
+`practicalEvidence.candidateGames`. The filters, rows and scroll
+offset survive a practice or Similar Positions visit and are never stored.
 
 The header's **Progress** tab (`#progress`, `ProgressView`) is shown to
 everyone. It requests nothing without a signed-in user and a connected account.
@@ -232,11 +221,9 @@ Weakness rates (evaluated occurrences, whole percents) and exact-position rates
 exact-position row opens the per-position view at the lower bound of the row's
 headline band. Both use `ProgressReportView` and `ProgressChart`.
 
-**View Progress** selects a position and color in `Home`; it does not add a
-route. `PositionProgressView` calls
+That per-position view, `PositionProgressView`, calls
 `GET /api/positions/{positionId}/progress?playerColor={WHITE|BLACK}&minEvalLoss={threshold}`
-only for an authenticated session. The threshold is captured from the selected
-Weaknesses result and remains fixed for that Progress report. Guests see a
+only for an authenticated session. Guests see a
 sign-in link; a loading or failed session check does not request private
 progress. The view renders the server's assessment, historical baseline, and
 the latest measured interval beside it. The assessment compares both mistake
@@ -252,16 +239,14 @@ displayed baseline summary. This chart projection does not alter the
 backend-provided relative changes or assessment. Chart labels identify the
 baseline or interval number, attempt count, and date, without open/closed
 wording in labels or tooltips. The measured open state is conveyed by the
-summary rather than a duplicate banner. While this view is selected, the app
-shell fills the dynamic viewport and its shrinkable main area owns vertical
-scrolling. No baseline and no measured intervals have distinct empty states;
+summary rather than a duplicate banner. No baseline and no measured intervals have distinct empty states;
 request failure offers Retry, and a changed position/color or unmount makes an
 older response inert.
 
 Representative tests:
 [`WeaknessLoadStates.test.tsx`](../../frontend/src/__tests__/WeaknessLoadStates.test.tsx),
 [`WeaknessesApiContract.test.ts`](../../frontend/src/__tests__/WeaknessesApiContract.test.ts),
-[`WeaknessProgressNavigation.test.tsx`](../../frontend/src/__tests__/WeaknessProgressNavigation.test.tsx),
+[`PositionOccurrencesApi.test.ts`](../../frontend/src/__tests__/PositionOccurrencesApi.test.ts),
 and [`PositionProgressView.test.tsx`](../../frontend/src/__tests__/PositionProgressView.test.tsx).
 
 ## Practice puzzles and exploration

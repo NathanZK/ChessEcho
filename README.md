@@ -34,7 +34,7 @@ The goal is to change habits, not to memorize engine lines.
 ### Secondary Tools (`Explore / Tools`)
 
 - **Exact-Position Analysis**: Granular position-level blunder analysis with scoped filtering by player color, game phase, mistake frequency, and evaluation loss threshold.
-- **Decision Timing**: Isolate positions where you spent significant clock time deciding, filtered by time control and move phase.
+- **Decision Timing**: Isolate positions where you spent significant clock time deciding, filtered by speed and minimum severity.
 - **Similar Positions**: Retrieve structurally and dynamically similar tactical positions across your games using dual-mode retrieval.
 - **Explore a Position**: Freeform interactive board exploration (`ExplorePositionModal`) from any FEN or move sequence with live Stockfish evaluations.
 
@@ -449,7 +449,7 @@ To roll back practical ranking without restarting the database, set `CHESS_WEAKN
 - **Exact position matching only.** Weaknesses are identified from identical recurring board states, not from generalized chess concepts or strategic patterns.
 - **Intentional or unusual opening choices can produce false positives.** Evaluation loss does not always mean a recurring mistake by human standards.
 - **No opening name classification.** Weakness positions are not currently labeled with ECO codes or opening names.
-- **Position Progress requires authentication.** The Weaknesses Library offers a **View Progress** action for a position; the Position Progress view shows the signed-in user's historical baseline and interval observations for the selected account. Guests must sign in to view personal progress.
+- **Position Progress requires authentication.** The header's **Progress** tab lists practised weaknesses and exact positions; guests must sign in to view personal progress.
 
 ---
 

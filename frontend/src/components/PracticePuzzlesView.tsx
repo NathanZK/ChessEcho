@@ -136,7 +136,7 @@ export type PracticePuzzlesViewProps = {
 const RETURN_TAB_LABELS: Record<TabType, string | null> = {
   puzzles: null,
   weaknesses: 'Weaknesses',
-  'weakness-analysis': 'Weaknesses',
+  'weakness-analysis': 'Exact-Position Analysis',
   'long-decisions': 'Decision Timing',
   'similar-positions': 'Similar Positions',
   import: 'Import Games',
@@ -2018,7 +2018,6 @@ export function PracticePuzzlesView({
                   minMistakeCount={minMistakeCount}
                   onMinMistakeCountChange={handleMinMistakeCountChange}
                   onApplySettings={handleApplyPuzzleSettings}
-                  username={activeUsername}
                   isExplorationActive={lineExploration.isExplorationActive}
                   explorationDecisionMove={lineExploration.explorationDecisionMove}
                   onEnterExploration={lineExploration.handleEnterExploration}

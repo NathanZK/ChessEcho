@@ -2,16 +2,13 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { WeaknessesList } from '../components/WeaknessesList';
+import { AUTO_LOAD_DELAY_MS } from '../components/BoardCardGrid';
 import * as api from '../services/api';
 import { WeaknessResponse } from '../services/api';
 
 /**
  * Issue #86 – weakness loading/pagination failure handling and stale-request
  * (request-generation ownership) behavior.
- *
- * Written test-first. Assertions that target not-yet-implemented behavior — a
- * working Retry, a stable pagination error state, and disconnect/stale-completion
- * invalidation — are expected to be red until implementation.
  */
 
 vi.mock('react-chessboard', () => ({
@@ -40,6 +37,20 @@ function fireSentinelIntersect() {
     observers.forEach((o) => o.cb([{ isIntersecting: true }]));
   });
 }
+
+/** Auto-load waits before asking, so "nothing was requested" only means something after that wait. */
+async function intersectAndWait() {
+  fireSentinelIntersect();
+  await act(() => new Promise((resolve) => setTimeout(resolve, AUTO_LOAD_DELAY_MS + 50)));
+}
+
+const LOADING = 'Loading positions…';
+const FAILED = "We couldn't load your positions.";
+const MORE_FAILED = "We couldn't load more positions.";
+const CONNECT = 'Connect your Chess.com account on the Import page to see your positions.';
+const LOAD_MORE = 'Load more positions';
+const ALL = { phase: undefined, timeControl: undefined };
+const rate = (percent: string, count: number, name = 'Mistake') => `${name} rate ${percent}% (${count} of 15)`;
 
 Object.defineProperty(window, 'IntersectionObserver', {
   writable: true,
@@ -109,29 +120,19 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
     vi.restoreAllMocks();
   });
 
-  it('uses the displayed result threshold even before a changed filter starts its replacement load', async () => {
+  it('does not show accepted rows under a new threshold while its replacement loads', async () => {
     vi.mocked(api.fetchWeaknesses)
       .mockResolvedValueOnce([makeItem('accepted')])
       .mockReturnValueOnce(deferred<WeaknessResponse[]>().promise);
-    const onViewProgress = vi.fn();
-    function Library({ minEvalLoss }: { minEvalLoss: number }) {
-      React.useLayoutEffect(() => {
-        if (minEvalLoss === 0.5) {
-          fireEvent.click(screen.getByRole('button', { name: /view progress/i }));
-        }
-      }, [minEvalLoss]);
-      return (
-        <WeaknessesList username="hikaru" minEvalLoss={minEvalLoss}
-          onSelectPractice={vi.fn()} onViewProgress={onViewProgress} />
-      );
-    }
-    const { rerender } = render(<Library minEvalLoss={0.3} />);
-    await screen.findByRole('button', { name: /view progress/i });
+    const props = { username: 'hikaru', onSelectPractice: vi.fn() };
+    const { rerender } = render(<WeaknessesList {...props} minEvalLoss={0.3} />);
+    expect(await screen.findByText(rate('33.3', 5, 'Inaccuracy'))).toBeInTheDocument();
 
-    rerender(<Library minEvalLoss={0.5} />);
+    rerender(<WeaknessesList {...props} minEvalLoss={1.5} />);
 
-    expect(onViewProgress).toHaveBeenCalledWith('accepted', 'BLACK', 0.3);
-    expect(api.fetchWeaknesses).toHaveBeenLastCalledWith('hikaru', 'CHESS_COM', 'BOTH', 0.5, 3, 0, PAGE_SIZE);
+    expect(screen.queryByTestId('board-card')).not.toBeInTheDocument();
+    expect(screen.getByText(LOADING)).toBeInTheDocument();
+    expect(api.fetchWeaknesses).toHaveBeenLastCalledWith('hikaru', 'CHESS_COM', 'BOTH', 1.5, 3, 0, PAGE_SIZE, ALL);
   });
 
   it('does not expose accepted rows as matching a threshold whose request failed', async () => {
@@ -139,16 +140,16 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
     vi.mocked(api.fetchWeaknesses)
       .mockResolvedValueOnce([makeItem('accepted-at-0.3')])
       .mockRejectedValueOnce(new Error('Network error'));
-    const props = { username: 'hikaru', onSelectPractice: vi.fn(), onViewProgress: vi.fn() };
+    const props = { username: 'hikaru', onSelectPractice: vi.fn() };
     const { rerender } = render(<WeaknessesList {...props} minEvalLoss={0.3} />);
 
-    await screen.findByRole('button', { name: /view progress/i });
-    rerender(<WeaknessesList {...props} minEvalLoss={0.5} />);
+    await screen.findByTestId('board-card');
+    rerender(<WeaknessesList {...props} minEvalLoss={1.5} />);
 
-    expect(await screen.findByText(/couldn't load your weaknesses/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /view progress/i })).not.toBeInTheDocument();
-    expect(api.fetchWeaknesses).toHaveBeenNthCalledWith(1, 'hikaru', 'CHESS_COM', 'BOTH', 0.3, 3, 0, PAGE_SIZE);
-    expect(api.fetchWeaknesses).toHaveBeenNthCalledWith(2, 'hikaru', 'CHESS_COM', 'BOTH', 0.5, 3, 0, PAGE_SIZE);
+    expect(await screen.findByText(FAILED)).toBeInTheDocument();
+    expect(screen.queryByTestId('board-card')).not.toBeInTheDocument();
+    expect(api.fetchWeaknesses).toHaveBeenNthCalledWith(1, 'hikaru', 'CHESS_COM', 'BOTH', 0.3, 3, 0, PAGE_SIZE, ALL);
+    expect(api.fetchWeaknesses).toHaveBeenNthCalledWith(2, 'hikaru', 'CHESS_COM', 'BOTH', 1.5, 3, 0, PAGE_SIZE, ALL);
   });
 
   it('pairs accepted rows with their request threshold when initial loads overlap', async () => {
@@ -157,17 +158,15 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
     vi.mocked(api.fetchWeaknesses)
       .mockReturnValueOnce(oldRequest.promise)
       .mockReturnValueOnce(newRequest.promise);
-    const onViewProgress = vi.fn();
-    const props = { username: 'hikaru', onSelectPractice: vi.fn(), onViewProgress };
+    const props = { username: 'hikaru', onSelectPractice: vi.fn() };
     const { rerender } = render(<WeaknessesList {...props} minEvalLoss={0.3} />);
-    expect(api.fetchWeaknesses).toHaveBeenLastCalledWith('hikaru', 'CHESS_COM', 'BOTH', 0.3, 3, 0, PAGE_SIZE);
 
-    rerender(<WeaknessesList {...props} minEvalLoss={0.5} />);
-    expect(api.fetchWeaknesses).toHaveBeenLastCalledWith('hikaru', 'CHESS_COM', 'BOTH', 0.5, 3, 0, PAGE_SIZE);
-    await act(async () => { newRequest.resolve([makeItem('current')]); });
+    rerender(<WeaknessesList {...props} minEvalLoss={1.5} />);
+    await act(async () => { newRequest.resolve([makeItem('current', { mistakeRate: 11.1, mistakeCount: 1 })]); });
     await act(async () => { oldRequest.resolve([makeItem('stale')]); });
-    fireEvent.click(screen.getByRole('button', { name: /view progress/i }));
-    expect(onViewProgress).toHaveBeenLastCalledWith('current', 'BLACK', 0.5);
+
+    expect(screen.getAllByTestId('board-card')).toHaveLength(1);
+    expect(screen.getByText(rate('11.1', 1, 'Blunder'))).toBeInTheDocument();
   });
 
   it('keeps pagination rows paired with their threshold and ignores a superseded page completion', async () => {
@@ -178,22 +177,19 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
       .mockResolvedValueOnce(fullPage('page-one'))
       .mockReturnValueOnce(stalePage.promise)
       .mockReturnValueOnce(currentInitial.promise);
-    const onViewProgress = vi.fn();
-    const props = { username: 'hikaru', onSelectPractice: vi.fn(), onViewProgress };
+    const props = { username: 'hikaru', onSelectPractice: vi.fn() };
     const { rerender } = render(<WeaknessesList {...props} minEvalLoss={0.3} />);
-    fireEvent.click(await screen.findByRole('button', { name: /load more weaknesses/i }));
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /view progress/i })).toHaveLength(40));
-    fireEvent.click(screen.getAllByRole('button', { name: /view progress/i })[20]);
-    expect(onViewProgress).toHaveBeenLastCalledWith('page-one-0', 'BLACK', 0.3);
+    fireEvent.click(await screen.findByRole('button', { name: LOAD_MORE }));
+    await waitFor(() => expect(screen.getAllByText(rate('33.3', 5, 'Inaccuracy'))).toHaveLength(40));
 
-    fireEvent.click(screen.getByRole('button', { name: /load more weaknesses/i }));
-    expect(api.fetchWeaknesses).toHaveBeenLastCalledWith('hikaru', 'CHESS_COM', 'BOTH', 0.3, 3, 2, PAGE_SIZE);
-    rerender(<WeaknessesList {...props} minEvalLoss={0.5} />);
+    fireEvent.click(screen.getByRole('button', { name: LOAD_MORE }));
+    expect(api.fetchWeaknesses).toHaveBeenLastCalledWith('hikaru', 'CHESS_COM', 'BOTH', 0.3, 3, 2, PAGE_SIZE, ALL);
+    rerender(<WeaknessesList {...props} minEvalLoss={1.5} />);
     await act(async () => { currentInitial.resolve(fullPage('current')); });
     await act(async () => { stalePage.resolve([makeItem('stale')]); });
-    fireEvent.click(screen.getAllByRole('button', { name: /view progress/i })[0]);
-    expect(onViewProgress).toHaveBeenLastCalledWith('current-0', 'BLACK', 0.5);
-    expect(screen.getAllByRole('button', { name: /view progress/i })).toHaveLength(PAGE_SIZE);
+
+    expect(screen.getAllByTestId('board-card')).toHaveLength(PAGE_SIZE);
+    expect(screen.getAllByText(rate('33.3', 5, 'Blunder'))).toHaveLength(PAGE_SIZE);
   });
 
   it('loads guest-eligible weaknesses when a username is available without a session', async () => {
@@ -209,12 +205,13 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
         expect.any(Number),
         expect.any(Number),
         0,
-        PAGE_SIZE
+        PAGE_SIZE,
+        ALL
       );
     });
 
-    expect(await screen.findByText('No Recurring Weaknesses Found')).toBeInTheDocument();
-    expect(screen.queryByText('No Connected Account')).not.toBeInTheDocument();
+    expect(await screen.findByText('No recurring weaknesses found with these filters.')).toBeInTheDocument();
+    expect(screen.queryByText(CONNECT)).not.toBeInTheDocument();
   });
 
   // T12: the initial-load Retry must actually refetch (the current handler is a
@@ -235,9 +232,9 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
       expect(api.fetchWeaknesses).toHaveBeenCalledTimes(2);
     });
     await waitFor(() => {
-      expect(screen.getByText('33.3% (5x)')).toBeInTheDocument();
+      expect(screen.getByText(rate('33.3', 5))).toBeInTheDocument();
     });
-    expect(screen.queryByText(/We couldn't load your weaknesses/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
   });
 
   // T14: a stale initial-load rejection arriving AFTER a newer successful load
@@ -258,7 +255,7 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
 
     // Trigger a newer load B by changing a filter prop.
     rerender(
-      <WeaknessesList username="hikaru" minEvalLoss={0.5} onSelectPractice={vi.fn()} />
+      <WeaknessesList username="hikaru" minEvalLoss={1.5} onSelectPractice={vi.fn()} />
     );
     await waitFor(() => expect(q.length).toBe(2)); // load B pending
 
@@ -267,7 +264,7 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
       q[1].resolve([makeItem('w-newer', { mistakeRate: 11.1, mistakeCount: 1 })]);
       await Promise.resolve();
     });
-    await waitFor(() => expect(screen.getByText('11.1% (1x)')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(rate('11.1', 1, 'Blunder'))).toBeInTheDocument());
 
     // A (stale) rejects afterwards — must be ignored.
     await act(async () => {
@@ -275,71 +272,13 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByText('11.1% (1x)')).toBeInTheDocument();
-    expect(screen.queryByText(/We couldn't load your weaknesses/i)).not.toBeInTheDocument();
-    expect(screen.queryByText('Failed to Load Weaknesses')).not.toBeInTheDocument();
+    expect(screen.getByText(rate('11.1', 1, 'Blunder'))).toBeInTheDocument();
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
   });
 
-  // T20 (stale RESOLVE): a stale completion must not clear the loading flag NOR
-  // release the shared `isFetchingRef` lock for a newer in-flight load. The key
-  // concurrency assertion: while newer load B still owns the generation, a stale A
-  // completion must not let a concurrent sentinel intersection slip an extra
-  // page-1 `fetchWeaknesses` call through the lock. Catches an implementation that
-  // guards `setWeaknesses`/`setError` but leaves the loading flag / lock release
-  // unguarded in the completion `finally`.
-  it('T20: a stale resolve does not drop the spinner or release the fetch lock while a newer load is in flight', async () => {
-    const q: Deferred<WeaknessResponse[]>[] = [];
-    vi.mocked(api.fetchWeaknesses).mockImplementation(() => {
-      const d = deferred<WeaknessResponse[]>();
-      q.push(d);
-      return d.promise;
-    });
-
-    const { rerender } = render(
-      <WeaknessesList username="hikaru" minEvalLoss={0.8} onSelectPractice={vi.fn()} />
-    );
-    await waitFor(() => expect(q.length).toBe(1)); // A pending (owns isLoading + isFetchingRef)
-    expect(screen.getByText('Loading Recurring Weaknesses...')).toBeInTheDocument();
-
-    rerender(
-      <WeaknessesList username="hikaru" minEvalLoss={0.5} onSelectPractice={vi.fn()} />
-    );
-    await waitFor(() => expect(q.length).toBe(2)); // B pending, still loading
-
-    // Stale A resolves with a FULL page (so a buggy path would set hasMore=true and
-    // render A's grid). Its finally must NOT clear the current spinner nor unlock.
-    await act(async () => {
-      q[0].resolve(
-        Array.from({ length: PAGE_SIZE }, (_, i) => makeItem(`stale-A-${i}`, { mistakeRate: 88.8, mistakeCount: 8 }))
-      );
-      await Promise.resolve();
-    });
-
-    // Loading flag ownership: spinner stays (B still in flight); A's data absent.
-    expect(screen.getByText('Loading Recurring Weaknesses...')).toBeInTheDocument();
-    expect(screen.queryByText('88.8% (8x)')).not.toBeInTheDocument();
-
-    // Fetch-lock ownership: a sentinel intersection must not issue an extra page
-    // request while B owns the generation/lock. Only A and B were requested.
-    fireSentinelIntersect();
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(api.fetchWeaknesses).toHaveBeenCalledTimes(2);
-
-    // Newer B resolves — now the grid appears.
-    await act(async () => {
-      q[1].resolve([makeItem('w-current', { mistakeRate: 22.2, mistakeCount: 2 })]);
-      await Promise.resolve();
-    });
-    await waitFor(() => expect(screen.getByText('22.2% (2x)')).toBeInTheDocument());
-  });
-
-  // T20 (stale REJECT): the mirror case for the completion `finally` on the reject
-  // path. A stale rejection while a newer load is in flight must not drop the
-  // spinner, must not raise the error card for the superseded generation, and must
-  // not release the fetch lock (no extra page-1 request may slip through).
-  it('T20: a stale reject does not drop the spinner, raise an error, or release the fetch lock while a newer load is in flight', async () => {
+  // T20 (stale RESOLVE): a superseded completion must not end the newer load's
+  // loading state or let a sentinel intersection request another page.
+  it('T20: a stale resolve does not drop the spinner or request another page while a newer load is in flight', async () => {
     const q: Deferred<WeaknessResponse[]>[] = [];
     vi.mocked(api.fetchWeaknesses).mockImplementation(() => {
       const d = deferred<WeaknessResponse[]>();
@@ -351,10 +290,55 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
       <WeaknessesList username="hikaru" minEvalLoss={0.8} onSelectPractice={vi.fn()} />
     );
     await waitFor(() => expect(q.length).toBe(1)); // A pending
-    expect(screen.getByText('Loading Recurring Weaknesses...')).toBeInTheDocument();
+    expect(screen.getByText(LOADING)).toBeInTheDocument();
 
     rerender(
-      <WeaknessesList username="hikaru" minEvalLoss={0.5} onSelectPractice={vi.fn()} />
+      <WeaknessesList username="hikaru" minEvalLoss={1.5} onSelectPractice={vi.fn()} />
+    );
+    await waitFor(() => expect(q.length).toBe(2)); // B pending, still loading
+
+    // Stale A resolves with a FULL page (so a buggy path would set hasMore=true and
+    // render A's grid). The current spinner must stay.
+    await act(async () => {
+      q[0].resolve(
+        Array.from({ length: PAGE_SIZE }, (_, i) => makeItem(`stale-A-${i}`, { mistakeRate: 88.8, mistakeCount: 8 }))
+      );
+      await Promise.resolve();
+    });
+
+    // Loading flag ownership: spinner stays (B still in flight); A's data absent.
+    expect(screen.getByText(LOADING)).toBeInTheDocument();
+    expect(screen.queryByText(rate('88.8', 8))).not.toBeInTheDocument();
+
+    // A sentinel intersection must not issue an extra page request while B loads. Only A and B were requested.
+    await intersectAndWait();
+    expect(api.fetchWeaknesses).toHaveBeenCalledTimes(2);
+
+    // Newer B resolves — now the grid appears.
+    await act(async () => {
+      q[1].resolve([makeItem('w-current', { mistakeRate: 22.2, mistakeCount: 2 })]);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getByText(rate('22.2', 2, 'Blunder'))).toBeInTheDocument());
+  });
+
+  // T20 (stale REJECT): the mirror case, which must also raise no error.
+  it('T20: a stale reject does not drop the spinner, raise an error, or request another page while a newer load is in flight', async () => {
+    const q: Deferred<WeaknessResponse[]>[] = [];
+    vi.mocked(api.fetchWeaknesses).mockImplementation(() => {
+      const d = deferred<WeaknessResponse[]>();
+      q.push(d);
+      return d.promise;
+    });
+
+    const { rerender } = render(
+      <WeaknessesList username="hikaru" minEvalLoss={0.8} onSelectPractice={vi.fn()} />
+    );
+    await waitFor(() => expect(q.length).toBe(1)); // A pending
+    expect(screen.getByText(LOADING)).toBeInTheDocument();
+
+    rerender(
+      <WeaknessesList username="hikaru" minEvalLoss={1.5} onSelectPractice={vi.fn()} />
     );
     await waitFor(() => expect(q.length).toBe(2)); // B pending, still loading
 
@@ -365,15 +349,11 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
     });
 
     // Spinner (owned by B) stays; the stale reject does not surface an error card.
-    expect(screen.getByText('Loading Recurring Weaknesses...')).toBeInTheDocument();
-    expect(screen.queryByText(/We couldn't load your weaknesses/i)).not.toBeInTheDocument();
-    expect(screen.queryByText('Failed to Load Weaknesses')).not.toBeInTheDocument();
+    expect(screen.getByText(LOADING)).toBeInTheDocument();
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
 
-    // Fetch-lock ownership: no extra page request may leak through while B owns it.
-    fireSentinelIntersect();
-    await act(async () => {
-      await Promise.resolve();
-    });
+    // No extra page request may leak through while B loads.
+    await intersectAndWait();
     expect(api.fetchWeaknesses).toHaveBeenCalledTimes(2);
 
     // Newer B resolves — the grid appears, proving B still owned the generation.
@@ -381,7 +361,7 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
       q[1].resolve([makeItem('w-current', { mistakeRate: 22.2, mistakeCount: 2 })]);
       await Promise.resolve();
     });
-    await waitFor(() => expect(screen.getByText('22.2% (2x)')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(rate('22.2', 2, 'Blunder'))).toBeInTheDocument());
   });
 
   // T16: a user-triggered pagination failure surfaces an inline error + Retry near
@@ -391,27 +371,28 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
     vi.mocked(api.fetchWeaknesses)
       .mockResolvedValueOnce(fullPage('p0'))
       .mockRejectedValueOnce(new Error('page HTTP 500'))
-      .mockResolvedValueOnce([makeItem('p1-only', { averageLoss: 9.99 })]);
+      .mockResolvedValueOnce([makeItem('p1-only', { mistakeRate: 99.9, mistakeCount: 9 })]);
 
     render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
 
-    const loadMore = await screen.findByRole('button', { name: /Load More Weaknesses/i });
+    const loadMore = await screen.findByRole('button', { name: LOAD_MORE });
     fireEvent.click(loadMore);
 
     // Inline pagination error region appears with a Retry control.
-    const errorRegion = await screen.findByTestId('weaknesses-load-more-error');
+    const errorRegion = await screen.findByRole('alert');
+    expect(errorRegion).toHaveTextContent(MORE_FAILED);
     const retry = within(errorRegion).getByRole('button', { name: /Retry/i });
 
     // Failure must not be silently mapped to a terminal "no more data" state:
     // the manual Load More affordance is replaced by the explicit Retry.
-    expect(screen.queryByRole('button', { name: /Load More Weaknesses/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: LOAD_MORE })).not.toBeInTheDocument();
 
     fireEvent.click(retry);
 
     await waitFor(() => {
-      expect(screen.getByText('-9.99 pawns')).toBeInTheDocument();
+      expect(screen.getByText(rate('99.9', 9))).toBeInTheDocument();
     });
-    expect(screen.queryByTestId('weaknesses-load-more-error')).not.toBeInTheDocument();
+    expect(screen.queryByText(MORE_FAILED)).not.toBeInTheDocument();
   });
 
   // T21: the pagination error is a stable, non-auto-retrying state until explicit
@@ -424,37 +405,37 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
 
     render(<WeaknessesList username="hikaru" onSelectPractice={vi.fn()} />);
 
-    const loadMore = await screen.findByRole('button', { name: /Load More Weaknesses/i });
+    const loadMore = await screen.findByRole('button', { name: LOAD_MORE });
     fireEvent.click(loadMore);
 
-    await screen.findByTestId('weaknesses-load-more-error');
+    await screen.findByText(MORE_FAILED);
     expect(api.fetchWeaknesses).toHaveBeenCalledTimes(2);
 
     // Automatic sentinel intersections must NOT trigger further page fetches.
-    fireSentinelIntersect();
-    fireSentinelIntersect();
-    await Promise.resolve();
+    await intersectAndWait();
     expect(api.fetchWeaknesses).toHaveBeenCalledTimes(2);
 
     // The manual Load More button is suppressed while the error is shown.
-    expect(screen.queryByRole('button', { name: /Load More Weaknesses/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: LOAD_MORE })).not.toBeInTheDocument();
 
     // Explicit Retry clears the error and re-enables pagination.
-    const errorRegion = screen.getByTestId('weaknesses-load-more-error');
+    const errorRegion = screen.getByRole('alert');
     fireEvent.click(within(errorRegion).getByRole('button', { name: /Retry/i }));
 
     await waitFor(() => {
       expect(api.fetchWeaknesses).toHaveBeenCalledTimes(3);
     });
     await waitFor(() => {
-      expect(screen.queryByTestId('weaknesses-load-more-error')).not.toBeInTheDocument();
+      expect(screen.queryByText(MORE_FAILED)).not.toBeInTheDocument();
     });
 
-    // With hasMore still true, a subsequent intersection can auto-load again.
+    // With hasMore still true, a subsequent intersection can auto-load again. The button returns once the grid is
+    // idle again; an intersection before that would be dropped.
+    await screen.findByRole('button', { name: LOAD_MORE });
     fireSentinelIntersect();
     await waitFor(() => {
       expect(api.fetchWeaknesses).toHaveBeenCalledTimes(4);
-    });
+    }, { timeout: 3000 });
   });
 
   // T22: disconnect invalidates any in-flight weakness generation so a late
@@ -481,7 +462,7 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
         onWeaknessCountChange={onWeaknessCountChange}
       />
     );
-    await waitFor(() => expect(screen.getByText('No Connected Account')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(CONNECT)).toBeInTheDocument());
 
     // The pre-disconnect request resolves with data — must be a total no-op.
     await act(async () => {
@@ -489,8 +470,8 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByText('No Connected Account')).toBeInTheDocument();
-    expect(screen.queryByText('44.4% (4x)')).not.toBeInTheDocument();
+    expect(screen.getByText(CONNECT)).toBeInTheDocument();
+    expect(screen.queryByText(rate('44.4', 4))).not.toBeInTheDocument();
     // The header count must never be repopulated after disconnect.
     expect(onWeaknessCountChange).not.toHaveBeenCalledWith(1);
     expect(onWeaknessCountChange).toHaveBeenLastCalledWith(0);
@@ -506,7 +487,7 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
     await waitFor(() => expect(api.fetchWeaknesses).toHaveBeenCalledTimes(1));
 
     rerender(<WeaknessesList username={undefined} onSelectPractice={vi.fn()} />);
-    await waitFor(() => expect(screen.getByText('No Connected Account')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(CONNECT)).toBeInTheDocument());
 
     await act(async () => {
       first.reject(new Error('late HTTP 500'));
@@ -514,9 +495,8 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
     });
 
     // Disconnect is not a load failure: the error card must not appear.
-    expect(screen.queryByText(/We couldn't load your weaknesses/i)).not.toBeInTheDocument();
-    expect(screen.queryByText('Failed to Load Weaknesses')).not.toBeInTheDocument();
-    expect(screen.getByText('No Connected Account')).toBeInTheDocument();
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
+    expect(screen.getByText(CONNECT)).toBeInTheDocument();
   });
 
   // T22 (pagination): a late pagination completion after disconnect cannot append
@@ -536,7 +516,7 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
       />
     );
 
-    const loadMore = await screen.findByRole('button', { name: /Load More Weaknesses/i });
+    const loadMore = await screen.findByRole('button', { name: LOAD_MORE });
     fireEvent.click(loadMore); // page load in flight
     await waitFor(() => expect(api.fetchWeaknesses).toHaveBeenCalledTimes(2));
 
@@ -548,7 +528,7 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
         onWeaknessCountChange={onWeaknessCountChange}
       />
     );
-    await waitFor(() => expect(screen.getByText('No Connected Account')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(CONNECT)).toBeInTheDocument());
 
     // The stale page load resolves — must not repopulate the count.
     await act(async () => {
@@ -556,9 +536,9 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByText('No Connected Account')).toBeInTheDocument();
+    expect(screen.getByText(CONNECT)).toBeInTheDocument();
     expect(onWeaknessCountChange).toHaveBeenLastCalledWith(0);
-    expect(screen.queryByTestId('weaknesses-load-more-error')).not.toBeInTheDocument();
+    expect(screen.queryByText(MORE_FAILED)).not.toBeInTheDocument();
   });
 
   it('T22: a late pagination rejection after disconnect cannot affect the reconnected query', async () => {
@@ -587,7 +567,7 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
     };
     const { rerender } = render(<WeaknessesList username="hikaru" {...props} />);
 
-    const loadMore = await screen.findByRole('button', { name: /Load More Weaknesses/i });
+    const loadMore = await screen.findByRole('button', { name: LOAD_MORE });
     await waitFor(() => expect(onWeaknessCountChange).toHaveBeenLastCalledWith(PAGE_SIZE));
     fireEvent.click(loadMore);
     await waitFor(() => expect(api.fetchWeaknesses).toHaveBeenCalledTimes(2));
@@ -595,39 +575,36 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
 
     rerender(<WeaknessesList username={undefined} {...props} />);
     await waitFor(() => {
-      expect(screen.getByText('No Connected Account')).toBeInTheDocument();
+      expect(screen.getByText(CONNECT)).toBeInTheDocument();
       expect(onWeaknessCountChange).toHaveBeenLastCalledWith(0);
     });
 
     rerender(<WeaknessesList username="magnus" {...props} />);
     await waitFor(() => expect(api.fetchWeaknesses).toHaveBeenCalledTimes(3));
-    expect(screen.getByText('Loading Recurring Weaknesses...')).toBeInTheDocument();
+    expect(screen.getByText(LOADING)).toBeInTheDocument();
 
     await act(async () => {
       stalePage.reject(new Error('stale page HTTP 500'));
       await Promise.resolve();
     });
 
-    expect(screen.getByText('Loading Recurring Weaknesses...')).toBeInTheDocument();
-    expect(screen.queryByText('66.6% (6x)')).not.toBeInTheDocument();
+    expect(screen.getByText(LOADING)).toBeInTheDocument();
+    expect(screen.queryByText(rate('66.6', 6))).not.toBeInTheDocument();
     expect(onWeaknessCountChange).toHaveBeenLastCalledWith(0);
-    expect(screen.queryByText(/We couldn't load your weaknesses/i)).not.toBeInTheDocument();
-    expect(screen.queryByTestId('weaknesses-load-more-error')).not.toBeInTheDocument();
-    fireSentinelIntersect();
-    await act(async () => {
-      await Promise.resolve();
-    });
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
+    expect(screen.queryByText(MORE_FAILED)).not.toBeInTheDocument();
+    await intersectAndWait();
     expect(api.fetchWeaknesses).toHaveBeenCalledTimes(3);
 
     await act(async () => {
       replacement.resolve(replacementRows);
       await Promise.resolve();
     });
-    await waitFor(() => expect(screen.getAllByText('22.2% (2x)')).toHaveLength(PAGE_SIZE));
-    expect(screen.queryByText('66.6% (6x)')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText(rate('22.2', 2))).toHaveLength(PAGE_SIZE));
+    expect(screen.queryByText(rate('66.6', 6))).not.toBeInTheDocument();
     expect(onWeaknessCountChange).toHaveBeenLastCalledWith(PAGE_SIZE);
 
-    fireEvent.click(screen.getByRole('button', { name: /Load More Weaknesses/i }));
+    fireEvent.click(screen.getByRole('button', { name: LOAD_MORE }));
     await waitFor(() => expect(api.fetchWeaknesses).toHaveBeenCalledTimes(4));
     expect(vi.mocked(api.fetchWeaknesses).mock.calls[3][5]).toBe(1);
   });
@@ -672,9 +649,9 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
         await Promise.resolve();
       });
 
-      expect(screen.getByText('Loading Recurring Weaknesses...')).toBeInTheDocument();
-      expect(screen.queryByText('77.7% (7x)')).not.toBeInTheDocument();
-      expect(screen.queryByText(/We couldn't load your weaknesses/i)).not.toBeInTheDocument();
+      expect(screen.getByText(LOADING)).toBeInTheDocument();
+      expect(screen.queryByText(rate('77.7', 7))).not.toBeInTheDocument();
+      expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
       expect(api.fetchWeaknesses).toHaveBeenCalledTimes(2);
 
       await act(async () => {
@@ -684,7 +661,7 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
       await waitFor(() => expect(onWeaknessCountChange).toHaveBeenLastCalledWith(PAGE_SIZE));
 
       fireSentinelIntersect();
-      await waitFor(() => expect(api.fetchWeaknesses).toHaveBeenCalledTimes(3));
+      await waitFor(() => expect(api.fetchWeaknesses).toHaveBeenCalledTimes(3), { timeout: 3000 });
       expect(vi.mocked(api.fetchWeaknesses).mock.calls[2][5]).toBe(1);
       await act(async () => {
         pageOne.resolve([]);

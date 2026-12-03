@@ -20,12 +20,6 @@
   "components/ImportGamesView.tsx": {
     "own card markup": 2
   },
-  "components/LongDecisionCard.tsx": {
-    "own board import": 1
-  },
-  "components/LongDecisionsView.tsx": {
-    "own card markup": 2
-  },
   "components/PositionProgressView.tsx": {
     "own card markup": 1
   },
@@ -45,10 +39,6 @@
     "own position input": 1
   },
   "components/WeaknessLibraryView.tsx": {
-    "own board import": 1,
-    "own card markup": 2
-  },
-  "components/WeaknessesList.tsx": {
     "own board import": 1,
     "own card markup": 2
   },

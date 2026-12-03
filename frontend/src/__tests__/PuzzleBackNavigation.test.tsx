@@ -108,8 +108,8 @@ describe('Task 3 — Puzzle Back Navigation Regression Test', () => {
       expect(screen.getByText('Exact-Position Analysis')).toBeInTheDocument();
     });
 
-    // 2. Click Practice Position on weakness card
-    const practiceBtn = await screen.findByRole('button', { name: /Practice Position/i });
+    // 2. Click Practice on weakness card
+    const practiceBtn = await screen.findByRole('button', { name: 'Practice' });
     await act(async () => {
       fireEvent.click(practiceBtn);
     });
@@ -165,8 +165,8 @@ describe('Task 3 — Puzzle Back Navigation Regression Test', () => {
       expect(screen.getByText('Exact-Position Analysis')).toBeInTheDocument();
     });
 
-    // 2. Click Practice Position on weakness card
-    const practiceBtn = await screen.findByRole('button', { name: /Practice Position/i });
+    // 2. Click Practice on weakness card
+    const practiceBtn = await screen.findByRole('button', { name: 'Practice' });
     await act(async () => {
       fireEvent.click(practiceBtn);
     });
@@ -197,10 +197,10 @@ describe('Task 3 — Puzzle Back Navigation Regression Test', () => {
     // 5. User should STILL be in practice (#puzzles), and target opening weakness still visible
     expect(window.location.hash).toBe('#puzzles');
     expect(screen.getByText('Target Opening Weakness')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Back to Weaknesses/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to Exact-Position Analysis' })).toBeInTheDocument();
 
-    // 6. Only when clicking explicit "Back to Weaknesses" do they return to #weakness-analysis
-    const backBtn = screen.getByRole('button', { name: /Back to Weaknesses/i });
+    // 6. Only when clicking explicit "Back to Exact-Position Analysis" do they return to #weakness-analysis
+    const backBtn = screen.getByRole('button', { name: 'Back to Exact-Position Analysis' });
     await act(async () => {
       fireEvent.click(backBtn);
     });

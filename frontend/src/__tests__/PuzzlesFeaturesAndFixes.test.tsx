@@ -537,18 +537,11 @@ describe('Puzzles Tab Features and Fixes', () => {
       expect(screen.getByText('Source Games')).toBeInTheDocument();
       expect(screen.queryByText('Historical Games')).not.toBeInTheDocument();
 
-      // 4. Verify Game #1 corresponds to the newest game link
-      const game1Link = screen.getByText(/Game #1: https:\/\/www.chess.com\/game\/live\/gameNewest/i);
-      const game2Link = screen.getByText(/Game #2: https:\/\/www.chess.com\/game\/live\/gameOlder/i);
-
-      expect(game1Link).toBeInTheDocument();
-      expect(game2Link).toBeInTheDocument();
-
-      // 5. Verify external link attributes (target="_blank", rel="noreferrer")
-      const anchor1 = game1Link.closest('a');
-      expect(anchor1).toHaveAttribute('href', 'https://www.chess.com/game/live/gameNewest');
-      expect(anchor1).toHaveAttribute('target', '_blank');
-      expect(anchor1).toHaveAttribute('rel', 'noreferrer');
+      // 4. Games are listed newest first, each linking to Chess.com in a new tab
+      const links = screen.getAllByRole('link', { name: 'View game' });
+      expect(links.map((link) => link.getAttribute('href'))).toEqual(puzzleWithUrls.gameUrls);
+      expect(links[0]).toHaveAttribute('target', '_blank');
+      expect(links[0]).toHaveAttribute('rel', 'noreferrer');
 
       // 6. Close modal
       const closeBtn = screen.getByRole('button', { name: /Close modal/i });
@@ -576,7 +569,7 @@ describe('Puzzles Tab Features and Fixes', () => {
       expect(screen.queryByText(/View Games/i)).not.toBeInTheDocument();
     });
 
-    it('preserves gameUrls when selecting Practice Position from Weaknesses Library even if matching puzzlesList entry has empty gameUrls', async () => {
+    it('preserves gameUrls when selecting Practice from Weaknesses Library even if matching puzzlesList entry has empty gameUrls', async () => {
       localStorage.setItem('chessecho_username', 'hikaru');
 
       // 1. Initial puzzlesList fetched on page load has empty gameUrls
@@ -625,13 +618,13 @@ describe('Puzzles Tab Features and Fixes', () => {
         fireEvent.click(weaknessesTabBtn);
       }
 
-      // Verify Practice Position button is rendered for the weakness
+      // Verify Practice button is rendered for the weakness
       await waitFor(() => {
-        expect(screen.getByRole('button', { name: /Practice Position/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Practice' })).toBeInTheDocument();
       });
 
-      // Click "Practice Position" on the weakness card
-      const practiceBtn = screen.getByRole('button', { name: /Practice Position/i });
+      // Click "Practice" on the weakness card
+      const practiceBtn = screen.getByRole('button', { name: 'Practice' });
       fireEvent.click(practiceBtn);
 
       // Verify page switched to Puzzles tab and View Games (2) button appears despite stale puzzlesList cache
@@ -643,8 +636,10 @@ describe('Puzzles Tab Features and Fixes', () => {
       const viewGamesBtn = screen.getByRole('button', { name: /View Games \(2\)/i });
       fireEvent.click(viewGamesBtn);
 
-      expect(screen.getByText(/Game #1: https:\/\/www.chess.com\/game\/live\/freshGameNewest/i)).toBeInTheDocument();
-      expect(screen.getByText(/Game #2: https:\/\/www.chess.com\/game\/live\/freshGameOlder/i)).toBeInTheDocument();
+      expect(screen.getAllByRole('link', { name: 'View game' }).map((link) => link.getAttribute('href'))).toEqual([
+        'https://www.chess.com/game/live/freshGameNewest',
+        'https://www.chess.com/game/live/freshGameOlder',
+      ]);
     });
   });
 
@@ -688,7 +683,7 @@ describe('Puzzles Tab Features and Fixes', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /View Games \(1\)/i }));
       expect(screen.getByText('Source Games')).toBeInTheDocument();
-      expect(screen.getByText(/layoutGame1/i).closest('a')).toHaveAttribute(
+      expect(screen.getByRole('link', { name: 'View game' })).toHaveAttribute(
         'href',
         'https://www.chess.com/game/live/layoutGame1'
       );
@@ -906,8 +901,10 @@ describe('Puzzles Tab Features and Fixes', () => {
       fireEvent.click(viewGamesBtn);
 
       expect(screen.getByText('Source Games')).toBeInTheDocument();
-      expect(screen.getByText(/Game #1: https:\/\/www\.chess\.com\/game\/live\/directGameNewest/i)).toBeInTheDocument();
-      expect(screen.getByText(/Game #2: https:\/\/www\.chess\.com\/game\/live\/directGameOlder/i)).toBeInTheDocument();
+      expect(screen.getAllByRole('link', { name: 'View game' }).map((link) => link.getAttribute('href'))).toEqual([
+        'https://www.chess.com/game/live/directGameNewest',
+        'https://www.chess.com/game/live/directGameOlder',
+      ]);
     });
 
     it('simulates browser refresh with persisted BOTH filter in localStorage, verifying single fetch and preserved View Games button after async effects settle', async () => {

@@ -1,7 +1,8 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import {
   setupJourneyApiMocks,
   DEFAULT_MOCK_WEAKNESS,
+  occurrencePage,
 } from './fixtures/mockApi';
 
 test.describe('Journey J09: Exact-Position Analysis', () => {
@@ -32,7 +33,7 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
     for (const name of [/Filter by Phase/i, /Filter by Speed/i, /Filter by Threshold/i, /Filter by Min Mistakes/i]) {
       await expect(page.getByRole('combobox', { name })).toBeVisible();
     }
-    const practice = page.locator('button:has-text("Practice Position")');
+    const practice = page.getByRole('button', { name: 'Practice', exact: true });
     await expect(practice).toHaveCount(2);
 
     // 4. White narrows the list to one position; Both Sides brings the other back.
@@ -53,7 +54,7 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
 
     // 3. Verify Position Analysis displays populated cards
-    const practiceButton = page.getByRole('button', { name: /^(Practice Position|Practice)$/ });
+    const practiceButton = page.getByRole('button', { name: /^Practice$/ });
     await expect(practiceButton).toBeVisible();
 
     // 4. Click Practice Position to enter shared practice shell
@@ -90,11 +91,10 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
     // 11. Explicitly click the back button to return to previous tab
     await backButton.click();
     await expect(page).toHaveURL(/#weakness-analysis/);
-    await expect(page.getByRole('button', { name: /^(Practice Position|Practice)$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Practice$/ })).toBeVisible();
   });
 
   test('the threshold filter is named for the loss bands, with Mistake selected', async ({ page }) => {
-    test.fail(true, 'Not built: Inaccuracy / Mistake / Blunder threshold (F78)');
     // 1. Open Exact-Position Analysis.
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [DEFAULT_MOCK_WEAKNESS] });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
@@ -110,16 +110,15 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
   });
 
   test('the minimum-mistakes filter and the header carry no jargon', async ({ page }) => {
-    test.fail(true, 'Not built: plain filter labels and header (F80, F81)');
     // 1. Open Exact-Position Analysis.
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [DEFAULT_MOCK_WEAKNESS] });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
 
     // 2. The minimum-mistakes choices are plain numbers.
     await expect(page.getByLabel('Filter by Min Mistakes').locator('option')).toHaveText([
-      'Min mistakes: 1',
-      'Min mistakes: 3',
-      'Min mistakes: 5+',
+      '1',
+      '3',
+      '5+',
     ]);
 
     // 3. There is no page counter and no sentence about a training priority queue.
@@ -128,7 +127,6 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
   });
 
   test('with a phase and a speed chosen, the filters go to the server and the card shows the matching figures', async ({ page }) => {
-    test.fail(true, 'Not built: statistics for the chosen phase and speed together (F9; backend #902)');
     // 1. PROVISIONAL (#902): the weaknesses request takes phase and timeControl; for Opening and Blitz together the
     // position was reached twice with one mistake, while all of its games add up to 12 times and 4 mistakes.
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [DEFAULT_MOCK_WEAKNESS] });
@@ -149,18 +147,16 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
   });
 
   test('a card carries the "Exact position" badge', async ({ page }) => {
-    test.fail(true, 'Not built: shared weakness card with an "Exact position" badge (F85)');
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [DEFAULT_MOCK_WEAKNESS] });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText('Exact position', { exact: true })).toBeVisible();
   });
 
   test('there is one card layout and no "View Progress" button on a card', async ({ page }) => {
-    test.fail(true, 'Not built: shared weakness card without Grid/List or View Progress (F83, F84, F85)');
     // 1. Open Exact-Position Analysis with a position.
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [DEFAULT_MOCK_WEAKNESS] });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('button', { name: /Practice Position|^Practice$/ }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Practice$/ }).first()).toBeVisible();
 
     // 2. No Grid/List toggle, and progress is not a button on the card.
     await expect(page.getByRole('button', { name: /^(Grid|List)$/ })).toHaveCount(0);
@@ -168,7 +164,6 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
   });
 
   test('a card names its rate for the chosen threshold', async ({ page }) => {
-    test.fail(true, 'Not built: rate named for the threshold (F88)');
     // 1. A position reached 12 times with 4 mistakes at the default threshold, Mistake.
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [DEFAULT_MOCK_WEAKNESS] });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
@@ -178,7 +173,6 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
   });
 
   test('with nothing for the filters it says so and offers "Clear filters"', async ({ page }) => {
-    test.fail(true, 'Not built: plain empty state with Clear filters (F90)');
     // 1. No position matches.
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [] });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
@@ -189,7 +183,6 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
   });
 
   test('more positions load with "Load more positions"', async ({ page }) => {
-    test.fail(true, 'Not built: "Load more positions" button (F91)');
     // 1. The first page has 20 positions and the second has 3.
     await setupJourneyApiMocks(page, { authenticated: true });
     const position = (n: number) => ({ ...DEFAULT_MOCK_WEAKNESS, positionId: `pos-page-${n}` });
@@ -199,7 +192,7 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
     });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
-    const cards = page.getByRole('button', { name: /^(Practice Position|Practice)$/ });
+    const cards = page.getByRole('button', { name: /^Practice$/ });
     await expect(cards).toHaveCount(20);
 
     // 2. The button loads the rest.
@@ -208,7 +201,6 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
   });
 
   test('with no connected account it points to Import', async ({ page }) => {
-    test.fail(true, 'Not built: plain no-account message with Go to Import (F92)');
     // 1. A signed-in user has not connected a Chess.com account.
     await setupJourneyApiMocks(page, { authenticated: true, accounts: [] });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
@@ -220,7 +212,6 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
   });
 
   test('a failed load says so plainly and Retry loads the positions', async ({ page }) => {
-    test.fail(true, 'Not built: plain load error with Retry (F93)');
     // 1. The first request fails; later ones succeed.
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [DEFAULT_MOCK_WEAKNESS] });
     let failed = false;
@@ -236,11 +227,10 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
     // 2. The message is plain; Retry brings the position back.
     await expect(page.getByText("We couldn't load your positions.")).toBeVisible();
     await page.getByRole('button', { name: 'Retry' }).click();
-    await expect(page.getByRole('button', { name: /^(Practice Position|Practice)$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Practice$/ })).toBeVisible();
   });
 
   test('exit from practice is "Back to Exact-Position Analysis" and keeps your filters', async ({ page }) => {
-    test.fail(true, 'Not built: renamed exit and filters kept on return (F94, F95)');
     // 1. Two positions; narrow to White.
     await setupJourneyApiMocks(page, {
       authenticated: true,
@@ -248,7 +238,7 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
     });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /^White$/i }).click();
-    const cards = page.getByRole('button', { name: /^(Practice Position|Practice)$/ });
+    const cards = page.getByRole('button', { name: /^Practice$/ });
     await expect(cards).toHaveCount(1);
 
     // 2. Practise it and exit.
@@ -262,7 +252,6 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
   });
 
   test('the games list has "View game" links and no link to another analysis site', async ({ page }) => {
-    test.fail(true, 'Not built: games list without the 6chess link (F96)');
     // 1. A position that came up in one game.
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [DEFAULT_MOCK_WEAKNESS] });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
@@ -275,9 +264,8 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
   });
 
   test('a card shows when you last played the position and lists every time, good moves included', async ({ page }) => {
-    test.fail(true, 'Not built: last played and the expandable list of every time (F97; backend #901)');
     // 1. A position reached 12 times. PROVISIONAL (#901): GET /api/positions/{id}/occurrences lists every time, with
-    // date, move played, loss and band; the newest is a good move and the oldest a blunder.
+    // date, move played, loss and band, served newest first; the newest is a good move and the oldest a blunder.
     const bands = ['NO_CONCERN', 'MISTAKE', 'BLUNDER'];
     const occurrences = Array.from({ length: 12 }, (_, i) => ({
       gameId: `game-${i}`,
@@ -292,7 +280,7 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
       weaknesses: [{ ...DEFAULT_MOCK_WEAKNESS, lastSeenAt: '2026-03-21T10:00:00Z' }],
     });
     await page.route('**/api/positions/*/occurrences*', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(occurrences) })
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(occurrencePage([...occurrences].reverse())) })
     );
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
 
@@ -306,15 +294,14 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
   });
 
   test('each game in the list can be analysed in ChessProbe, and each time you played it is coloured by its band', async ({ page }) => {
-    test.fail(true, 'Not built: "Analyze" on each game and band colours on each time played (F96, F114; backend #901)');
     // 1. PROVISIONAL (#901): the occurrences of the position, with the game id, the move and the band.
     const occurrences = [
       { gameId: 'game-101', platformGameId: 'https://www.chess.com/game/live/10001', plyNumber: 9, playedAt: '2026-03-20', movePlayed: 'd3', severity: 'BLUNDER' },
       { gameId: 'game-102', platformGameId: 'https://www.chess.com/game/live/10002', plyNumber: 9, playedAt: '2026-03-12', movePlayed: 'Nc3', severity: 'NO_CONCERN' },
     ];
-    await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [{ ...DEFAULT_MOCK_WEAKNESS, gameUrls: occurrences.map((o) => o.platformGameId) }] });
+    await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [{ ...DEFAULT_MOCK_WEAKNESS, timesReached: 2, gameUrls: [occurrences[0].platformGameId] }] });
     await page.route('**/api/positions/*/occurrences*', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(occurrences) })
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(occurrencePage(occurrences)) })
     );
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /View Games/i }).first().click();
@@ -328,7 +315,7 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
 
     // 3. Back on the list, a row's colour follows its band. data-band is a test hook on each row.
     await page.goBack();
-    await page.getByRole('button', { name: 'Show all 12 times' }).click();
+    await page.getByRole('button', { name: 'Show all 2 times' }).click();
     await expect(page.locator('[data-band="BLUNDER"]').first()).toBeVisible();
     await expect(page.locator('[data-band="NO_CONCERN"]').first()).toBeVisible();
   });
@@ -341,7 +328,7 @@ test.describe('Exact-Position Analysis: agreed states without a test (G12)', () 
   test('a reload resets the filters', async ({ page }) => {
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: TWO });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
-    const cards = page.getByRole('button', { name: /^(Practice Position|Practice)$/ });
+    const cards = page.getByRole('button', { name: /^Practice$/ });
     await page.getByRole('button', { name: /^White$/i }).click();
     await expect(cards).toHaveCount(1);
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -349,7 +336,6 @@ test.describe('Exact-Position Analysis: agreed states without a test (G12)', () 
   });
 
   test('minimum mistakes is 3 when the page opens', async ({ page }) => {
-    test.fail(true, 'Not built: minimum mistakes 3 on open, named "3" (F80; G12)');
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: TWO });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
     await expect(page.getByLabel('Filter by Min Mistakes')).toHaveValue('3');
@@ -363,7 +349,7 @@ test.describe('Exact-Position Analysis: agreed states without a test (G12)', () 
       { gameId: 'game-101', platformGameId: 'https://www.chess.com/game/live/10001', plyNumber: 9, playedAt: '2026-03-20', movePlayed: 'd3', severity: 'BLUNDER', gameAnalysed: true },
     ];
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [{ ...DEFAULT_MOCK_WEAKNESS, gameUrls: [occurrences[0].platformGameId] }] });
-    await page.route('**/api/positions/*/occurrences*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(occurrences) }));
+    await page.route('**/api/positions/*/occurrences*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(occurrencePage(occurrences)) }));
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /View Games/i }).first().click();
     const link = page.getByRole('dialog').getByRole('link', { name: 'View analysis' });
@@ -375,7 +361,6 @@ test.describe('Exact-Position Analysis: agreed states without a test (G12)', () 
   });
 
   test("a position's board takes the colour of its worst band", async ({ page }) => {
-    test.fail(true, 'Not built: band colour on the position board (F157; G12)');
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [{ ...DEFAULT_MOCK_WEAKNESS, headlineBand: 'BLUNDER' }] });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
     const card = page.locator('[data-band="BLUNDER"]').first();
@@ -391,10 +376,78 @@ test.describe('Exact-Position Analysis: agreed states without a test (G12)', () 
   });
 });
 
+test.describe('Exact-Position Analysis: states and lists', () => {
+  const open = (page: Page) => page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
+
+  test('a card shows the results in your games', async ({ page }) => {
+    const practicalEvidence = { wins: 5, draws: 1, losses: 4, scoreRate: 0.55, eligibleGames: 10, candidateGames: 11 };
+    await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [{ ...DEFAULT_MOCK_WEAKNESS, practicalEvidence }] });
+    await open(page);
+    await expect(page.getByText('Wins 5 · Draws 1 · Losses 4')).toBeVisible();
+    await expect(page.getByText('55.0% score rate · 10 eligible games')).toBeVisible();
+    // "View Games (n)" counts every game that reached the position, not only the mistake games in gameUrls.
+    await expect(page.getByRole('button', { name: 'View Games (11)' })).toBeVisible();
+  });
+
+  test('says "Loading positions…" while the first page is held', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [DEFAULT_MOCK_WEAKNESS] });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/api/positions/weaknesses*', async (route) => { await gate; await route.fallback(); });
+    await open(page);
+    await expect(page.getByText('Loading positions…')).toBeVisible();
+    release();
+    await expect(page.getByRole('button', { name: /^Practice$/ })).toBeVisible();
+  });
+
+  test('a failed second page says so, and Retry loads it', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true });
+    const position = (n: number) => ({ ...DEFAULT_MOCK_WEAKNESS, positionId: `pos-page-${n}` });
+    let failed = false;
+    await page.route('**/api/positions/weaknesses*', (route) => {
+      const pageNumber = Number(new URL(route.request().url()).searchParams.get('page') ?? '0');
+      if (pageNumber === 1 && !failed) {
+        failed = true;
+        return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+      }
+      const rows = pageNumber === 0 ? Array.from({ length: 20 }, (_, i) => position(i)) : [position(20)];
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
+    });
+    await open(page);
+    const cards = page.getByRole('button', { name: /^Practice$/ });
+    await expect(cards).toHaveCount(20);
+    await page.getByTestId('board-grid-sentinel').scrollIntoViewIfNeeded();
+    await expect(page.getByText("We couldn't load more positions.")).toBeVisible();
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(cards).toHaveCount(21);
+  });
+
+  test('"Show all" reads every page of a position played more than 50 times', async ({ page }) => {
+    const row = (i: number) => ({ gameId: `g-${i}`, platformGameId: `https://www.chess.com/game/live/${i + 1}`, plyNumber: 4, playedAt: null, movePlayed: 'a3', severity: i === 0 ? 'UNEVALUATED' : 'MISTAKE' });
+    await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [{ ...DEFAULT_MOCK_WEAKNESS, timesReached: 120 }] });
+    await page.route('**/api/positions/*/occurrences*', (route) => {
+      const pageNumber = Number(new URL(route.request().url()).searchParams.get('page') ?? '0');
+      const rows = Array.from({ length: pageNumber === 0 ? 100 : 20 }, (_, i) => row(pageNumber * 100 + i));
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(occurrencePage(rows, pageNumber, pageNumber === 0)) });
+    });
+    await open(page);
+    await page.getByRole('button', { name: 'Show all 120 times' }).click();
+    await expect(page.locator('li[data-band]')).toHaveCount(120);
+    await expect(page.locator('li[data-band="UNEVALUATED"]')).toContainText('Not analysed');
+  });
+
+  test('a guest who imported by username sees their positions', async ({ page }) => {
+    await page.addInitScript(() => window.localStorage.setItem('chessecho_username', 'carlsen'));
+    await setupJourneyApiMocks(page, { authenticated: false, weaknesses: [DEFAULT_MOCK_WEAKNESS] });
+    await open(page);
+    await expect(page.getByRole('button', { name: /^Practice$/ })).toBeVisible();
+    await expect(page.getByText('Sign in to see your positions.')).toHaveCount(0);
+  });
+});
+
 // Decision from the whole-app review (PO-DEC-18): expected to fail until built.
 test.describe('Exact-Position Analysis: a signed-out visitor (F182)', () => {
   test('the empty state offers Sign in beside Go to Import', async ({ page }) => {
-    test.fail(true, 'Not built: "Sign in" beside "Go to Import" for a signed-out visitor (PO-DEC-18, F182)');
     await setupJourneyApiMocks(page, { authenticated: false });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText('Sign in to see your positions.')).toBeVisible();

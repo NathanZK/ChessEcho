@@ -64,3 +64,9 @@ export function calculateWhitePercent(evalCp?: number | null): number {
   const clampedPawns = Math.max(-10, Math.min(10, pawns));
   return 50 + ((clampedPawns / 10.0) * 50);
 }
+
+/** The local date a game was played, or "Date unknown" for a missing or unreadable one. */
+export function formatPlayedDate(playedAt: string | null | undefined): string {
+  const date = playedAt ? new Date(playedAt) : null;
+  return date && Number.isFinite(date.getTime()) ? date.toLocaleDateString() : 'Date unknown';
+}

@@ -73,7 +73,6 @@ interface PuzzleFeedbackPanelProps {
   minMistakeCount: number;
   onMinMistakeCountChange: (count: number) => void;
   onApplySettings: () => void;
-  username?: string;
   // Continuation & Exploration props
   isExplorationActive?: boolean;
   explorationDecisionMove?: string | null;
@@ -145,7 +144,6 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
   minMistakeCount,
   onMinMistakeCountChange,
   onApplySettings,
-  username,
   isExplorationActive = false,
   explorationDecisionMove,
   onEnterExploration,
@@ -970,9 +968,8 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
 
       {showGameModal && puzzle.gameUrls && puzzle.gameUrls.length > 0 && (
         <HistoricalGamesModal
-          urls={puzzle.gameUrls}
+          games={puzzle.gameUrls.map((url) => ({ url }))}
           onClose={() => setShowGameModal(false)}
-          username={username}
         />
       )}
     </div>

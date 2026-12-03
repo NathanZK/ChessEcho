@@ -31,6 +31,10 @@ export interface SimilarPositionsViewProps {
   onExplorePosition: (position: PositionExplorationStart) => void;
   onSnapshotChange?: (snapshot: SimilarPositionsReturnSnapshot | null) => void;
   initialSnapshot?: SimilarPositionsReturnSnapshot | null;
+  /** A position another page asked to search; a deep link's `fen` parameter is used when this is absent. */
+  linkedFen?: string;
+  /** The one way back to the page that sent the position here. */
+  back?: { label: string; onClick: () => void };
 }
 
 const SUPPORTED_LIMITS = [5, 10, 20, 30, 40, 50] as const;
@@ -42,6 +46,8 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
   onExplorePosition,
   onSnapshotChange,
   initialSnapshot,
+  linkedFen,
+  back,
 }) => {
   const [fenInput, setFenInput] = useState<string>(initialSnapshot?.fenInput ?? '');
   const [queryFen, setQueryFen] = useState<string>(initialSnapshot?.queryFen ?? '');
@@ -169,6 +175,21 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
     }
   };
 
+  // Searches a linked position once per account, when it arrives.
+  const searchedLinkRef = useRef<string | null>(null);
+  useEffect(() => {
+    const fromHash = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('fen');
+    const parsed = parseFenInput(linkedFen ?? fromHash ?? '');
+    if (!parsed.ok || !activeAccountIdentifier) return;
+    const key = `${activeAccountIdentifier} ${parsed.fen}`;
+    if (searchedLinkRef.current === key) return;
+    searchedLinkRef.current = key;
+    queueMicrotask(() => {
+      setFenInput(parsed.fen);
+      void executeSearch(parsed.fen);
+    });
+  });
+
   const handleSampleClick = (fen: string) => {
     setFenInput(fen);
     resetFenErrors();
@@ -257,6 +278,15 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
 
   return (
     <div className="space-y-6 text-on-surface">
+      {back && (
+        <button
+          type="button"
+          onClick={back.onClick}
+          className="rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 text-caption text-on-surface hover:bg-surface-container-high cursor-pointer"
+        >
+          {back.label}
+        </button>
+      )}
       {/* Header & Overview */}
       <SectionHeader
         title="Find Similar Personal Positions"
