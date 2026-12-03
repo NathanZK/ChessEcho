@@ -131,6 +131,7 @@ describe('Line Exploration Evaluation & EvalBar Updates', () => {
     continuationService.clear();
     moveEvaluationService.clear();
     localStorage.clear();
+    window.history.replaceState(null, '', '#puzzles');
     localStorage.setItem('chessecho_username', 'testuser');
     vi.mocked(api.fetchPuzzles).mockResolvedValue([mockPuzzleWhite]);
   });

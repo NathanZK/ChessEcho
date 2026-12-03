@@ -127,7 +127,7 @@ describe('Issue 98 — persisted state store and page hydration', () => {
 
   beforeEach(() => {
     localStorage.clear();
-    window.location.hash = '';
+    window.history.replaceState(null, '', '#puzzles');
     headerRenders.length = 0;
     vi.resetAllMocks();
     vi.mocked(api.fetchPuzzles).mockResolvedValue([]);
@@ -250,60 +250,33 @@ describe('Issue 98 — persisted state store and page hydration', () => {
     expect(headerRenders[0].username).toBeUndefined();
   });
 
-  it('T6 — the persisted tab is applied in the first committed render and a valid hash wins', () => {
-    localStorage.setItem('chessprobe_active_tab', 'import');
-
-    const persistedOnly = render(<Home />);
-    expect(headerRenders.length).toBeGreaterThan(0);
-    expect(headerRenders[0].activeTab).toBe('import');
-    persistedOnly.unmount();
-
-    headerRenders.length = 0;
-    window.location.hash = '#weaknesses';
-
-    render(<Home />);
+  it('T6 — the app opens on the Weakness Library, and a valid hash wins', () => {
+    window.history.replaceState(null, '', window.location.pathname);
+    const noHash = render(<Home />);
     expect(headerRenders.length).toBeGreaterThan(0);
     expect(headerRenders[0].activeTab).toBe('weaknesses');
-  });
+    noHash.unmount();
 
-  it('T7 — persisted puzzle settings are applied before the first gated puzzle fetch', async () => {
-    localStorage.setItem('chessecho_username', 'hikaru');
-    localStorage.setItem('chessecho_puzzle_color_filter', 'WHITE');
-    localStorage.setItem('chessecho_min_eval_loss', '1.5');
-    localStorage.setItem('chessecho_min_mistake_count', '7');
-
-    const committedRendersAtFetch: number[] = [];
-    vi.mocked(api.fetchPuzzles).mockImplementation(async () => {
-      committedRendersAtFetch.push(headerRenders.length);
-      return [];
-    });
+    headerRenders.length = 0;
+    window.history.replaceState(null, '', '#import');
 
     render(<Home />);
-
-    await waitFor(() => {
-      expect(api.fetchPuzzles).toHaveBeenCalled();
-    });
-
-    // P-5: the isSettingsInitialized gate still prevents a default-settings fetch.
-    expect(api.fetchPuzzles).toHaveBeenCalledTimes(1);
-    expect(api.fetchPuzzles).toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'WHITE', 1.5, 7, 10, 0);
-
-    // B-1: the settings were already applied by the first committed render.
-    expect(committedRendersAtFetch[0]).toBe(1);
+    expect(headerRenders.length).toBeGreaterThan(0);
+    expect(headerRenders[0].activeTab).toBe('import');
   });
 
-  it('T8 — hashchange and popstate move the tab and persist it, and an invalid hash is ignored', async () => {
+  it('T8 — hashchange and popstate move the tab, and an invalid hash is ignored; the tab is never stored', async () => {
+    window.history.replaceState(null, '', window.location.pathname);
     render(<Home />);
 
-    expect(lastHeaderRender().activeTab).toBe('puzzles');
+    expect(lastHeaderRender().activeTab).toBe('weaknesses');
 
     await act(async () => {
-      window.location.hash = '#weaknesses';
+      window.location.hash = '#puzzles';
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
 
-    expect(lastHeaderRender().activeTab).toBe('weaknesses');
-    expect(localStorage.getItem('chessprobe_active_tab')).toBe('weaknesses');
+    expect(lastHeaderRender().activeTab).toBe('puzzles');
 
     await act(async () => {
       window.location.hash = '#import';
@@ -311,7 +284,6 @@ describe('Issue 98 — persisted state store and page hydration', () => {
     });
 
     expect(lastHeaderRender().activeTab).toBe('import');
-    expect(localStorage.getItem('chessprobe_active_tab')).toBe('import');
 
     await act(async () => {
       window.location.hash = '#nonsense';
@@ -319,7 +291,7 @@ describe('Issue 98 — persisted state store and page hydration', () => {
     });
 
     expect(lastHeaderRender().activeTab).toBe('import');
-    expect(localStorage.getItem('chessprobe_active_tab')).toBe('import');
+    expect(localStorage.getItem('chessprobe_active_tab')).toBeNull();
   });
 
   it('T9 — disconnecting clears the account context, the puzzle state and both persisted keys', async () => {

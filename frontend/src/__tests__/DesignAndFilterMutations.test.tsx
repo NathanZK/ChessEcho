@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Header } from '../components/Header';
 import { WeaknessesList } from '../components/WeaknessesList';
@@ -75,13 +75,15 @@ describe('Targeted Mutation & Invariant Guards', () => {
       expect(container.textContent).not.toContain('♟');
     });
 
-    it('kills mutant: Login and Register pages share identical SVG knight logo', () => {
+    it('kills mutant: Login and Register pages share identical SVG knight logo', async () => {
       const { container: loginContainer } = render(<LoginPage />);
+      await waitFor(() => expect(loginContainer.querySelector('svg path')).not.toBeNull());
       expect(loginContainer.querySelector('svg path')?.getAttribute('d')).toContain('M19 22H5v-2h14v2');
       expect(loginContainer.textContent).not.toContain('♟');
       expect(loginContainer.textContent).toContain('ChessProbe');
 
       const { container: registerContainer } = render(<RegisterPage />);
+      await waitFor(() => expect(registerContainer.querySelector('svg path')).not.toBeNull());
       expect(registerContainer.querySelector('svg path')?.getAttribute('d')).toContain('M19 22H5v-2h14v2');
       expect(registerContainer.textContent).not.toContain('♟');
       expect(registerContainer.textContent).toContain('ChessProbe');

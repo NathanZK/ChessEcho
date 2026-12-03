@@ -1,7 +1,5 @@
 import { AccountSummary, JobStatusResponse } from '../services/api';
-import { soundService } from '../services/soundService';
 import type { DecisionSeverityCategory } from './severityNames';
-import { DEFAULT_EVAL_LOSS_THRESHOLD } from './gameAnalysisFilters';
 
 type Listener = () => void;
 
@@ -93,11 +91,23 @@ export type TabValue =
   | 'import'
   | 'game-analysis';
 
-const TAB_KEY = 'chessprobe_active_tab';
 const USERNAME_KEY = 'chessecho_username';
 const ACCOUNT_KEY = 'chessecho_active_account';
 const JOB_KEY = 'chessecho_active_job';
 const SESSION_USER_KEY = 'chessecho_session_user';
+const PUZZLE_ID_KEY = 'chessecho_puzzle_id';
+/**
+ * Keys earlier versions wrote for filters, thresholds and the last tab. Nothing writes them any more; they are
+ * removed with the personal data so an old browser profile does not carry them across a sign-out.
+ */
+const RETIRED_KEYS = [
+  'chessecho_min_mistake_count',
+  'chessecho_min_eval_loss',
+  'chessecho_puzzle_color_filter',
+  'chessecho_weakness_color_filter',
+  'chessecho_similarity_alpha',
+  'chessprobe_active_tab',
+];
 
 const isTab = (value: string | null): value is TabValue =>
   value === 'puzzles' ||
@@ -113,20 +123,15 @@ const readHashTab = (): TabValue | null => {
   return isTab(hash) ? hash : null;
 };
 
+/** The tab the app opens on when the address names none. The last tab is not stored. */
+export const DEFAULT_TAB: TabValue = 'weaknesses';
+
 export const activeTabStore = createStore<TabValue>({
-  read: () => {
-    const hashTab = readHashTab();
-    if (hashTab) return hashTab;
-    const savedTab = window.localStorage.getItem(TAB_KEY);
-    return isTab(savedTab) ? savedTab : 'puzzles';
-  },
-  fallback: () => 'puzzles',
-  persist: (value) => window.localStorage.setItem(TAB_KEY, value),
+  read: () => readHashTab() ?? DEFAULT_TAB,
+  fallback: () => DEFAULT_TAB,
   watch: (onExternalChange) => {
     const syncHash = () => {
-      const hash = readHashTab();
-      if (!hash) return;
-      window.localStorage.setItem(TAB_KEY, hash);
+      if (!readHashTab()) return;
       onExternalChange();
     };
     window.addEventListener('hashchange', syncHash);
@@ -229,6 +234,12 @@ export const activeJobStore = createStore<JobStatusResponse | null>({
 const clearAccountScopedState = (clearUsername: boolean) => {
   activeAccountStore.set(undefined);
   activeJobStore.set(null);
+  gameAnalysisReturnStore.set(null);
+  try {
+    [PUZZLE_ID_KEY, ...RETIRED_KEYS].forEach((key) => window.localStorage.removeItem(key));
+  } catch {
+    // Storage unavailable: nothing was written either.
+  }
   if (clearUsername) {
     activeUsernameStore.set(undefined);
   }
@@ -255,47 +266,18 @@ export const reconcileSessionStorageOwner = (userId: string | undefined): boolea
   return true;
 };
 
+/**
+ * Drops the query string from the address, keeping the path and the tab. A typed-in or searched position can be
+ * carried in the link, and signing out must not leave it there for the next person.
+ */
+export const clearPersonalAddressState = () => {
+  if (typeof window === 'undefined' || !window.location.search) return;
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.hash}`);
+};
+
 export const clearAuthenticatedAccountState = () => {
   clearAccountScopedState(true);
 };
-
-export interface PuzzleSettings {
-  colorFilter: 'BOTH' | 'WHITE' | 'BLACK';
-  minEvalLoss: number;
-  minMistakeCount: number;
-  soundEnabled: boolean;
-}
-
-const DEFAULT_PUZZLE_SETTINGS: PuzzleSettings = {
-  colorFilter: 'BOTH',
-  minEvalLoss: DEFAULT_EVAL_LOSS_THRESHOLD,
-  minMistakeCount: 3,
-  soundEnabled: true,
-};
-
-export const puzzleSettingsStore = createStore<PuzzleSettings>({
-  read: () => {
-    const savedColor = window.localStorage.getItem('chessecho_puzzle_color_filter');
-    const savedEvalLoss = window.localStorage.getItem('chessecho_min_eval_loss');
-    const savedMistakes = window.localStorage.getItem('chessecho_min_mistake_count');
-    return {
-      colorFilter:
-        savedColor === 'BOTH' || savedColor === 'WHITE' || savedColor === 'BLACK'
-          ? savedColor
-          : DEFAULT_PUZZLE_SETTINGS.colorFilter,
-      minEvalLoss:
-        savedEvalLoss && !isNaN(Number(savedEvalLoss))
-          ? Number(savedEvalLoss)
-          : DEFAULT_PUZZLE_SETTINGS.minEvalLoss,
-      minMistakeCount:
-        savedMistakes && !isNaN(Number(savedMistakes))
-          ? Number(savedMistakes)
-          : DEFAULT_PUZZLE_SETTINGS.minMistakeCount,
-      soundEnabled: soundService.isSoundEnabled(),
-    };
-  },
-  fallback: () => DEFAULT_PUZZLE_SETTINGS,
-});
 
 export interface GameAnalysisReturnSnapshot {
   gameId: string;
@@ -330,26 +312,4 @@ export const gameAnalysisReturnStore = createStore<GameAnalysisReturnSnapshot | 
   },
 });
 
-export interface SimilaritySettings {
-  alpha: number;
-}
-
-export const DEFAULT_SIMILARITY_ALPHA = 0.60;
-const SIMILARITY_ALPHA_KEY = 'chessecho_similarity_alpha';
-
-export const similaritySettingsStore = createStore<SimilaritySettings>({
-  read: () => {
-    const saved = window.localStorage.getItem(SIMILARITY_ALPHA_KEY);
-    if (!saved) return { alpha: DEFAULT_SIMILARITY_ALPHA };
-    const parsed = parseFloat(saved);
-    if (Number.isFinite(parsed) && parsed >= 0.0 && parsed <= 1.0) {
-      return { alpha: parsed };
-    }
-    return { alpha: DEFAULT_SIMILARITY_ALPHA };
-  },
-  fallback: () => ({ alpha: DEFAULT_SIMILARITY_ALPHA }),
-  persist: (value) => {
-    window.localStorage.setItem(SIMILARITY_ALPHA_KEY, value.alpha.toString());
-  },
-});
-
+export const DEFAULT_SIMILARITY_ALPHA = 0.6;

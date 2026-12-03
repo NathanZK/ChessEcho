@@ -65,6 +65,14 @@ class IdentitySessionService(
         return AuthenticatedPrincipal(appUserId = session.user.id, devPrincipal = session.devPrincipal)
     }
 
+    /**
+     * The canonical email of the session's own user: one read by primary key. `null` for a development
+     * principal (it has no email, so nothing is read) or when the user has no email.
+     */
+    @Transactional(readOnly = true)
+    fun emailOf(principal: AuthenticatedPrincipal): String? =
+        if (principal.devPrincipal) null else appUserRepository.findById(principal.appUserId).orElse(null)?.email
+
     /** Marks the session for [rawSecret] revoked; a no-op for unknown or already revoked secrets. */
     @Transactional
     fun revokeSession(rawSecret: String) {

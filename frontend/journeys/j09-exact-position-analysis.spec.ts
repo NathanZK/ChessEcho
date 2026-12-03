@@ -339,7 +339,6 @@ test.describe('Exact-Position Analysis: agreed states without a test (G12)', () 
   const TWO = [DEFAULT_MOCK_WEAKNESS, { ...DEFAULT_MOCK_WEAKNESS, positionId: 'pos-w-2', playerColor: 'WHITE' }];
 
   test('a reload resets the filters', async ({ page }) => {
-    test.fail(true, 'Not built: filters reset on reload (F95; G12)');
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: TWO });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
     const cards = page.getByRole('button', { name: /^(Practice Position|Practice)$/ });

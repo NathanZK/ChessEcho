@@ -6,6 +6,7 @@ import {
   disconnectAccount,
   DisconnectAccountError,
   logout as apiLogout,
+  onUnauthorizedResponse,
   type AccountSummary,
   type SessionState,
 } from '@/services/api';
@@ -13,12 +14,16 @@ import {
   activeAccountStore,
   activeUsernameStore,
   clearAuthenticatedAccountState,
+  clearPersonalAddressState,
   reconcileSessionStorageOwner,
 } from '@/utils/browserStores';
 import type { AccountConnectionStatus } from '@/components/ImportGamesView';
 import { errorMessageOf } from '@/utils/errorMessage';
 
 export type AuthBroadcastMessage = { type: 'LOGOUT' };
+
+/** Why the app is in guest mode without the user having asked for it. */
+export type SessionNotice = 'expired';
 
 export type UseAccountSessionOptions = {
   onClearAccountState?: () => void;
@@ -42,8 +47,15 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
   );
   const activeAccountId = activeAccount?.id;
 
-  const [sessionStatus, setSessionStatus] = useState<SessionState['status']>('loading');
+  const [sessionStatus, setSessionStatusState] = useState<SessionState['status']>('loading');
+  const sessionStatusRef = React.useRef<SessionState['status']>('loading');
+  const setSessionStatus = React.useCallback((status: SessionState['status']) => {
+    sessionStatusRef.current = status;
+    setSessionStatusState(status);
+  }, []);
   const [sessionUserId, setSessionUserId] = useState<string | undefined>();
+  const [sessionEmail, setSessionEmail] = useState<string | undefined>();
+  const [sessionNotice, setSessionNotice] = useState<SessionNotice | undefined>();
   const [accountStatus, setAccountStatus] = useState<AccountConnectionStatus>('loading');
   const [accountError, setAccountError] = useState<string | undefined>(undefined);
   const [disconnectError, setDisconnectError] = useState<string | undefined>(undefined);
@@ -190,6 +202,8 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
 
   const clearSessionState = React.useCallback(() => {
     setSessionUserId(undefined);
+    setSessionEmail(undefined);
+    clearPersonalAddressState();
     accountRequestVersionRef.current++;
     accountOwnerIdRef.current = undefined;
     setAccountStatus('unconnected');
@@ -201,6 +215,7 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
 
   const handleLogout = React.useCallback(() => {
     clearSessionState();
+    setSessionNotice(undefined);
     setSessionStatus('unauthenticated');
     sessionGate.resolve(true);
     if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
@@ -213,7 +228,7 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
       }
     }
     void apiLogout();
-  }, [clearSessionState, sessionGate]);
+  }, [clearSessionState, sessionGate, setSessionStatus]);
 
   const handleSetUsername = React.useCallback((user: string | undefined) => {
     activeUsernameStore.set(user);
@@ -226,6 +241,7 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
       if (!active || !state) return;
       setSessionStatus(state.status);
       setSessionUserId(state.status === 'authenticated' ? state.userId : undefined);
+      setSessionEmail(state.status === 'authenticated' ? state.email : undefined);
       if (state.status === 'unauthenticated') {
         accountRequestVersionRef.current++;
         accountOwnerIdRef.current = undefined;
@@ -256,7 +272,21 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
       active = false;
       accountContextMountedRef.current = false;
     };
-  }, [loadOwnedAccounts, reconcileSessionIdentity, sessionGate]);
+  }, [loadOwnedAccounts, reconcileSessionIdentity, sessionGate, setSessionStatus]);
+
+  // A 401 on a data request made while signed in is an ended session. A guest's 401s and a deliberate sign-out
+  // (which has already left 'authenticated') never reach the notice.
+  React.useEffect(
+    () =>
+      onUnauthorizedResponse(() => {
+        if (sessionStatusRef.current !== 'authenticated') return;
+        clearSessionState();
+        setSessionStatus('unauthenticated');
+        setSessionNotice('expired');
+        sessionGate.resolve(true);
+      }),
+    [clearSessionState, sessionGate, setSessionStatus]
+  );
 
   React.useEffect(() => {
     if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
@@ -269,6 +299,7 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
         const data = event.data as Partial<AuthBroadcastMessage> | null;
         if (data && typeof data === 'object' && data.type === 'LOGOUT') {
           clearSessionState();
+          setSessionNotice(undefined);
           setSessionStatus('unauthenticated');
           sessionGate.resolve(true);
         }
@@ -283,7 +314,7 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
         // ignore close errors
       }
     };
-  }, [clearSessionState, sessionGate]);
+  }, [clearSessionState, sessionGate, setSessionStatus]);
 
   const connectedAccount =
     sessionStatus === 'authenticated' && accountStatus === 'connected' ? activeAccount : undefined;
@@ -295,6 +326,9 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
   return {
     sessionStatus,
     sessionUserId,
+    sessionEmail,
+    sessionNotice,
+    dismissSessionNotice: () => setSessionNotice(undefined),
     accountStatus,
     accountError,
     disconnectError,

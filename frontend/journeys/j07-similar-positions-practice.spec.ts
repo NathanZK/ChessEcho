@@ -332,7 +332,6 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   });
 
   test('signing out clears the results and the typed position', async ({ page }) => {
-    test.fail(true, 'Not built: results cleared when the account changes (F143)');
     await setupJourneyApiMocks(page, { authenticated: true, similarPositions: [DEFAULT_MOCK_SIMILAR_POSITION] });
     await page.goto('/#similar-positions', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Sicilian Defense' }).click();

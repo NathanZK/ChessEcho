@@ -23,6 +23,7 @@ interface HeaderProps {
   activeTab: TabType;
   setActiveTab: (tab: TabType) => void;
   username?: string;
+  email?: string;
   connectedAccount?: AccountSummary;
   weaknessCount?: number;
   onDisconnect?: () => void;
@@ -36,6 +37,7 @@ export const Header: React.FC<HeaderProps> = ({
   activeTab,
   setActiveTab,
   username,
+  email,
   connectedAccount,
   weaknessCount = 0,
   onDisconnect,
@@ -426,6 +428,8 @@ export const Header: React.FC<HeaderProps> = ({
           )}
 
           <HeaderAccountStatus
+            activeTab={activeTab}
+            email={email}
             sessionStatus={sessionStatus}
             accountStatus={accountStatus}
             connectedAccount={connectedAccount}

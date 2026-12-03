@@ -78,6 +78,39 @@ class SessionControllerTest {
     }
 
     @Test
+    fun `GET me returns the session user's canonical email for the session user`() {
+        val userId = UUID.randomUUID()
+        whenever(identitySessionService.resolveSession("good-secret"))
+            .thenReturn(AuthenticatedPrincipal(appUserId = userId, devPrincipal = false))
+        whenever(identitySessionService.emailOf(AuthenticatedPrincipal(appUserId = userId, devPrincipal = false)))
+            .thenReturn("alice@example.com")
+
+        mockMvc
+            .get("/api/me") {
+                cookie(Cookie(sessionCookieName, "good-secret"))
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.userId") { value(userId.toString()) }
+                jsonPath("$.email") { value("alice@example.com") }
+            }
+    }
+
+    @Test
+    fun `GET me for a development principal succeeds with a null email`() {
+        val userId = UUID.randomUUID()
+        whenever(identitySessionService.resolveSession("dev-secret"))
+            .thenReturn(AuthenticatedPrincipal(appUserId = userId, devPrincipal = true))
+
+        mockMvc
+            .get("/api/me") {
+                cookie(Cookie(sessionCookieName, "dev-secret"))
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.email") { value(null) }
+            }
+    }
+
+    @Test
     fun `GET me returns 401 when no valid session is present`() {
         mockMvc.get("/api/me").andExpect {
             status { isUnauthorized() }

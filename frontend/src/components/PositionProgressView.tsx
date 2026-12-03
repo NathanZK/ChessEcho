@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { authPageHrefForTab } from '@/utils/postAuthRedirect';
 import {
   ProgressChart,
   chartMeasurements,
@@ -286,7 +287,7 @@ export function PositionProgressView({
                 Position progress is private to your account.
               </p>
               <a
-                href="/login"
+                href={authPageHrefForTab('/login', 'weakness-analysis')}
                 className="inline-flex px-4 py-2 bg-primary hover:bg-primary-container text-on-primary-container text-caption font-bold rounded-xl border border-outline-variant transition"
               >
                 Sign in

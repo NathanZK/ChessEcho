@@ -86,7 +86,7 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
     await page.getByRole('button', { name: /Create account/i }).click();
 
     // 5. Verify redirection to home and authenticated status
-    await page.waitForURL('/');
+    await page.waitForURL('/#import');
     await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible();
   });
 
@@ -109,7 +109,7 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
     await page.getByLabel(/^Password/i).fill('password123');
     await page.getByRole('button', { name: /Sign in/i }).click();
 
-    await page.waitForURL('/');
+    await page.waitForURL('/#weaknesses');
     const signOutButton = page.getByRole('button', { name: /Sign out/i });
     await expect(signOutButton).toBeVisible();
 
@@ -166,7 +166,6 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
   });
 
   test('F160: signing in returns to the tab you came from', async ({ page }) => {
-    test.fail(true, 'Not built: the return tab carried through sign-in (F160)');
     await setupJourneyApiMocks(page, { authenticated: false });
     await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
     await page.getByRole('link', { name: /Sign In/i }).click();
@@ -176,7 +175,6 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
   });
 
   test('F160: a direct sign-in lands on the Weakness Library and a new account on Import', async ({ page }) => {
-    test.fail(true, 'Not built: default landing tabs after sign-in and registration (F160)');
     await setupJourneyApiMocks(page, { authenticated: false });
     await page.goto('/login');
     await submitLogin(page);
@@ -199,7 +197,6 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
   });
 
   test('F161: a rejected password, a used email and too many attempts read in plain words', async ({ page }) => {
-    test.fail(true, 'Not built: plain messages in one style (F161)');
     await setupJourneyApiMocks(page, { authenticated: false });
     await page.goto('/register');
     await expect(page.locator('form')).toHaveAttribute('novalidate', '');
@@ -208,20 +205,80 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
 
     await refuse(page, 'register', 400, 'VALIDATION_ERROR', ['password: size must be between 8 and 200']);
     await page.getByRole('button', { name: /Create account/i }).click();
-    await expect.soft(page.getByRole('alert'), 'short password').toHaveText('Use at least 8 characters.');
+    await expect.soft(page.locator('main [role="alert"]'), 'short password').toHaveText('Use at least 8 characters.');
 
     await refuse(page, 'register', 409, 'REGISTRATION_CONFLICT', ['Email is already registered']);
     await page.getByRole('button', { name: /Create account/i }).click();
-    await expect.soft(page.getByRole('alert'), 'used email').toContainText('That email is already registered. Sign in instead.');
-    await expect.soft(page.getByRole('alert').getByRole('link', { name: 'Sign in' }), 'sign in link').toBeVisible();
+    await expect.soft(page.locator('main [role="alert"]'), 'used email').toContainText('That email is already registered. Sign in instead.');
+    await expect.soft(page.locator('main [role="alert"]').getByRole('link', { name: 'Sign in' }), 'sign in link').toBeVisible();
 
     await refuse(page, 'register', 429, 'TOO_MANY_AUTH_ATTEMPTS', ['Too many attempts; try again later']);
     await page.getByRole('button', { name: /Create account/i }).click();
-    await expect.soft(page.getByRole('alert'), 'rate limit').toHaveText('Too many attempts. Wait a few minutes and try again.');
+    await expect.soft(page.locator('main [role="alert"]'), 'rate limit').toHaveText('Too many attempts. Wait a few minutes and try again.');
+  });
+
+  test('F161: a malformed email reads in plain words, with no browser bubble', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: false });
+    await page.goto('/register');
+    await page.getByLabel(/Email/i).fill('player@');
+    await page.getByLabel(/^Password/i).fill('password123');
+    await page.getByRole('button', { name: /Create account/i }).click();
+    await expect(page.locator('main [role="alert"]')).toHaveText('Enter a valid email address.');
+    await expect(page).toHaveURL(/\/register$/);
+    await page.getByLabel(/Email/i).fill('player@example.com');
+    await page.getByLabel(/^Password/i).fill('short');
+    await page.getByRole('button', { name: /Create account/i }).click();
+    await expect(page.locator('main [role="alert"]')).toHaveText('Use at least 8 characters.');
+  });
+
+  test('F161: a wrong password reads "Invalid email or password."', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: false });
+    await page.goto('/login');
+    await page.getByLabel(/Email/i).fill('invalid@example.com');
+    await page.getByLabel(/^Password/i).fill('wrongpass');
+    await page.getByRole('button', { name: /^Sign in$/ }).click();
+    await expect(page.locator('main [role="alert"]')).toHaveText('Invalid email or password.');
+  });
+
+  test('F160: opening / with no tab in the address lands on the Weakness Library, whatever was open before', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true });
+    await page.goto('/#import', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible();
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { name: /Weakness Library/i }).first()).toBeVisible();
+  });
+
+  test('F164: a first visit as a guest and a deliberate Sign out show no signed-out notice', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: false });
+    await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible();
+    await expect(page.getByText('You were signed out. Sign in to continue.')).toHaveCount(0);
+
+    await setupJourneyApiMocks(page, { authenticated: true });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /Sign out/i }).click();
+    await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible();
+    await page.getByRole('button', { name: 'My Games' }).click();
+    await expect(page.getByText('You were signed out. Sign in to continue.')).toHaveCount(0);
+  });
+
+  test('F163: the header email is shortened and its tooltip carries the full address', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true, accounts: [] });
+    await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('header').getByTitle('player@example.com')).toHaveText('player@example.com');
+  });
+
+  test('F168: signing out leaves no position or search in the address', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true });
+    await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible();
+    await page.evaluate(() => window.history.replaceState(null, '', '/?position=8%2F8%2F8%2F8%2F8%2F8%2F8%2F8#weaknesses'));
+    await page.getByRole('button', { name: /Sign out/i }).click();
+    await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible();
+    expect(new URL(page.url()).search).toBe('');
   });
 
   test('F162: a signed-in user opening /login or /register is sent into the app', async ({ page }) => {
-    test.fail(true, 'Not built: signed-in redirect from /login and /register (F162)');
     await setupJourneyApiMocks(page, { authenticated: true });
     for (const path of ['/login', '/register']) {
       await page.goto(path);
@@ -230,25 +287,23 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
   });
 
   test('F163: the header shows who is signed in', async ({ page }) => {
-    test.fail(true, 'Not built: the email beside Sign out (F163; backend #909)');
     await setupJourneyApiMocks(page, { authenticated: true, accounts: [] });
     await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('header')).toContainText('player@example.com');
   });
 
   test('F164: an expired session says so and drops to guest mode', async ({ page }) => {
-    test.fail(true, 'Not built: the signed-out notice (F164)');
     const mocks = await setupJourneyApiMocks(page, { authenticated: true });
     await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible();
     mocks.setAuthenticated(false);
     await page.getByRole('button', { name: 'My Games' }).click();
     await expect(page.getByText('You were signed out. Sign in to continue.')).toBeVisible();
-    await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible();
+    await expect(page.getByTestId('page-container').getByRole('link', { name: /Sign in/i })).toBeVisible();
+    await expect(page.locator('header').getByRole('link', { name: /Sign In/i })).toBeVisible();
   });
 
   test('F165: an unreachable backend says so, and Sign In and Register stay', async ({ page }) => {
-    test.fail(true, 'Not built: the quiet unreachable-backend line (F165)');
     await page.route('**/api/**', (route) => route.abort('connectionrefused'));
     await page.goto('/');
     await expect(page.getByText("Can't reach ChessProbe right now.")).toBeVisible();
@@ -257,12 +312,17 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
   });
 
   // F168: nothing that identifies a person or their data survives sign-out or a change of user.
-  const PERSONAL_KEYS = ['chessecho_username', 'chessecho_active_account', 'chessecho_active_job', 'chessecho_puzzle_id'];
+  const PERSONAL_KEYS = [
+    'chessecho_username',
+    'chessecho_active_account',
+    'chessecho_active_job',
+    'chessecho_puzzle_id',
+    'chessecho_game_analysis_return',
+  ];
   const personalKeysLeft = (page: import('@playwright/test').Page) =>
     page.evaluate((keys) => keys.filter((k) => localStorage.getItem(k) !== null), PERSONAL_KEYS);
 
   test('F168, F181: signing out clears personal browser data and keeps only sound', async ({ page }) => {
-    test.fail(true, 'Not built: the practice position id cleared, and filters and the last tab not stored (F168, F181)');
     await setupJourneyApiMocks(page, { authenticated: true });
     await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible();
@@ -283,7 +343,6 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
   });
 
   test('F168: a different user signing in on the same browser inherits nothing', async ({ page }) => {
-    test.fail(true, 'Not built: the practice position id cleared with the rest of the personal data (F168)');
     await page.addInitScript(() => {
       localStorage.setItem('chessecho_session_user', 'someone-else');
       localStorage.setItem('chessecho_username', 'someone-else-name');

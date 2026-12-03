@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { StatusBanner } from './StatusBanner';
 import { SectionHeader } from './SectionHeader';
 import { SimilarPositionCard } from './SimilarPositionCard';
@@ -10,10 +10,7 @@ import {
   fetchSimilarPositions,
 } from '../services/api';
 import { parseFenInput, SAMPLE_POSITIONS } from '../utils/positionImport';
-import {
-  similaritySettingsStore,
-  DEFAULT_SIMILARITY_ALPHA,
-} from '../utils/browserStores';
+import { DEFAULT_SIMILARITY_ALPHA } from '../utils/browserStores';
 import { StructuralAlphaControl } from './StructuralAlphaControl';
 import type { PositionExplorationStart } from './ExplorePositionModal';
 
@@ -56,14 +53,7 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
   const [retrievalMode, setRetrievalMode] = useState<'STRUCTURAL' | 'DYNAMIC'>(
     initialSnapshot?.mode ?? 'STRUCTURAL'
   );
-  const similaritySettings = useSyncExternalStore(
-    similaritySettingsStore.subscribe,
-    similaritySettingsStore.getSnapshot,
-    similaritySettingsStore.getServerSnapshot
-  );
-  const [alpha, setAlpha] = useState<number>(
-    initialSnapshot?.alpha ?? similaritySettings.alpha ?? DEFAULT_SIMILARITY_ALPHA
-  );
+  const [alpha, setAlpha] = useState<number>(initialSnapshot?.alpha ?? DEFAULT_SIMILARITY_ALPHA);
   const [inputError, setInputError] = useState<string | null>(null);
   const [incompletePiecePlacement, setIncompletePiecePlacement] = useState<string | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -88,7 +78,7 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
     activeAccountId: connectedAccount?.id ?? guestUsername ?? null,
     limit: initialSnapshot?.limit ?? DEFAULT_LIMIT,
     mode: initialSnapshot?.mode ?? 'STRUCTURAL',
-    alpha: initialSnapshot?.alpha ?? similaritySettings.alpha ?? DEFAULT_SIMILARITY_ALPHA,
+    alpha: initialSnapshot?.alpha ?? DEFAULT_SIMILARITY_ALPHA,
   });
 
   useEffect(() => {
@@ -203,7 +193,6 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
 
   const handleAlphaChange = (newAlpha: number) => {
     setAlpha(newAlpha);
-    similaritySettingsStore.set({ alpha: newAlpha });
     const updatedSnapshot: SimilarPositionsReturnSnapshot = {
       ...latestSnapshotRef.current,
       alpha: newAlpha,

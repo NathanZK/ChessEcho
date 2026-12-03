@@ -43,6 +43,7 @@ const mock7Weaknesses: api.WeaknessResponse[] = Array.from({ length: 7 }, (_, i)
 describe('Issues 1 to 8 Frontend Regression Tests', () => {
   beforeEach(() => {
     localStorage.clear();
+    window.history.replaceState(null, '', '#puzzles');
     vi.restoreAllMocks();
     activeTabStore.set('puzzles');
   });
@@ -128,79 +129,6 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
     expect(screen.getByRole('button', { name: /Hint/i })).toBeDisabled();
   });
 
-  it('ISSUE 3 — Eval-loss threshold persists across page reloads and handles missing/malformed localStorage', async () => {
-    const fetchWeaknessesSpy = vi.spyOn(api, 'fetchWeaknesses').mockResolvedValue([]);
-    vi.spyOn(api, 'fetchPuzzles').mockResolvedValue([]);
-
-    // 1. Initial visit with no stored value -> UI defaults to 0.8
-    localStorage.removeItem('chessecho_min_eval_loss');
-    localStorage.setItem('chessecho_username', 'testuser');
-    window.location.hash = '#weakness-analysis';
-    activeTabStore.set('weakness-analysis');
-
-    const { unmount: unmount1 } = render(<Home />);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Exact-Position Analysis|Recurring Weakness Library/)).toBeInTheDocument();
-    });
-
-    const selectEl1 = screen.getByLabelText('Filter by Threshold') as HTMLSelectElement;
-    expect(Number(selectEl1.value)).toBe(0.8);
-
-    // 2. Change UI select to 0.5 -> localStorage updates
-    await act(async () => {
-      fireEvent.change(selectEl1, { target: { value: '0.5' } });
-    });
-
-    expect(localStorage.getItem('chessecho_min_eval_loss')).toBe('0.5');
-
-    // Unmount to simulate page unload
-    unmount1();
-
-    // 3. Fresh remount / simulated page reload -> UI initializes to 0.5 and fetches API with 0.5
-    fetchWeaknessesSpy.mockClear();
-    window.location.hash = '#weakness-analysis';
-    activeTabStore.set('weakness-analysis');
-    const { unmount: unmount2 } = render(<Home />);
-
-    await waitFor(() => {
-      expect(fetchWeaknessesSpy).toHaveBeenCalledWith(
-        'testuser',
-        'CHESS_COM',
-        'BOTH',
-        0.5,
-        expect.any(Number),
-        0,
-        expect.any(Number)
-      );
-    });
-
-    const selectEl2 = screen.getByLabelText('Filter by Threshold') as HTMLSelectElement;
-    expect(Number(selectEl2.value)).toBe(0.5);
-
-    unmount2();
-
-    // 4. Malformed localStorage value -> safely falls back to 0.8
-    localStorage.setItem('chessecho_min_eval_loss', 'invalid_val');
-    fetchWeaknessesSpy.mockClear();
-    window.location.hash = '#weakness-analysis';
-    activeTabStore.set('weakness-analysis');
-
-    render(<Home />);
-
-    await waitFor(() => {
-      expect(fetchWeaknessesSpy).toHaveBeenCalledWith(
-        'testuser',
-        'CHESS_COM',
-        'BOTH',
-        0.8,
-        expect.any(Number),
-        0,
-        expect.any(Number)
-      );
-    });
-  });
-
   it('ISSUE 4 — Browser back button uses window.history.pushState when changing tabs', async () => {
     const pushStateSpy = vi.spyOn(window.history, 'pushState');
 
@@ -217,7 +145,7 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
     expect(pushStateSpy).toHaveBeenCalledWith(null, '', '#weaknesses');
   });
 
-  it('ISSUE 6 — Player color filter in Weakness Library persists across tab navigation', async () => {
+  it('ISSUE 6 — Player color filter in Weakness Library stays across tab navigation', async () => {
     vi.spyOn(api, 'fetchWeaknesses').mockResolvedValue(mock7Weaknesses);
 
     await act(async () => {
@@ -242,8 +170,6 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
       fireEvent.click(blackFilterBtn);
     });
 
-    expect(localStorage.getItem('chessecho_weakness_color_filter')).toBe('BLACK');
-
     // Switch to Puzzles and back
     const puzzlesTabBtn = screen.getByRole('button', { name: /Practice Puzzles/i });
     await act(async () => {
@@ -256,57 +182,6 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
     fireEvent.click(analysisItem);
 
     expect(screen.getByRole('button', { name: 'Black' })).toHaveClass('text-primary');
-  });
-
-  it('ISSUE 7 — Next puzzle maintains Black player-color filter', async () => {
-    const blackPuzzle1: Puzzle = {
-      puzzleId: 'black-1',
-      fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
-      playerColor: 'BLACK',
-      targetMove: 'e5',
-      openingTitle: 'Black Weakness 1',
-      acceptableMoves: [],
-      movesPlayed: [],
-      priority: 10,
-      timesReached: 5,
-      mistakeCount: 3,
-      mistakeRate: 60,
-      gameUrls: [],
-      evalCp: 35,
-    };
-
-    const blackPuzzle2: Puzzle = {
-      puzzleId: 'black-2',
-      fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2',
-      playerColor: 'BLACK',
-      targetMove: 'Nc6',
-      openingTitle: 'Black Weakness 2',
-      acceptableMoves: [],
-      movesPlayed: [],
-      priority: 9,
-      timesReached: 5,
-      mistakeCount: 3,
-      mistakeRate: 60,
-      gameUrls: [],
-      evalCp: 35,
-    };
-
-    vi.spyOn(api, 'fetchPuzzles').mockResolvedValue([blackPuzzle1, blackPuzzle2]);
-
-    localStorage.setItem('chessecho_username', 'testuser');
-    window.location.hash = '#weakness-analysis';
-    activeTabStore.set('weakness-analysis');
-    await act(async () => {
-      render(<Home />);
-    });
-
-    // Set filter to Black
-    const blackFilterBtn = screen.getByRole('button', { name: /Black/i });
-    await act(async () => {
-      fireEvent.click(blackFilterBtn);
-    });
-
-    expect(localStorage.getItem('chessecho_puzzle_color_filter')).toBe('BLACK');
   });
 
   it('ISSUE 8 — PuzzleFeedbackPanel presents Your Past Decisions without trap terminology', () => {
@@ -396,7 +271,7 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
     expect(screen.queryByText(/Qh4 \(5 games\)/i)).toBeNull();
   });
 
-  it('NEW ISSUE 2 — Threshold persists across both tab navigation (Flow A) and refresh (Flow B)', async () => {
+  it('NEW ISSUE 2 — Threshold stays across tab navigation', async () => {
     vi.spyOn(api, 'fetchWeaknesses').mockResolvedValue([]);
     vi.spyOn(api, 'fetchPuzzles').mockResolvedValue([]);
 
@@ -404,7 +279,7 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
     window.location.hash = '#weakness-analysis';
     activeTabStore.set('weakness-analysis');
 
-    const { unmount } = render(<Home />);
+    render(<Home />);
 
     await waitFor(() => {
       expect(screen.getByText(/Exact-Position Analysis|Recurring Weakness Library/)).toBeInTheDocument();
@@ -416,9 +291,7 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
       fireEvent.change(selectEl, { target: { value: '0.5' } });
     });
 
-    expect(localStorage.getItem('chessecho_min_eval_loss')).toBe('0.5');
-
-    // 2. Flow A: Navigate to Puzzles tab then return to Weaknesses tab
+    // 2. Navigate to Puzzles tab then return to Weaknesses tab
     const puzzlesTabBtn = screen.getByRole('button', { name: /Practice Puzzles/i });
     await act(async () => {
       fireEvent.click(puzzlesTabBtn);
@@ -432,19 +305,6 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
     // Verify threshold is STILL 0.5 after tab navigation
     const selectElAfterNav = screen.getByLabelText('Filter by Threshold') as HTMLSelectElement;
     expect(Number(selectElAfterNav.value)).toBe(0.5);
-
-    unmount();
-
-    // 3. Flow B: Refresh simulation (remount) -> threshold is STILL 0.5
-    window.location.hash = '#weakness-analysis';
-    activeTabStore.set('weakness-analysis');
-    render(<Home />);
-    await waitFor(() => {
-      expect(screen.getByText(/Exact-Position Analysis|Recurring Weakness Library/)).toBeInTheDocument();
-    });
-
-    const selectElAfterRefresh = screen.getByLabelText('Filter by Threshold') as HTMLSelectElement;
-    expect(Number(selectElAfterRefresh.value)).toBe(0.5);
   });
 
   it('NEW ISSUE 3 — Previous Puzzle button traverses backwards and wraps around 1 <- 7', async () => {
@@ -467,7 +327,7 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
     vi.spyOn(api, 'fetchPuzzles').mockResolvedValue(mockPuzzles);
 
     localStorage.setItem('chessecho_username', 'testuser');
-    window.location.hash = '#puzzles';
+    window.history.replaceState(null, '', '#puzzles');
 
     await act(async () => {
       render(<Home />);
@@ -499,95 +359,5 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
     });
 
     expect(screen.getByText('Puzzle 7')).toBeInTheDocument();
-  });
-
-  it('NEW ISSUE 4 — minMistakeCount & minEvalLoss FIRST API call after fresh mount receives persisted values and handles malformed localStorage', async () => {
-    const fetchWeaknessesSpy = vi.spyOn(api, 'fetchWeaknesses').mockResolvedValue([]);
-    const fetchPuzzlesSpy = vi.spyOn(api, 'fetchPuzzles').mockResolvedValue([]);
-
-    localStorage.setItem('chessecho_username', 'testuser');
-    window.location.hash = '#weakness-analysis';
-    activeTabStore.set('weakness-analysis');
-
-    const { unmount: unmount1 } = render(<Home />);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Exact-Position Analysis|Recurring Weakness Library/)).toBeInTheDocument();
-    });
-
-    // 1. Change Min Eval Loss to 0.5 and Min Mistakes to 5 in Weaknesses tab
-    const evalLossSelect = screen.getByLabelText('Filter by Threshold') as HTMLSelectElement;
-    const minMistakesSelect = screen.getByLabelText('Filter by Min Mistakes') as HTMLSelectElement;
-
-    await act(async () => {
-      fireEvent.change(evalLossSelect, { target: { value: '0.5' } });
-      fireEvent.change(minMistakesSelect, { target: { value: '5' } });
-    });
-
-    expect(localStorage.getItem('chessecho_min_eval_loss')).toBe('0.5');
-    expect(localStorage.getItem('chessecho_min_mistake_count')).toBe('5');
-
-    // 2. Tab Navigation: Navigate to Puzzles tab and back to Weaknesses
-    const puzzlesTabBtn = screen.getByRole('button', { name: /Practice Puzzles/i });
-    await act(async () => {
-      fireEvent.click(puzzlesTabBtn);
-    });
-
-    const toolsBtn = screen.getByRole('button', { name: /^Explore \/ Tools$/i });
-    fireEvent.click(toolsBtn);
-    const analysisItem = await screen.findByRole('menuitem', { name: /Exact-Position Analysis/i });
-    fireEvent.click(analysisItem);
-
-    const evalLossSelectAfterNav = screen.getByLabelText('Filter by Threshold') as HTMLSelectElement;
-    const minMistakesSelectAfterNav = screen.getByLabelText('Filter by Min Mistakes') as HTMLSelectElement;
-    expect(Number(evalLossSelectAfterNav.value)).toBe(0.5);
-    expect(Number(minMistakesSelectAfterNav.value)).toBe(5);
-
-    unmount1();
-
-    // 3. Fresh Page Mount Simulation: Verify FIRST API call uses persisted 0.5 and 5
-    fetchWeaknessesSpy.mockClear();
-    fetchPuzzlesSpy.mockClear();
-    window.location.hash = '#weakness-analysis';
-    activeTabStore.set('weakness-analysis');
-
-    const { unmount: unmount2 } = render(<Home />);
-
-    await waitFor(() => {
-      expect(fetchWeaknessesSpy).toHaveBeenCalled();
-    });
-
-    // Verify VERY FIRST call receives minEvalLoss = 0.5 and minMistakeCount = 5
-    const firstCallArgs = fetchWeaknessesSpy.mock.calls[0];
-    expect(firstCallArgs[3]).toBe(0.5); // minEvalLoss
-    expect(firstCallArgs[4]).toBe(5);   // minMistakeCount
-
-    // Verify NO call ever used default 0.8 or 3
-    const hasDefaultCalls = fetchWeaknessesSpy.mock.calls.some(
-      (args) => args[3] === 0.8 || args[4] === 3
-    );
-    expect(hasDefaultCalls).toBe(false);
-
-    const evalLossSelectAfterRefresh = screen.getByLabelText('Filter by Threshold') as HTMLSelectElement;
-    const minMistakesSelectAfterRefresh = screen.getByLabelText('Filter by Min Mistakes') as HTMLSelectElement;
-    expect(Number(evalLossSelectAfterRefresh.value)).toBe(0.5);
-    expect(Number(minMistakesSelectAfterRefresh.value)).toBe(5);
-
-    unmount2();
-
-    // 4. Malformed localStorage handling -> safely falls back to defaults 0.8 and 3
-    localStorage.setItem('chessecho_min_eval_loss', 'invalid_eval');
-    localStorage.setItem('chessecho_min_mistake_count', 'invalid_mistakes');
-    fetchWeaknessesSpy.mockClear();
-
-    render(<Home />);
-
-    await waitFor(() => {
-      expect(fetchWeaknessesSpy).toHaveBeenCalled();
-    });
-
-    const malformedCallArgs = fetchWeaknessesSpy.mock.calls[0];
-    expect(malformedCallArgs[3]).toBe(0.8); // default minEvalLoss
-    expect(malformedCallArgs[4]).toBe(3);   // default minMistakeCount
   });
 });

@@ -65,7 +65,7 @@ async function start(mode: 'Stopwatch' | 'Countdown') {
 describe('Timed Training sound transitions in the production page', () => {
   beforeEach(() => {
     localStorage.clear();
-    window.location.hash = '';
+    window.history.replaceState(null, '', '#puzzles');
     vi.clearAllMocks();
     played = [];
     rejectPlayback = false;

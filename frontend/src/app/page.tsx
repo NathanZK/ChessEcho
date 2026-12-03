@@ -3,6 +3,8 @@
 import React, { useState, useSyncExternalStore } from 'react';
 import { Header, TabType } from '@/components/Header';
 import { PageContainer } from '@/components/PageContainer';
+import { StatusBanner } from '@/components/StatusBanner';
+import { authPageHrefForTab } from '@/utils/postAuthRedirect';
 import type { PositionExplorationStart } from '@/components/ExplorePositionModal';
 import {
   PracticePuzzlesView,
@@ -30,7 +32,6 @@ import { useAccountSession } from '@/hooks/useAccountSession';
 import {
   activeTabStore,
   activeJobStore,
-  puzzleSettingsStore,
   gameAnalysisReturnStore,
   type GameAnalysisReturnSnapshot,
 } from '@/utils/browserStores';
@@ -64,6 +65,8 @@ export default function Home() {
 
   const [activeJobStatus, setActiveJobStatus] = useState<JobStatusResponse | null>(null);
   const [weaknessRefreshKey, setWeaknessRefreshKey] = useState<number>(0);
+  // Bumped whenever account state is cleared, so views holding a person's typed-in or searched data start fresh.
+  const [accountEpoch, setAccountEpoch] = useState<number>(0);
   const prevJobRef = React.useRef<JobStatusResponse | null>(null);
 
   const clearLiveJobState = React.useCallback(() => {
@@ -101,6 +104,7 @@ export default function Home() {
     setGameAnalysisSnapshot(null);
     gameAnalysisReturnStore.set(null);
     setWeaknessRefreshKey((key) => key + 1);
+    setAccountEpoch((epoch) => epoch + 1);
   }, [clearLiveJobState]);
 
   const session = useAccountSession({ onClearAccountState });
@@ -150,50 +154,26 @@ export default function Home() {
     session.handleSetUsername(user);
   };
 
-  // Browser filter settings restore
-  const settings = useSyncExternalStore(
-    puzzleSettingsStore.subscribe,
-    puzzleSettingsStore.getSnapshot,
-    puzzleSettingsStore.getServerSnapshot
-  );
-  const [appliedSettings, setAppliedSettings] = useState(puzzleSettingsStore.getServerSnapshot);
+  // Filters and thresholds live in memory only: they last while the app is open and are never stored.
   const [minEvalLoss, setMinEvalLoss] = useState<number>(DEFAULT_EVAL_LOSS_THRESHOLD);
   const [minMistakeCount, setMinMistakeCount] = useState<number>(3);
   const [puzzleColorFilter, setPuzzleColorFilter] = useState<'BOTH' | 'WHITE' | 'BLACK'>('BOTH');
   const [weaknessClusterSnapshot, setWeaknessClusterSnapshot] = useState<LibraryPracticeContext | null>(null);
 
-  if (appliedSettings !== settings) {
-    setAppliedSettings(settings);
-    setPuzzleColorFilter(settings.colorFilter);
-    setMinEvalLoss(settings.minEvalLoss);
-    setMinMistakeCount(settings.minMistakeCount);
-  }
-
   const handleMinEvalLossChange = (val: number) => {
     practiceActionsRef.current?.invalidatePuzzleRequests();
     setMinEvalLoss(val);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('chessecho_min_eval_loss', String(val));
-    }
   };
 
   const handleMinMistakeCountChange = (val: number) => {
     practiceActionsRef.current?.invalidatePuzzleRequests();
     setMinMistakeCount(val);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('chessecho_min_mistake_count', String(val));
-    }
   };
 
   const handleColorFilterChange = (color: ColorFilter | 'ALL') => {
     const normalized: ColorFilter = color === 'ALL' ? 'BOTH' : color;
     practiceActionsRef.current?.invalidatePuzzleRequests();
     setPuzzleColorFilter(normalized);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('chessecho_puzzle_color_filter', normalized);
-      const weaknessColor = normalized === 'BOTH' ? 'ALL' : normalized;
-      localStorage.setItem('chessecho_weakness_color_filter', weaknessColor);
-    }
   };
 
   const handleExplorePosition = (position: PositionExplorationStart): boolean => {
@@ -352,6 +332,7 @@ export default function Home() {
         setActiveTab={changeTab}
         onExplorePosition={handleExplorePosition}
         username={session.displayedUsername}
+        email={session.sessionEmail}
         connectedAccount={session.connectedAccount}
         weaknessCount={weaknessCount}
         onDisconnect={session.handleLogout}
@@ -372,6 +353,20 @@ export default function Home() {
         }`}
       >
         <PageContainer>
+          {session.sessionNotice === 'expired' && (
+            <StatusBanner
+              variant="warning"
+              message="You were signed out. Sign in to continue."
+              action={{ label: 'Sign in', href: authPageHrefForTab('/login', activeTab) }}
+              onDismiss={session.dismissSessionNotice}
+              className="mb-4"
+            />
+          )}
+          {session.sessionStatus === 'error' && (
+            <p role="status" className="mb-4 text-caption text-on-surface-variant">
+              Can&apos;t reach ChessProbe right now.
+            </p>
+          )}
           {/* TAB 1: PRACTICE PUZZLES */}
           <PracticePuzzlesView
             hidden={activeTab !== 'puzzles'}
@@ -462,6 +457,7 @@ export default function Home() {
           {(activeTab === 'long-decisions' || hasLongDecisionReturnContext) && (
             <div hidden={activeTab !== 'long-decisions'}>
               <LongDecisionsView
+                key={accountEpoch}
                 accountId={session.connectedAccount?.id}
                 sessionStatus={session.sessionStatus}
                 accountStatus={session.accountStatus}
@@ -475,6 +471,7 @@ export default function Home() {
           {(activeTab === 'similar-positions' || hasSimilarPositionsReturnContext) && (
             <div hidden={activeTab !== 'similar-positions'}>
               <SimilarPositionsView
+                key={accountEpoch}
                 connectedAccount={session.connectedAccount}
                 guestUsername={
                   !session.connectedAccount
@@ -491,6 +488,7 @@ export default function Home() {
           {(activeTab === 'game-analysis' || hasGameAnalysisReturnContext) && (
             <div hidden={activeTab !== 'game-analysis'}>
               <GameAnalysisView
+                key={accountEpoch}
                 sessionStatus={session.sessionStatus}
                 initialGameId={gameAnalysisSnapshot?.gameId || undefined}
                 initialPlyNumber={gameAnalysisSnapshot?.plyNumber}

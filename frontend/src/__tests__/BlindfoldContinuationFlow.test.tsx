@@ -159,7 +159,7 @@ describe('Blindfold continuation flow', () => {
     continuationService.clear();
     moveEvaluationService.clear();
     localStorage.clear();
-    window.location.hash = '';
+    window.history.replaceState(null, '', '#puzzles');
     localStorage.setItem('chessecho_username', 'testuser');
     vi.mocked(api.fetchPuzzleContinuation).mockImplementation(async (fen) => {
       if (fen === SOLVED_FEN || fen === WRONG_FEN) return continuationReply(fen, 'Nf3');

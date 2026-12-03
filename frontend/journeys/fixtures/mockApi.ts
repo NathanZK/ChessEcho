@@ -347,10 +347,43 @@ export interface JourneyRoutablePage {
   ) => Promise<unknown> | void;
 }
 
+const HYDRATION_WAIT_PATCHED = Symbol('journeyHydrationWaitPatched');
+
+/**
+ * Resolves once React has attached to the page's first control. The server already renders the default tab, so
+ * without this a test can click before the page is interactive and the click is lost.
+ */
+async function waitForHydration(page: Page): Promise<void> {
+  await page
+    .waitForFunction(
+      () => {
+        const control = document.querySelector('header button, main button, main input, main a');
+        return !control || Object.keys(control).some((key) => key.startsWith('__reactProps'));
+      },
+      null,
+      { timeout: 5_000 }
+    )
+    .catch(() => undefined);
+}
+
+/** Makes every `page.goto` on a mocked page wait for hydration. */
+function waitForHydrationAfterGoto(page: Page): void {
+  const patchable = page as Page & { [HYDRATION_WAIT_PATCHED]?: boolean };
+  if (patchable[HYDRATION_WAIT_PATCHED] || typeof page.goto !== 'function') return;
+  patchable[HYDRATION_WAIT_PATCHED] = true;
+  const goto = page.goto.bind(page);
+  page.goto = (async (url: string, gotoOptions?: Parameters<Page['goto']>[1]) => {
+    const response = await goto(url, gotoOptions);
+    await waitForHydration(page);
+    return response;
+  }) as Page['goto'];
+}
+
 export async function setupJourneyApiMocks(
   page: Page | JourneyRoutablePage,
   options: MockOptions = {}
 ): Promise<JourneyMockHandle> {
+  waitForHydrationAfterGoto(page as Page);
   const {
     authenticated = false,
     accounts = authenticated ? [DEFAULT_MOCK_ACCOUNT] : [],
@@ -816,6 +849,15 @@ export async function setupJourneyApiMocks(
   });
 
   await page.route(/\/api\/games(\?.*)?$/, async (route) => {
+    // A request for an owned account is answered only to a signed-in user, as the real backend does.
+    if (!currentAuthenticated && new URL(route.request().url()).searchParams.has('accountId')) {
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'UNAUTHENTICATED', details: ['Authentication required'] }),
+      });
+      return;
+    }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

@@ -6,7 +6,9 @@ export interface StatusBannerProps {
   title?: string;
   action?: {
     label: string;
-    onClick: () => void;
+    onClick?: () => void;
+    /** A link instead of a button, for an action that leaves the page (for example Sign in). */
+    href?: string;
   };
   onDismiss?: () => void;
   className?: string;
@@ -77,13 +79,22 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
           )}
         </div>
         {action && (
-          <button
-            type="button"
-            onClick={action.onClick}
-            className="px-4 py-2 bg-amber-800/80 hover:bg-amber-700 text-amber-100 text-caption font-semibold rounded-lg transition cursor-pointer"
-          >
-            {action.label}
-          </button>
+          action.href ? (
+            <a
+              href={action.href}
+              className="inline-block px-4 py-2 bg-amber-800/80 hover:bg-amber-700 text-amber-100 text-caption font-semibold rounded-lg transition cursor-pointer"
+            >
+              {action.label}
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={action.onClick}
+              className="px-4 py-2 bg-amber-800/80 hover:bg-amber-700 text-amber-100 text-caption font-semibold rounded-lg transition cursor-pointer"
+            >
+              {action.label}
+            </button>
+          )
         )}
       </div>
     );

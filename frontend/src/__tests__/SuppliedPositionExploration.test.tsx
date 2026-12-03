@@ -86,7 +86,7 @@ describe('user-supplied position exploration', () => {
     continuationService.clear();
     moveEvaluationService.clear();
     localStorage.clear();
-    window.location.hash = '';
+    window.history.replaceState(null, '', '#puzzles');
     activeTabStore.set('puzzles');
     vi.mocked(api.fetchCurrentSession).mockResolvedValue({ status: 'unauthenticated' });
     vi.mocked(api.fetchAccounts).mockResolvedValue([]);

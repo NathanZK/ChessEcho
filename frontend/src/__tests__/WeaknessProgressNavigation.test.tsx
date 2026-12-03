@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Home from '../app/page';
 import type { AccountSummary, PositionProgressResponse, WeaknessResponse } from '../services/api';
-import { activeTabStore, puzzleSettingsStore } from '../utils/browserStores';
+import { activeTabStore } from '../utils/browserStores';
 
 const mocks = vi.hoisted(() => ({
   fetchCurrentSession: vi.fn(),
@@ -110,10 +110,10 @@ describe('Weakness progress navigation', () => {
   });
 
   it('opens the selected weakness progress with its FEN color and returns to the library', async () => {
-    localStorage.setItem('chessecho_min_eval_loss', '0.3');
     render(<Home />);
 
     await screen.findByText(/Exact-Position Analysis|Recurring Weakness Library/);
+    fireEvent.change(screen.getByLabelText('Filter by Threshold'), { target: { value: '0.3' } });
     fireEvent.click(await screen.findByRole('button', { name: /view progress/i }));
 
     expect(await screen.findByRole('heading', { name: 'Position Progress' })).toBeInTheDocument();
@@ -143,17 +143,15 @@ describe('Weakness progress navigation', () => {
   });
 
   it('freezes the selected threshold across global filter changes and uses the next result threshold on reselection', async () => {
-    localStorage.setItem('chessecho_min_eval_loss', '0.3');
     mocks.fetchPositionProgress.mockRejectedValueOnce(new Error('Unavailable'));
     render(<Home />);
 
+    await screen.findByText(/Exact-Position Analysis|Recurring Weakness Library/);
+    fireEvent.change(screen.getByLabelText('Filter by Threshold'), { target: { value: '0.3' } });
     fireEvent.click(await screen.findByRole('button', { name: /view progress/i }));
     await screen.findByText(/couldn't load position progress/i);
     expect(mocks.fetchPositionProgress).toHaveBeenLastCalledWith(weakness.positionId, 'BLACK', account.id, 0.3);
 
-    act(() => {
-      puzzleSettingsStore.set({ ...puzzleSettingsStore.getSnapshot(), minEvalLoss: 1.2 });
-    });
     expect(mocks.fetchPositionProgress).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: /retry/i }));
     await screen.findByText(progress.assessment);

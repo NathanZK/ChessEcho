@@ -58,7 +58,7 @@ vi.mock('../components/WeaknessesList', () => ({
 describe('Account Context and Import Games MVP Behavior', () => {
   beforeEach(() => {
     localStorage.clear();
-    window.location.hash = '';
+    window.history.replaceState(null, '', '#puzzles');
     vi.resetAllMocks();
     activeAccountStore.invalidate();
     activeUsernameStore.invalidate();
