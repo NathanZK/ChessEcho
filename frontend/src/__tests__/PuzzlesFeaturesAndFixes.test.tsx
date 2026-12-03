@@ -736,7 +736,7 @@ describe('Puzzles Tab Features and Fixes', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /Import Games/i }));
       await waitFor(() => {
-        expect(screen.getByRole('heading', { name: /Import & Analyze Your Game History/i })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Import' })).toBeInTheDocument();
         expect(window.location.hash).toBe('#import');
       });
       expectWideTopHeader();

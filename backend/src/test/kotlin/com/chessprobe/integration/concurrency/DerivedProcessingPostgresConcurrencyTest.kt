@@ -56,8 +56,8 @@ class DerivedProcessingPostgresConcurrencyTest : PostgresMigrationTestFixture() 
         )
         execute(
             """
-            INSERT INTO imported_archive (id, chess_account_id, archive_url, year_month, game_count)
-            VALUES (?, ?, 'https://api.chess.com/pub/player/concurrency-fixture/games/2024/01', '2024-01', 1)
+            INSERT INTO imported_archive (id, chess_account_id, archive_url, year_month, filter_counts)
+            VALUES (?, ?, 'https://api.chess.com/pub/player/concurrency-fixture/games/2024/01', '2024-01', '{}')
             """.trimIndent(),
             archiveId,
             accountId,

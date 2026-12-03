@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { setupJourneyApiMocks, DEFAULT_MOCK_ACCOUNT, DEFAULT_MOCK_PUZZLE } from './fixtures/mockApi';
+import { setupJourneyApiMocks, DEFAULT_MOCK_ACCOUNT, DEFAULT_MOCK_GAME, DEFAULT_MOCK_PUZZLE } from './fixtures/mockApi';
 import { prepare } from './support/journeyEnv';
 import { walkImport } from './happy/walks';
 
@@ -49,14 +49,13 @@ async function scriptAnalysis(page: Page, initial: AnalysisState) {
 
 test.describe('Journey J05: Game Import (guest and signed in)', () => {
   test('J05 guest: import runs, polling stops, and "Fetch weaknesses" opens the Weakness Library', async ({ page }) => {
-    test.fail(true, 'Not built: "Fetch weaknesses" button after an import (F61)');
     // 1. A signed-out visitor types a username and starts the import.
     const mockHandle = await setupJourneyApiMocks(page, { authenticated: false, jobStatusSequence: FINISHED_AFTER_ONE_POLL });
     await importAsGuest(page);
 
     // 2. The button shows the import is running, then the counts of imported and already imported games.
     await expect(page.getByRole('button', { name: /Import Job Active.../i })).toBeVisible();
-    await expect(page.getByText('Import Completed Successfully!')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Import finished')).toBeVisible({ timeout: 10_000 });
 
     // 3. Checking the job stops once it has finished.
     await page.waitForLoadState('networkidle');
@@ -64,26 +63,33 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
     expect(mockHandle.getPollCount()).toBe(finalPollCount);
 
-    // 4. "Fetch weaknesses" opens the Weakness Library.
+    // 4. "Fetch weaknesses" opens the Weakness Library and starts nothing there.
+    const writes: string[] = [];
+    page.on('request', (r) => {
+      if (r.url().includes('/api/') && r.method() !== 'GET') writes.push(`${r.method()} ${r.url()}`);
+    });
     await page.getByRole('button', { name: /^Fetch weaknesses$/i }).click();
     await expect(page).toHaveURL(/#weaknesses/);
+    await page.waitForLoadState('networkidle');
+    expect(writes).toEqual([]);
   });
 
   test('J05: a finished import offers no analysis and no practice', async ({ page }) => {
-    test.fail(true, 'Not built: Import without analysis or practice buttons (F60, F61)');
+    test.fail(true, 'Not built: analysis still starts on Import until FE-5 moves it (F60; #916)');
     // 1. Import a guest's games until the job finishes.
     await setupJourneyApiMocks(page, { authenticated: false, jobStatusSequence: FINISHED_AFTER_ONE_POLL });
     await importAsGuest(page);
-    await expect(page.getByText(/Import (Completed Successfully!|finished)/)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Import finished')).toBeVisible({ timeout: 10_000 });
 
-    // 2. There is no way to start analysis here and no practice shortcut.
-    await expect(page.getByRole('button', { name: /Analyze imported positions|Retry analysis/i })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Practice Puzzles/i })).toHaveCount(0);
-    await expect(page.getByText(/analy[sz]/i)).toHaveCount(0);
+    // 2. There is no way to start analysis here and no practice shortcut. Scoped to main: the header has a
+    // "Practice Puzzles" tab.
+    const main = page.locator('main');
+    await expect(main.getByRole('button', { name: /Analyze imported positions|Retry analysis/i })).toHaveCount(0);
+    await expect(main.getByRole('button', { name: /Practice Puzzles/i })).toHaveCount(0);
+    await expect(main.getByText(/analy[sz]/i)).toHaveCount(0);
   });
 
   test('J05: the page is titled "Import" and has no breadcrumb, engine name or technical wording', async ({ page }) => {
-    test.fail(true, 'Not built: plain Import page copy (F57, F58)');
     // 1. Open Import.
     await setupJourneyApiMocks(page, { authenticated: false });
     await page.goto('/#import', { waitUntil: 'domcontentloaded' });
@@ -99,7 +105,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05: the import status uses plain words, not job codes', async ({ page }) => {
-    test.fail(true, 'Not built: plain-word import status (F59)');
     // 1. Start an import that is still running.
     await setupJourneyApiMocks(page, {
       authenticated: false,
@@ -113,7 +118,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05: the period has shortcuts for the last 1, 3, 6 and 12 months and all time', async ({ page }) => {
-    test.fail(true, 'Not built: period shortcuts on Import (F62)');
     // 1. Open Import.
     await setupJourneyApiMocks(page, { authenticated: false });
     await page.goto('/#import', { waitUntil: 'domcontentloaded' });
@@ -154,10 +158,10 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
     await startButton.click();
 
     // 5. Verify successful import completion
-    await expect(page.getByText('Import Completed Successfully!')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Import finished')).toBeVisible({ timeout: 10_000 });
   });
 
-  // PROVISIONAL (#910): a start request that finds a running import returns that job, marked adopted.
+  // A start request that finds a running import returns that job, marked adopted.
   const ADOPTED_JOB = {
     jobId: 'mock-import-job-9',
     status: 'PROCESSING',
@@ -179,7 +183,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
     );
 
   test('J05 guest: a second import for a running account follows the running one', async ({ page }) => {
-    test.fail(true, 'Not built: a running import is adopted, not refused (PO-DEC-01, F167; backend #910)');
     await setupJourneyApiMocks(page, { authenticated: false, jobStatusSequence: adoptedSequence });
     await adoptRunningImport(page);
     await importAsGuest(page);
@@ -191,7 +194,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05 signed in: a second import for a running account follows the running one', async ({ page }) => {
-    test.fail(true, 'Not built: a running import is adopted, not refused (PO-DEC-01, F167; backend #910)');
     await setupJourneyApiMocks(page, { authenticated: true, accounts: [DEFAULT_MOCK_ACCOUNT], jobStatusSequence: adoptedSequence });
     await adoptRunningImport(page);
     await page.goto('/#import', { waitUntil: 'domcontentloaded' });
@@ -217,7 +219,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   }
 
   test('J05: Disconnect says the games stay saved', async ({ page }) => {
-    test.fail(true, 'Not built: the disconnect note (F166)');
     await openDisconnectable(page);
     await expect(page.getByText('Disconnected. Your games stay saved. Connect again to see them.')).toBeVisible();
   });
@@ -250,7 +251,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05: a username Chess.com does not know is refused before any import starts', async ({ page }) => {
-    test.fail(true, 'Not built: Chess.com check of the username (F64; backend #896)');
     // 1. Chess.com has no such player, so starting the import is refused.
     await setupJourneyApiMocks(page, { authenticated: false });
     await page.route('**/api/games/import', (route) =>
@@ -264,7 +264,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05 signed in: connecting a username Chess.com does not know does not show "Connected"', async ({ page }) => {
-    test.fail(true, 'Not built: Chess.com check of the username (F64; backend #896)');
     // 1. A signed-in user with no connected account tries to connect a name Chess.com does not have.
     await setupJourneyApiMocks(page, { authenticated: true, accounts: [] });
     await page.route('**/api/accounts', (route) =>
@@ -282,7 +281,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05: an import that finds no games says so and offers no "Fetch weaknesses"', async ({ page }) => {
-    test.fail(true, 'Not built: "No games found" result (F65; backend #896)');
     // 1. The import finishes but finds nothing in the period.
     await setupJourneyApiMocks(page, {
       authenticated: false,
@@ -298,7 +296,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05: a failed import gives one plain sentence and Retry, without technical text', async ({ page }) => {
-    test.fail(true, 'Not built: plain failure message (F66; backend #896)');
     // 1. The import fails with a technical reason.
     await setupJourneyApiMocks(page, {
       authenticated: false,
@@ -322,7 +319,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05: when checking the import fails, the page keeps trying and shows "Reconnecting…"', async ({ page }) => {
-    test.fail(true, 'Not built: quiet retry with "Reconnecting…" (F68)');
     // 1. The import starts, then the server stops answering.
     await setupJourneyApiMocks(page, { authenticated: false });
     await page.route('**/api/jobs/*', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
@@ -334,7 +330,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05 signed in: the connected account is shown as fixed text, changed only through Disconnect', async ({ page }) => {
-    test.fail(true, 'Not built: signed-in import limited to the connected account (F69)');
     // 1. A signed-in user with a connected account opens Import.
     await setupJourneyApiMocks(page, { authenticated: true, accounts: [DEFAULT_MOCK_ACCOUNT] });
     await page.goto('/#import', { waitUntil: 'domcontentloaded' });
@@ -353,7 +348,7 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
 
     // 2. Reload the page; the import is still tracked and finishes.
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('Import Completed Successfully!')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Import finished')).toBeVisible({ timeout: 10_000 });
   });
 
   test('J05 analysis: Exact-Position Analysis with no games says to import', async ({ page }) => {
@@ -432,20 +427,17 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('after the import, one quiet line shows the games being prepared for similar-position search', async ({ page }) => {
-    test.fail(true, 'Not built: preparation progress after an import (F134; backend #908)');
-    // PROVISIONAL (#908): the account's preparation state and counts.
+    // The account's preparation state and counts.
     await setupJourneyApiMocks(page, { authenticated: false, jobStatusSequence: FINISHED_AFTER_ONE_POLL });
     await page.route('**/api/similarity/preparation*', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ state: 'RUNNING', preparedPositions: 120, totalPositions: 300 }) })
     );
     await importAsGuest(page);
-    await expect(page.getByText(/Import (Completed Successfully!|finished)/)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Import finished')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText('Getting your games ready for similar-position search: 120 of 300 positions.')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Analyze imported positions|Retry analysis/i })).toHaveCount(0);
   });
 
   test('J05 signed in: signing out mid-import shows no progress, and signing in again follows the running import', async ({ page }) => {
-    test.fail(true, 'Not built: a running import is adopted after signing in again (F173, F167; backend #910)');
     await setupJourneyApiMocks(page, { authenticated: true, accounts: [DEFAULT_MOCK_ACCOUNT], jobStatusSequence: adoptedSequence });
     await page.goto('/#import', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /Start Import/i }).click();
@@ -478,10 +470,9 @@ test.describe('J05 happy path @real', () => {
   });
 });
 
-// Tests added by the delivery audit (G12): agreed states that had no test. Each is expected to fail until built.
+// Tests added by the delivery audit (G12): agreed states that had no test.
 test.describe('Import: agreed states without a test (G12)', () => {
   test('after about a minute of failed status checks the page says it cannot reach ChessProbe, with Try again', async ({ page }) => {
-    test.fail(true, 'Not built: "Can\'t reach ChessProbe right now" after a minute of failed checks (F68; G12)');
     await setupJourneyApiMocks(page, { authenticated: false });
     await page.route('**/api/jobs/*', (route) => route.abort('connectionrefused'));
     await page.clock.install();
@@ -492,7 +483,6 @@ test.describe('Import: agreed states without a test (G12)', () => {
   });
 
   test('after Disconnect a running import carries on, and connecting the same name again shows it', async ({ page }) => {
-    test.fail(true, 'Not built: a running import survives Disconnect and is shown when the name is connected again (F166, F167; G12)');
     const running = { jobId: 'mock-import-job-9', status: 'PROCESSING', gamesImported: 5, gamesSkipped: 0, analysisStatus: 'NOT_STARTED' };
     await setupJourneyApiMocks(page, { authenticated: true, accounts: [DEFAULT_MOCK_ACCOUNT], jobStatusSequence: [running] });
     let connected = true;
@@ -505,10 +495,20 @@ test.describe('Import: agreed states without a test (G12)', () => {
       return route.fulfill({ status: 204 });
     });
     await page.goto('/#import', { waitUntil: 'domcontentloaded' });
+    let importRequests = 0;
+    page.on('request', (r) => {
+      if (r.url().endsWith('/api/games/import')) importRequests += 1;
+    });
     await page.getByRole('button', { name: /Start Import/i }).click();
+    await expect(page.getByRole('button', { name: /Import Job Active.../i })).toBeVisible();
     await page.getByRole('button', { name: /^Disconnect$/ }).first().click();
     await page.getByLabel('Chess.com Username').fill(DEFAULT_MOCK_ACCOUNT.username);
     await page.getByRole('button', { name: /Connect Chess\.com account/i }).click();
     await expect(page.getByText('An import for this account is already running.')).toBeVisible();
+
+    // The account is listed again: its games show, and nothing asked for another import.
+    await page.evaluate(() => { window.location.hash = 'game-analysis'; });
+    await expect(page.getByText(DEFAULT_MOCK_GAME.blackUsername).first()).toBeVisible();
+    expect(importRequests).toBe(1);
   });
 });

@@ -41,7 +41,7 @@ flowchart TB
   register --> postRegister["POST /api/register"]
   postLogin -->|"success"| home
   postRegister -->|"success"| home
-  disconnect -->|"confirmed"| clearAccount["Clear selected<br/>account and job"]
+  disconnect -->|"confirmed"| clearAccount["Clear selected account<br/>(import record kept)"]
   logout --> clearSession["Clear local account,<br/>job, and puzzle state"]
 ```
 
@@ -121,7 +121,7 @@ flowchart TB
   form --> connect["Authenticated:<br/>POST /api/accounts"]
   connect --> account["Selected server-listed<br/>account"]
   account -->|"disconnect · 204"| disconnect["DELETE /api/accounts/<br/>{accountId}/connection"]
-  disconnect --> clear["Clear selection + job"]
+  disconnect --> clear["Clear selection,<br/>keep import record"]
   disconnect -->|"404"| reload["Reload GET /api/accounts"]
   guest -->|"POST /api/games/import<br/>· username"| job["Job snapshot"]
   account -->|"POST /api/games/import<br/>· accountId"| job
@@ -131,35 +131,36 @@ flowchart TB
   status -->|"import or analysis<br/>completes"| refresh["Refresh weaknesses"]
 ```
 
-`ImportGamesView` owns the form: Chess.com username, time controls, player
-color, and optional month bounds. While authenticated, import is enabled only
-for the selected connected account and matching username. A guest may import
-using a username after session bootstrap has resolved. Connecting a username
-uses `POST /api/accounts`; account loading has an explicit retry, and a claim
-conflict is displayed as an account-specific error.
+`ImportGamesView` owns the form: game types, player colour, and the period
+(shortcuts for the last 1, 3, 6 and 12 months or all time, beside a custom
+month range; the last 3 months by default). A guest types a username. A signed-in
+user with a connected account sees its name as text and can only change it
+through Disconnect; without one they connect a username through
+`POST /api/accounts`. The plain wording for periods and failures lives in
+`utils/importWording.ts`.
 
 Starting an import calls `POST /api/games/import`. The authenticated request
-uses the selected `accountId`; the guest request uses platform and username.
-The form displays request errors without replacing existing selection. A
-successful response seeds the active job snapshot in `activeJobStore`
-(`localStorage`), then `ImportGamesView` polls `GET /api/jobs/{id}` every two
-seconds while import or engine analysis is active.
+uses the selected `accountId`; the guest request uses platform and username. A
+response marked `adopted` is a running import the page now follows, described
+with its starter's period. The response seeds the record in `activeJobStore`
+(`localStorage`), and the view polls `GET /api/jobs/{id}` every two seconds
+while import or engine analysis is active. Failed checks back off to ten
+seconds and never stop: the page shows "Reconnecting…", then after about a
+minute "Can't reach ChessProbe right now" with Try again. `401`, `403`, or
+`404` clears the record and explains that a new import can be started.
 
-The status card renders imported/skipped counts, import state, analysis state,
-and any job error. Transient polling errors remain visible while polling can
-continue. `401`, `403`, or `404` stops polling, clears the unavailable job, and
-shows a message that a new import can be started. `FAILED` and completed
-analysis are terminal; import completion alone is not analysis completion.
-`Home` refreshes weakness data when import completes and again when analysis
-reaches a terminal state. Completed jobs provide shortcuts to Practice Puzzles
-and Weaknesses Library.
+A finished import shows its counts and "Fetch weaknesses" (or says no games
+were found, from `gamesFound`), a failed one a sentence chosen by
+`failureReason` with Retry. `useSimilarityPreparation` reads
+`GET /api/similarity/preparation` for the one line shown while games are being
+prepared. Analysis is still started from this page until #916 moves it.
 
-The `activeJobStore` snapshot restores context, but changing account or
-authenticated user clears it. See
+The record survives Disconnect, hidden until its account is connected again.
+Sign-out, a different user, or switching to another account removes it. See
 [`AccountContextAndImport.test.tsx`](../../frontend/src/__tests__/AccountContextAndImport.test.tsx)
 for guest/account selection and polling transitions and
 [`ImportJobStore.test.tsx`](../../frontend/src/__tests__/ImportJobStore.test.tsx)
-for restored job context.
+for the restored record.
 
 ## Long Decisions
 

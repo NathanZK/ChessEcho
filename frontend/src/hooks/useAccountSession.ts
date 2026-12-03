@@ -14,6 +14,8 @@ import {
   activeAccountStore,
   activeUsernameStore,
   clearAuthenticatedAccountState,
+  activeJobStore,
+  keepRunningImport,
   clearPersonalAddressState,
   reconcileSessionStorageOwner,
 } from '@/utils/browserStores';
@@ -60,6 +62,7 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
   const [accountError, setAccountError] = useState<string | undefined>(undefined);
   const [disconnectError, setDisconnectError] = useState<string | undefined>(undefined);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
+  const [justDisconnected, setJustDisconnected] = useState(false);
 
   const accountOwnerIdRef = React.useRef<string | undefined>(undefined);
   const accountRequestVersionRef = React.useRef(0);
@@ -148,6 +151,7 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
       activeUsernameStore.set(account.username);
       setAccountStatus('connected');
       setAccountError(undefined);
+      setJustDisconnected(false);
       return account;
     },
     [accountStatus]
@@ -197,6 +201,8 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
       return;
     }
     setDisconnectError(undefined);
+    setJustDisconnected(true);
+    keepRunningImport();
     clearAccountUiState();
   }, [clearAccountUiState, loadOwnedAccounts]);
 
@@ -209,8 +215,11 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
     setAccountStatus('unconnected');
     setAccountError(undefined);
     reconcileSessionIdentity(undefined);
+    // Not left to the reconcile above: a sign-out in another tab has already removed what it compares against.
+    activeJobStore.set(null);
     clearAccountUiState();
     setDisconnectError(undefined);
+    setJustDisconnected(false);
   }, [clearAccountUiState, reconcileSessionIdentity]);
 
   const handleLogout = React.useCallback(() => {
@@ -332,6 +341,7 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
     accountStatus,
     accountError,
     disconnectError,
+    justDisconnected,
     isDisconnecting,
     activeAccount,
     activeAccountId,

@@ -34,7 +34,7 @@ test.describe('Import view never hides content off-screen', () => {
       const main = page.locator('main');
 
       // The page title must start inside main's visible box, not above it behind the header.
-      const title = page.getByText('Import & Analyze Your Game History').first();
+      const title = page.getByRole('heading', { name: 'Import', exact: true });
       const [titleBox, mainBox] = [await title.boundingBox(), await main.boundingBox()];
       expect(titleBox && mainBox && titleBox.y >= mainBox.y, 'title starts inside main').toBe(true);
       expect(await hitAtCentre(title), 'title is not clipped or covered').toBe(true);

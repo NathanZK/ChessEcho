@@ -12,6 +12,7 @@ vi.mock('../services/api', async () => {
     startImportJob: vi.fn(),
     pollJobStatus: vi.fn(),
     triggerAnalysis: vi.fn(),
+    fetchSimilarityPreparation: vi.fn(() => Promise.resolve({ state: 'READY', preparedPositions: 0, totalPositions: 0 })),
   };
 });
 
@@ -78,7 +79,7 @@ describe('Issue 98 — import job restore and polling', () => {
     const view = render(<ImportGamesView connectedUsername="hikaru" />);
 
     expect(screen.getByText(/Import Progress/i)).toBeInTheDocument();
-    expect(screen.getByText('COMPLETED')).toBeInTheDocument();
+    expect(screen.getByText('Import finished')).toBeInTheDocument();
     expect(screen.getByText('120')).toBeInTheDocument();
     expect(committedRenders()).toBe(1);
 
@@ -88,7 +89,7 @@ describe('Issue 98 — import job restore and polling', () => {
 
     render(<ImportGamesView />);
 
-    expect(screen.getByText(/No Active Import Job/i)).toBeInTheDocument();
+    expect(screen.getByText(/No import yet\./i)).toBeInTheDocument();
     expect(localStorage.getItem('chessecho_active_job')).toBeNull();
   });
 
@@ -99,7 +100,7 @@ describe('Issue 98 — import job restore and polling', () => {
 
     render(<ImportGamesView connectedUsername="hikaru" />);
 
-    expect(screen.getByText(/No Active Import Job/i)).toBeInTheDocument();
+    expect(screen.getByText(/No import yet\./i)).toBeInTheDocument();
     expect(localStorage.getItem('chessecho_active_job')).toBe(malformed);
 
     const { activeJobStore } = await loadBrowserStores();
@@ -165,7 +166,7 @@ describe('Issue 98 — import job restore and polling', () => {
     });
 
     expect(screen.getByText(/Previous import job is no longer available/i)).toBeInTheDocument();
-    expect(screen.getByText(/No Active Import Job/i)).toBeInTheDocument();
+    expect(screen.getByText(/No import yet\./i)).toBeInTheDocument();
     expect(localStorage.getItem('chessecho_active_job')).toBeNull();
     expect(onJobStatusUpdate).toHaveBeenCalledWith(null);
 
@@ -408,7 +409,7 @@ describe('Issue 98 — import job restore and polling', () => {
     expect(screen.queryByText(/^Filtered$/i)).not.toBeInTheDocument();
   });
 
-  it('keeps partial-data navigation available while clearly distinguishing incomplete analysis', async () => {
+  it('keeps "Fetch weaknesses" available while clearly distinguishing incomplete analysis', async () => {
     const analyzingJob = {
       jobId: 'job-analysis-ui',
       status: 'COMPLETED' as const,
@@ -423,11 +424,11 @@ describe('Issue 98 — import job restore and polling', () => {
 
     render(<ImportGamesView connectedUsername="hikaru" onNavigateTab={onNavigateTab} />);
 
-    expect(screen.getByText(/Import Completed Successfully!/i)).toBeInTheDocument();
+    expect(screen.getByText(/Import finished/i)).toBeInTheDocument();
     expect(screen.getByText(/Candidate positions are being analyzed/i)).toBeInTheDocument();
     expect(screen.queryByText(/Analysis complete/i)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Practice Puzzles/i }));
-    expect(onNavigateTab).toHaveBeenLastCalledWith('puzzles');
+    fireEvent.click(screen.getByRole('button', { name: 'Fetch weaknesses' }));
+    expect(onNavigateTab).toHaveBeenLastCalledWith('weaknesses');
 
     act(() => {
       activeJobStore.set({ ...analyzingJob, analysisStatus: 'COMPLETED' });
@@ -442,10 +443,8 @@ describe('Issue 98 — import job restore and polling', () => {
       });
     });
     expect(screen.getByText(/Analysis failed/i)).toBeInTheDocument();
-    expect(screen.getByText(/Import Completed Successfully!/i)).toBeInTheDocument();
+    expect(screen.getByText(/Import finished/i)).toBeInTheDocument();
     expect(screen.queryByText(/Analysis complete/i)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /View Weaknesses/i }));
-    expect(onNavigateTab).toHaveBeenLastCalledWith('weaknesses');
   });
 });
 
@@ -627,17 +626,18 @@ describe('Issue 864 — import polling stays bounded and current', () => {
     const slow = deferred();
     vi.mocked(api.pollJobStatus).mockReturnValueOnce(slow.promise);
 
-    const view = render(<ImportGamesView connectedUsername="player1" />);
+    const signedIn = { sessionStatus: 'authenticated' as const };
+    const view = render(<ImportGamesView {...signedIn} accountStatus="connected" connectedAccountId="acc-A" />);
     await advance(2000);
-    view.rerender(<ImportGamesView />);
-    expect(screen.getByText(/No Active Import Job/i)).toBeInTheDocument();
+    view.rerender(<ImportGamesView {...signedIn} accountStatus="unconnected" />);
+    expect(screen.getByText(/No import yet\./i)).toBeInTheDocument();
 
     await act(async () => {
       slow.resolve({ ...processingJob, gamesImported: 7 });
     });
     await advance(6000);
 
-    expect(screen.getByText(/No Active Import Job/i)).toBeInTheDocument();
+    expect(screen.getByText(/No import yet\./i)).toBeInTheDocument();
     expect(api.pollJobStatus).toHaveBeenCalledTimes(1);
   });
 
@@ -659,19 +659,71 @@ describe('Issue 864 — import polling stays bounded and current', () => {
     });
     await advance(6000);
 
-    expect(screen.getByText(/No Active Import Job/i)).toBeInTheDocument();
+    expect(screen.getByText(/No import yet\./i)).toBeInTheDocument();
     expect(api.pollJobStatus).toHaveBeenCalledTimes(1);
   });
 
-  it('stops after a bounded number of consecutive failures and shows a message', async () => {
+  it('backs off but never stops while checks fail, and says so more plainly after a minute', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.mocked(api.pollJobStatus).mockRejectedValue(new Error('Failed to poll job status: 503'));
 
     render(<ImportGamesView connectedUsername="player1" />);
-    await advance(60000);
+    await advance(14000);
 
-    expect(api.pollJobStatus).toHaveBeenCalledTimes(10);
-    expect(screen.getByRole('alert')).toHaveTextContent(/stopped checking/i);
+    // 2 s, 4 s later, then 8 s later.
+    expect(api.pollJobStatus).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('Reconnecting…')).toBeInTheDocument();
+
+    await advance(60000);
+    expect(screen.getByText("Can't reach ChessProbe right now")).toBeInTheDocument();
+    const calls = vi.mocked(api.pollJobStatus).mock.calls.length;
+
+    vi.mocked(api.pollJobStatus).mockResolvedValue({ ...processingJob, gamesImported: 7 });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    });
+    expect(api.pollJobStatus).toHaveBeenCalledTimes(calls + 1);
+    expect(screen.queryByText("Can't reach ChessProbe right now")).not.toBeInTheDocument();
+    expect(screen.queryByText('Reconnecting…')).not.toBeInTheDocument();
+  });
+
+  it('disables Start while a start request is in flight', async () => {
+    const { activeJobStore } = await loadBrowserStores();
+    act(() => activeJobStore.set(null));
+    vi.mocked(api.startImportJob).mockReturnValue(new Promise(() => {}));
+    render(<ImportGamesView connectedUsername="player1" />);
+    const start = screen.getByRole('button', { name: 'Start Import' });
+
+    fireEvent.click(start);
+    fireEvent.click(start);
+
+    expect(api.startImportJob).toHaveBeenCalledTimes(1);
+    expect(start).toBeDisabled();
+  });
+
+  it('reads the preparation again while it has not started yet', async () => {
+    vi.mocked(api.fetchSimilarityPreparation)
+      .mockResolvedValueOnce({ state: 'NOT_STARTED', preparedPositions: 0, totalPositions: 300 })
+      .mockResolvedValue({ state: 'RUNNING', preparedPositions: 120, totalPositions: 300 });
+    const { activeJobStore } = await loadBrowserStores();
+    activeJobStore.set({ ...processingJob, status: 'COMPLETED' });
+
+    render(<ImportGamesView connectedUsername="player1" />);
+    await advance(3000);
+
+    expect(screen.getByText(/120 of 300 positions/)).toBeInTheDocument();
+  });
+
+  it('keeps what the start said about an adopted import across status checks', async () => {
+    const adopted = { ...processingJob, adopted: true, fromDate: '2020-01', toDate: '2020-03' };
+    const { activeJobStore } = await loadBrowserStores();
+    activeJobStore.set(adopted);
+    vi.mocked(api.pollJobStatus).mockResolvedValue(processingJob);
+
+    render(<ImportGamesView connectedUsername="player1" />);
+    await advance(2000);
+
+    expect(screen.getByText(/already running \(from Jan 2020 to Mar 2020\)/)).toBeInTheDocument();
   });
 
   it('does not restart polling when the username input changes', async () => {

@@ -95,7 +95,6 @@ export default function Home() {
   const onClearAccountState = React.useCallback(() => {
     clearLiveJobState();
     practiceActionsRef.current?.clearAccountUiState();
-    activeJobStore.set(null);
     setWeaknessCount(0);
     setSelectedProgress(null);
     setHasLongDecisionReturnContext(false);
@@ -119,7 +118,7 @@ export default function Home() {
     ) {
       activeJobStore.set(null);
     }
-    previousAccountIdRef.current = session.activeAccount?.id;
+    previousAccountIdRef.current = session.activeAccount?.id ?? previousAccountIdRef.current;
   }, [session.activeAccount?.id]);
 
   const handleJobStatusUpdate = (job: JobStatusResponse | null) => {
@@ -533,6 +532,7 @@ export default function Home() {
               onRetryAccountLoad={session.retryAccountLoad}
               onDisconnect={session.handleDisconnect}
               disconnectError={session.disconnectError}
+              justDisconnected={session.justDisconnected}
               isDisconnecting={session.isDisconnecting}
               onImportStarted={(user) => handleSetUsername(user)}
               onNavigateTab={(tab) => changeTab(tab)}

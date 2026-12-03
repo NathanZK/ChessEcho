@@ -79,7 +79,7 @@ class MonthImportCoordinator(
                 yearMonth = yearMonth,
                 isPastMonth = isPastMonth,
                 wasCapTruncated = staging.wasCapTruncated,
-                totalEligibleThisMonth = staging.totalEligibleThisMonth,
+                filterCounts = staging.filterCounts,
                 gamesToSave = staging.gamesToSave,
             )
 
@@ -114,6 +114,7 @@ class MonthImportCoordinator(
         val skipped: Int,
         val totalEligibleThisMonth: Int,
         val wasCapTruncated: Boolean,
+        val filterCounts: Map<String, Int>,
     )
 
     private fun stageGames(
@@ -132,6 +133,11 @@ class MonthImportCoordinator(
         var skipped = 0
         var wasCapTruncated = false
         var totalEligibleThisMonth = 0
+        // Starts at zero for every requested key, so "fetched and found none" is recorded too.
+        val filterCounts =
+            ImportedArchive
+                .filterKeys(request.timeControls, requestedPlayerColor)
+                .associateWithTo(mutableMapOf()) { 0 }
 
         for (game in games) {
             val candidate = parseCandidateGame(account, game, username, requestedTimeControls, requestedPlayerColor) ?: continue
@@ -141,6 +147,7 @@ class MonthImportCoordinator(
                 continue
             }
             totalEligibleThisMonth++
+            filterCounts.merge(filterKeyOf(candidate, username), 1, Int::plus)
 
             if (existingUrls.contains(candidate.platformGameId)) {
                 skipped++
@@ -153,7 +160,16 @@ class MonthImportCoordinator(
             gamesToSave.add(candidate)
         }
 
-        return StagedMonth(gamesToSave, skipped, totalEligibleThisMonth, wasCapTruncated)
+        return StagedMonth(gamesToSave, skipped, totalEligibleThisMonth, wasCapTruncated, filterCounts)
+    }
+
+    private fun filterKeyOf(
+        candidate: Game,
+        username: String,
+    ): String {
+        val side = if (candidate.whiteUsername.equals(username, ignoreCase = true)) PlayerColor.WHITE else PlayerColor.BLACK
+        // parseCandidateGame only returns games whose time control is known.
+        return ImportedArchive.filterKey(requireNotNull(TimeControl.fromExternal(candidate.timeControl)), side)
     }
 
     private fun parseCandidateGame(
@@ -212,21 +228,13 @@ class MonthImportCoordinator(
         yearMonth: String,
         isPastMonth: Boolean,
         wasCapTruncated: Boolean,
-        totalEligibleThisMonth: Int,
+        filterCounts: Map<String, Int>,
         gamesToSave: List<Game>,
     ): Pair<List<Game>, ImportedArchive?> =
         transactionTemplate.execute {
             val archive =
                 if (isPastMonth && !wasCapTruncated) {
-                    importedArchiveRepository.findByChessAccountAndArchiveUrl(account, archiveUrl)
-                        ?: importedArchiveRepository.save(
-                            ImportedArchive(
-                                chessAccount = account,
-                                archiveUrl = archiveUrl,
-                                yearMonth = yearMonth,
-                                gameCount = totalEligibleThisMonth,
-                            ),
-                        )
+                    recordArchive(account, archiveUrl, yearMonth, filterCounts, hasNewGames = gamesToSave.isNotEmpty())
                 } else {
                     null
                 }
@@ -234,4 +242,27 @@ class MonthImportCoordinator(
             val savedGames = gameRepository.saveAll(gamesToSave)
             Pair(savedGames, archive)
         } ?: Pair(emptyList(), null)
+
+    /** Adds this fetch's filters to the month's record; games added to it later must be derived again. */
+    private fun recordArchive(
+        account: ChessAccount,
+        archiveUrl: String,
+        yearMonth: String,
+        filterCounts: Map<String, Int>,
+        hasNewGames: Boolean,
+    ): ImportedArchive {
+        val existing =
+            importedArchiveRepository.findByChessAccountAndArchiveUrl(account, archiveUrl)
+                ?: return importedArchiveRepository.save(
+                    ImportedArchive(
+                        chessAccount = account,
+                        archiveUrl = archiveUrl,
+                        yearMonth = yearMonth,
+                        filterCounts = filterCounts,
+                    ),
+                )
+        existing.filterCounts = existing.filterCounts + filterCounts
+        if (hasNewGames) derivedProcessingCoordinator.reopenDerivedProcessing(existing)
+        return importedArchiveRepository.save(existing)
+    }
 }
