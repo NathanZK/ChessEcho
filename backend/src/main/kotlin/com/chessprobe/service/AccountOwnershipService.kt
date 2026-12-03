@@ -22,6 +22,38 @@ import java.util.Locale
 import java.util.UUID
 
 /**
+ * The account a private account-wide request names: signed-in callers give an [accountId] they are connected to,
+ * guests a [username] on [platform].
+ *
+ * Throws [AccountSelectionRequiredException] for a signed-in caller giving a username, [UnauthenticatedException] for
+ * a guest giving an id, [IllegalArgumentException] when the needed one is missing, and what the matching
+ * [AccountOwnershipService.resolvePrivateRead] throws.
+ */
+fun AccountOwnershipService.resolveSelectedAccount(
+    accountId: UUID?,
+    username: String?,
+    principal: AuthenticatedPrincipal?,
+    platform: Platform = Platform.CHESS_COM,
+): ChessAccount =
+    if (principal != null) {
+        if (!username.isNullOrBlank()) {
+            throw AccountSelectionRequiredException("An accountId is required for authenticated private data")
+        }
+        if (accountId == null) {
+            throw IllegalArgumentException("Either accountId or username must be provided")
+        }
+        resolvePrivateRead(accountId, principal)
+    } else {
+        if (accountId != null) {
+            throw UnauthenticatedException("Authentication required to access account by accountId")
+        }
+        if (username.isNullOrBlank()) {
+            throw IllegalArgumentException("Either accountId or username must be provided")
+        }
+        resolvePrivateRead(platform, username, null)
+    }
+
+/**
  * The single authorization boundary for account-backed data. A provider
  * username is useful for guest lookup, but it is never an ownership credential.
  */

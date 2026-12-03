@@ -238,6 +238,47 @@ Missing `jobId`; or the same ownership and lookup rules as `GET /api/jobs/{id}`.
 
 ---
 
+## 3b. Account Analysis
+
+Starts and reports engine analysis of an account's eligible unanalysed positions, without an import job id. A position
+is eligible when some account reached it with one colour at least `chess.analysis.min-occurrences` times (default 5).
+Import never starts it. An account runs one engine job at a time (account or game analysis); a second one waits. Jobs
+live in memory, so a restart leaves an unfinished one `STOPPED`.
+
+**Account selection** is that of section 15: signed-in callers send an `accountId` they are connected to, guests a
+`username` (and optionally `platform`).
+
+### Guest access token
+A guest's start returns `accessToken`, sent back in the `X-Analysis-Token` header. An account has one token at a time.
+A start with it joins the account's jobs and returns it again; a start without it replaces it, or gets
+`409 ANALYSIS_ALREADY_RUNNING` while a job is queued. Signed-in callers need none.
+
+### `GET /api/analysis/status?accountId=` | `?username=`
+```json
+{ "state": "RUNNING", "positionsAnalysed": 120, "positionsTotal": 300 }
+```
+| `state` | Meaning |
+|---|---|
+| `NO_GAMES` | no imported game |
+| `NOT_ANALYSED` | no eligible position analysed |
+| `RUNNING` | a job is running or waiting |
+| `STOPPED` | a job ended unfinished (engine failure or restart) |
+| `PARTLY_ANALYSED` | no engine capacity came free within `chessprobe.analysis.capacity-wait-ms` (default 60000, per position) |
+| `ANALYSED` | otherwise |
+
+`positionsAnalysed` and `positionsTotal` accompany `RUNNING`, `STOPPED` and `PARTLY_ANALYSED`.
+`newGamesSinceAnalysis`, in every state but `RUNNING`, counts games holding an eligible position without analysis.
+Without the token, a guest gets `401` when a guest started the account's last analysis. Otherwise the guest sees the
+state of the stored data only (`NO_GAMES`, `NOT_ANALYSED` or `ANALYSED`, with `newGamesSinceAnalysis`): nothing of a
+signed-in user's analysis, running or finished.
+
+### `POST /api/analysis/start`
+Requires the CSRF header. Body `{"accountId": "UUID"}` or `{"username": "string"}`. `202` with `RUNNING` when it starts
+or joins a job; `200` with the current state when nothing is left to analyse. Continuing a stopped analysis is the same
+call: only missing positions are analysed.
+
+---
+
 ## 4. Get Imported Games
 Retrieves a paginated list of imported games for a specified player and platform.
 
@@ -249,7 +290,7 @@ Retrieves a paginated list of imported games for a specified player and platform
 - `username` and `platform` (guest form): Select a shared account together;
   connection state does not restrict guest username reads.
 - `page` (int, optional, default: 0): Zero-indexed page number.
-- `size` (int, optional, default: 20): Page size limit.
+- `size` (int, optional, default: 50): Page size limit.
 - `sort` (string, optional): Sorting specification.
 
 ### Curl Example
@@ -267,20 +308,40 @@ curl "http://localhost:8080/api/games?username=magnuscarlsen&platform=CHESS_COM&
       "platformGameId": "12345678",
       "timeControl": "600",
       "playedAt": "2026-08-01T12:00:00Z",
-      "result": "1-0",
+      "result": "WIN",
       "whiteUsername": "player1",
       "blackUsername": "player2",
-      "pgn": "1. e4 e5 2. Nf3 Nc3..."
+      "pgn": "1. e4 e5 2. Nf3 Nc3...",
+      "analysisStatus": "ANALYZED",
+      "movesAnalysed": null,
+      "movesTotal": null,
+      "mistakeCount": 2,
+      "blunderCount": 1,
+      "openingName": "Ruy Lopez Opening",
+      "eco": "C65",
+      "moveCount": 40
     }
   ],
   "pageable": {
     "pageNumber": 0,
-    "pageSize": 20
+    "pageSize": 50
   },
   "totalPages": 1,
   "totalElements": 1
 }
 ```
+
+- Games are ordered by `playedAt`, newest first.
+- `result` is the account's own: `WIN`, `LOSS`, `DRAW`, or `null` when it cannot be determined.
+- `analysisStatus` is `NOT_ANALYZED` (never requested, or nothing evaluated), `WAITING`, `IN_PROGRESS`,
+  `PARTLY_ANALYZED` or `ANALYZED`. `movesAnalysed` and `movesTotal` (plies, both sides) accompany `IN_PROGRESS` and
+  `PARTLY_ANALYZED`.
+- `mistakeCount` (the account's moves losing 0.80 to under 1.50 pawns) and `blunderCount` (1.50 or more) accompany
+  `ANALYZED` and `PARTLY_ANALYZED`, computed from the evaluations stored at the time of the request.
+- `moveCount` is the game's length in plies; `openingName` is the last segment of the PGN's `ECOUrl` with hyphens as
+  spaces; `eco` is its `ECO` tag. Each is `null` when unavailable.
+- A guest sees `NOT_ANALYZED` with no progress or counts unless `X-Analysis-Token` holds the account's token
+  (section 3b).
 
 ---
 
@@ -383,8 +444,8 @@ Every time the account reached one position, good moves included.
 - An unknown or never-reached `positionId` returns `200` with an empty page.
 - `evalLoss` is in pawns and `null` when the move is not evaluated, with
   `severity` `UNEVALUATED`. `timeControl` is the game's stored value.
-  `gameAnalysed` is true when every stored move of the game has an engine
-  evaluation.
+  `gameAnalysed` is true when the game's `analysisStatus` is `ANALYZED`
+  (section 4). A guest without the account's `X-Analysis-Token` (section 3b) gets `false`.
 
 ```json
 {
@@ -1081,18 +1142,24 @@ Only the user connected to `accountId`: `401` without a session, `403` for an ac
 
 ## 14. Analyze Individual Game
 
-Triggers on-demand move-by-move Stockfish evaluation for an imported game.
+Analyses every ply of an imported game, both sides, as a background job, and reads what is stored.
 
 ### `POST /api/games/{id}/analyze`
+Starts or joins the game's job and returns `202` at once. Requires the CSRF header. Another game or account analysis of
+the same account runs first (`WAITING`). Only plies without an evaluation are analysed.
 
-#### Path Parameter
-- `id` (UUID, required): The internal `Game` UUID.
+- Signed-in callers: no body; any existing game.
+- Guests: body `{"username": "string"}`. A game of another account is `404`, a missing username `400`, and the token
+  rules of section 3b apply; the response carries `accessToken`.
+- `429 Too Many Requests` with `Retry-After: 5` when the account has no job and no engine capacity is free. The body
+  is the stored analysis the caller may read (for a guest without the token, `NOT_ANALYZED` with no plies); nothing is
+  recorded or started.
 
-#### Authorization & Capacity Throttling
-- Optional session cookie.
-- If concurrent engine analysis capacity is exceeded, returns **`429 Too Many Requests`** with a standard **`Retry-After: 5`** HTTP response header.
+### `GET /api/games/{id}/analysis`
+Returns the stored analysis without running the engine. Guests need `X-Analysis-Token` (`404` without it, and for
+another account's game).
 
-#### `200 OK` (Analysis Complete)
+### Response body (both)
 ```json
 {
   "gameId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
@@ -1100,8 +1167,10 @@ Triggers on-demand move-by-move Stockfish evaluation for an imported game.
   "blackUsername": "player2",
   "timeControl": "RAPID",
   "playedAt": "2026-02-15T10:00:00Z",
-  "result": "win",
-  "analysisStatus": "COMPLETE",
+  "result": "WIN",
+  "analysisStatus": "IN_PROGRESS",
+  "movesAnalysed": 1,
+  "movesTotal": 40,
   "plies": [
     {
       "plyNumber": 1,
@@ -1109,7 +1178,7 @@ Triggers on-demand move-by-move Stockfish evaluation for an imported game.
       "playerColor": "WHITE",
       "preMoveFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
       "decisionTimeMs": 1200,
-      "decisionSeverity": "LOW",
+      "decisionSeverity": "NO_CONCERN",
       "bestMove": "e4",
       "bestEvalCp": 25,
       "evalCp": 25,
@@ -1119,22 +1188,11 @@ Triggers on-demand move-by-move Stockfish evaluation for an imported game.
   ]
 }
 ```
-
-#### `429 Too Many Requests` (Capacity Exceeded)
-Returned when all engine analysis worker permits are currently in use.
-- **Header:** `Retry-After: 5`
-```json
-{
-  "gameId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-  "whiteUsername": "player1",
-  "blackUsername": "player2",
-  "timeControl": "RAPID",
-  "playedAt": "2026-02-15T10:00:00Z",
-  "result": "win",
-  "analysisStatus": "CAPACITY_EXCEEDED",
-  "plies": []
-}
-```
+- `plies` holds the evaluated plies in move order; it is empty when `NOT_ANALYZED`. `decisionTimeMs` and
+  `decisionSeverity` are `null` on the opponent's plies.
+- A job that fails, runs out of capacity or is lost in a restart leaves `PARTLY_ANALYZED`, or `NOT_ANALYZED` when
+  nothing was evaluated. Post again to analyse the rest.
+- A game from a set-up position has nothing to analyse: `movesTotal` 0, `NOT_ANALYZED`.
 
 ---
 

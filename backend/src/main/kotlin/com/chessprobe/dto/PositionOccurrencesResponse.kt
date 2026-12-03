@@ -11,7 +11,7 @@ import java.util.UUID
  *
  * [evalLoss] is the loss against the engine's best move in pawns; it is `null`, and [severity] `UNEVALUATED`, when
  * the move has no evaluation. [timeControl] is the game's stored value. [playedAt] is `null` for an undated game.
- * [gameAnalysed] is true when every stored move of the game has an engine evaluation.
+ * [gameAnalysed] is true when the game's analysis status is `ANALYZED` (#889).
  */
 @JsonInclude(JsonInclude.Include.ALWAYS)
 data class PositionOccurrenceDto(

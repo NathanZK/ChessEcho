@@ -212,7 +212,8 @@ class ExactPositionEvidenceIntegrationTest : AbstractIntegrationTest() {
         assertEquals("blitz", first["timeControl"].asText())
         assertEquals(1, first["plyNumber"].asInt())
         assertTrue(first["platformGameId"].asText().isNotBlank())
-        assertEquals(true, first["gameAnalysed"].asBoolean())
+        // Its move is evaluated, but nobody asked for the game to be analysed (#889).
+        assertEquals(false, first["gameAnalysed"].asBoolean())
 
         assertCardAndPagesAgree(account, position, rows, newest)
     }
@@ -249,26 +250,6 @@ class ExactPositionEvidenceIntegrationTest : AbstractIntegrationTest() {
         assertEquals(6, after["timesReached"].asInt())
         assertEquals(500.0 / 6, after["mistakeRate"].asDouble(), 0.01)
         assertEquals(before["priority"].asDouble(), after["priority"].asDouble(), 1e-9)
-    }
-
-    @Test
-    fun `a game with another unevaluated move is not analysed`() {
-        val account = account()
-        val listed = position(losses = mapOf("a" to 1.0))
-        val other = position(losses = mapOf("a" to 1.0))
-        val occurrence = reach(account, listed, "a")
-        positionOccurrenceRepository.save(
-            PositionOccurrence(
-                game = occurrence.game,
-                position = other,
-                chessAccount = account,
-                plyNumber = 3,
-                movePlayed = "unseen",
-                playerColor = "WHITE",
-            ),
-        )
-
-        assertEquals(false, occurrences(account, listed)["occurrences"][0]["gameAnalysed"].asBoolean())
     }
 
     @Test

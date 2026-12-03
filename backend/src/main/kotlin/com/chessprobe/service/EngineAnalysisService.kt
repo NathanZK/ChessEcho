@@ -119,9 +119,21 @@ class EngineAnalysisService(
         position: Position,
         analysisMultiPv: Int?,
     ) {
+        analyzePosition(position, analysisMultiPv, emptyList())
+    }
+
+    /**
+     * As the two-argument overload, also evaluating [extraMoves] (SAN, legal in [position]): moves played in a game
+     * but recorded as no occurrence, such as the opponent's. Needs no occurrence when [extraMoves] is not empty.
+     */
+    fun analyzePosition(
+        position: Position,
+        analysisMultiPv: Int?,
+        extraMoves: List<String>,
+    ) {
         val totalStart = System.currentTimeMillis()
         val positionId = position.id
-        val snapshot = readSnapshot(positionId) ?: return
+        val snapshot = readSnapshot(positionId, extraMoves) ?: return
         val effectiveMultiPv = analysisMultiPv ?: multiPv
         if (snapshot.isComplete(effectiveMultiPv)) return // nothing missing: no engine search
 
@@ -641,9 +653,13 @@ class EngineAnalysisService(
      * Deliberately its own transaction so it does not remain open across the (potentially slow) Stockfish
      * calls that follow.
      */
-    private fun readSnapshot(positionId: UUID): AnalysisSnapshot? =
+    private fun readSnapshot(
+        positionId: UUID,
+        extraMoves: List<String>,
+    ): AnalysisSnapshot? =
         transactionTemplate.execute {
-            val historicalMoves = positionOccurrenceRepository.findDistinctMovesByPositionId(positionId)
+            val historicalMoves =
+                (positionOccurrenceRepository.findDistinctMovesByPositionId(positionId) + extraMoves).distinct()
             if (historicalMoves.isEmpty()) {
                 null
             } else {

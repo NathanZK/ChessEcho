@@ -47,6 +47,8 @@ abstract class AbstractIntegrationTest {
         @JvmField
         val postgres: PostgreSQLContainer<Nothing> =
             PostgreSQLContainer<Nothing>("postgres:16-alpine").apply {
+                // Every cached Spring context keeps its own pool of 10; the default of 100 connections runs out.
+                setCommand("postgres", "-c", "fsync=off", "-c", "max_connections=300")
                 start()
             }
 

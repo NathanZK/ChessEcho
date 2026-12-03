@@ -1,7 +1,5 @@
 package com.chessprobe.controller
 
-import com.chessprobe.domain.ChessAccount
-import com.chessprobe.domain.Platform
 import com.chessprobe.domain.clustering.ClusterType
 import com.chessprobe.dto.ClusterFreshnessResponse
 import com.chessprobe.dto.ClusterMemberPositionsResponse
@@ -10,9 +8,9 @@ import com.chessprobe.dto.RecurringDiscoveryRequest
 import com.chessprobe.dto.RecurringWeaknessResponse
 import com.chessprobe.service.AccountNotFoundException
 import com.chessprobe.service.AccountOwnershipService
-import com.chessprobe.service.AccountSelectionRequiredException
 import com.chessprobe.service.auth.AuthenticatedPrincipal
 import com.chessprobe.service.auth.UnauthenticatedException
+import com.chessprobe.service.resolveSelectedAccount
 import com.chessprobe.service.weakness.RecurringWeaknessDiscoveryService
 import com.chessprobe.service.weakness.RecurringWeaknessQueryService
 import com.chessprobe.web.OptionalAuthenticatedPrincipal
@@ -60,7 +58,7 @@ class RecurringWeaknessController(
         @RequestAttribute(name = SessionAuthenticationFilter.PRINCIPAL_ATTRIBUTE, required = false)
         principal: AuthenticatedPrincipal?,
     ): ResponseEntity<RecurringDiscoveryJobResponse> {
-        val account = resolveAccount(request.accountId, request.username, principal)
+        val account = accountOwnershipService.resolveSelectedAccount(request.accountId, request.username, principal)
         val job = discoveryService.triggerDiscovery(account, request, principal?.appUserId)
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(job)
     }
@@ -121,7 +119,7 @@ class RecurringWeaknessController(
         @RequestAttribute(name = SessionAuthenticationFilter.PRINCIPAL_ATTRIBUTE, required = false)
         principal: AuthenticatedPrincipal?,
     ): ResponseEntity<List<RecurringWeaknessResponse>> {
-        val account = resolveAccount(accountId, username, principal)
+        val account = accountOwnershipService.resolveSelectedAccount(accountId, username, principal)
         return ResponseEntity.ok(queryService.getRecurringWeaknesses(account, clusterType))
     }
 
@@ -137,7 +135,7 @@ class RecurringWeaknessController(
         @RequestAttribute(name = SessionAuthenticationFilter.PRINCIPAL_ATTRIBUTE, required = false)
         principal: AuthenticatedPrincipal?,
     ): ResponseEntity<ClusterFreshnessResponse> =
-        ResponseEntity.ok(queryService.getFreshness(resolveAccount(accountId, username, principal)))
+        ResponseEntity.ok(queryService.getFreshness(accountOwnershipService.resolveSelectedAccount(accountId, username, principal)))
 
     /**
      * The account's running discovery job, or 204 when none is running or the caller may not see it: a guest needs the
@@ -153,7 +151,7 @@ class RecurringWeaknessController(
         @RequestAttribute(name = SessionAuthenticationFilter.PRINCIPAL_ATTRIBUTE, required = false)
         principal: AuthenticatedPrincipal?,
     ): ResponseEntity<RecurringDiscoveryJobResponse> {
-        val account = resolveAccount(accountId, username, principal)
+        val account = accountOwnershipService.resolveSelectedAccount(accountId, username, principal)
         val job = discoveryService.findActiveJob(account.id, principal?.appUserId, guestAccessToken, ownsAccount(principal))
         return if (job == null) ResponseEntity.noContent().build() else ResponseEntity.ok(job)
     }
@@ -221,29 +219,6 @@ class RecurringWeaknessController(
             throw UnauthenticatedException("Authentication or a valid discovery job token is required")
         }
     }
-
-    private fun resolveAccount(
-        accountId: UUID?,
-        username: String?,
-        principal: AuthenticatedPrincipal?,
-    ): ChessAccount =
-        if (principal != null) {
-            if (!username.isNullOrBlank()) {
-                throw AccountSelectionRequiredException("An accountId is required for authenticated private data")
-            }
-            if (accountId == null) {
-                throw IllegalArgumentException("Either accountId or username must be provided")
-            }
-            accountOwnershipService.resolvePrivateRead(accountId, principal)
-        } else {
-            if (accountId != null) {
-                throw UnauthenticatedException("Authentication required to access account by accountId")
-            }
-            if (username.isNullOrBlank()) {
-                throw IllegalArgumentException("Either accountId or username must be provided")
-            }
-            accountOwnershipService.resolvePrivateRead(Platform.CHESS_COM, username, null)
-        }
 
     /** HTTP contract constants of the recurring-weakness endpoints that clients must reproduce exactly. */
     companion object {

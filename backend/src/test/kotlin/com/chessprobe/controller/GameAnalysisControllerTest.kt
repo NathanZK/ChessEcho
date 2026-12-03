@@ -1,11 +1,9 @@
 package com.chessprobe.controller
 
-import com.chessprobe.domain.DecisionSeverity
-import com.chessprobe.domain.EvaluationLossSeverity
-import com.chessprobe.dto.AnalyzedPlyDto
 import com.chessprobe.dto.GameAnalysisResponseDto
 import com.chessprobe.dto.GameAnalysisStatus
 import com.chessprobe.service.GameAnalysisService
+import com.chessprobe.service.GameAnalysisStart
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
@@ -16,12 +14,12 @@ import org.springframework.boot.test.mock.mockito.MockBean
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.web.server.ResponseStatusException
-import java.time.Instant
 import java.util.UUID
 
 @WebMvcTest(GameAnalysisController::class)
@@ -32,79 +30,52 @@ class GameAnalysisControllerTest {
     @MockBean
     private lateinit var gameAnalysisService: GameAnalysisService
 
-    @Test
-    fun `should return 200 with plies when analysis is complete`() {
-        val gameId = UUID.randomUUID()
-        val plyDto =
-            AnalyzedPlyDto(
-                plyNumber = 1,
-                movePlayed = "e4",
-                playerColor = "WHITE",
-                preMoveFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-                decisionTimeMs = 4000L,
-                decisionSeverity = DecisionSeverity.NO_CONCERN,
-                bestMove = "e4",
-                bestEvalCp = 30,
-                evalCp = 30,
-                evalLoss = 0.0,
-                weaknessSeverity = EvaluationLossSeverity.NO_CONCERN,
-            )
-        val response =
-            GameAnalysisResponseDto(
-                gameId = gameId,
-                whiteUsername = "whiteUser",
-                blackUsername = "blackUser",
-                timeControl = "blitz",
-                playedAt = Instant.parse("2026-11-09T12:00:00Z"),
-                result = "win",
-                analysisStatus = GameAnalysisStatus.COMPLETE,
-                plies = listOf(plyDto),
-            )
+    private val gameId = UUID.randomUUID()
 
-        whenever(gameAnalysisService.analyzeGame(eq(gameId), anyOrNull())).thenReturn(response)
+    @Test
+    fun `an accepted start is 202 with the status and no access token for a signed-in caller`() {
+        whenever(gameAnalysisService.start(eq(gameId), anyOrNull(), anyOrNull(), anyOrNull()))
+            .thenReturn(GameAnalysisStart(false, response(GameAnalysisStatus.IN_PROGRESS)))
 
         mockMvc
             .perform(post("/api/games/{id}/analyze", gameId))
-            .andExpect(status().isOk)
-            .andExpect(jsonPath("$.gameId").value(gameId.toString()))
-            .andExpect(jsonPath("$.analysisStatus").value("COMPLETE"))
-            .andExpect(jsonPath("$.plies[0].movePlayed").value("e4"))
-            .andExpect(jsonPath("$.plies[0].evalLoss").value(0.0))
-            .andExpect(jsonPath("$.plies[0].weaknessSeverity").value("NO_CONCERN"))
+            .andExpect(status().isAccepted)
+            .andExpect(jsonPath("$.analysisStatus").value("IN_PROGRESS"))
+            .andExpect(jsonPath("$.movesTotal").value(6))
+            .andExpect(jsonPath("$.accessToken").doesNotExist())
     }
 
     @Test
-    fun `should return 429 with Retry-After when capacity is exceeded`() {
-        val gameId = UUID.randomUUID()
-        val response =
-            GameAnalysisResponseDto(
-                gameId = gameId,
-                whiteUsername = "whiteUser",
-                blackUsername = "blackUser",
-                timeControl = "blitz",
-                playedAt = Instant.parse("2026-11-09T12:00:00Z"),
-                result = "win",
-                analysisStatus = GameAnalysisStatus.CAPACITY_EXCEEDED,
-                plies = emptyList(),
-            )
-
-        whenever(gameAnalysisService.analyzeGame(eq(gameId), anyOrNull())).thenReturn(response)
+    fun `a busy engine is 429 with Retry-After`() {
+        whenever(gameAnalysisService.start(eq(gameId), anyOrNull(), anyOrNull(), anyOrNull()))
+            .thenReturn(GameAnalysisStart(true, response(GameAnalysisStatus.NOT_ANALYZED)))
 
         mockMvc
             .perform(post("/api/games/{id}/analyze", gameId))
             .andExpect(status().isTooManyRequests)
             .andExpect(header().string(HttpHeaders.RETRY_AFTER, "5"))
-            .andExpect(jsonPath("$.analysisStatus").value("CAPACITY_EXCEEDED"))
+            .andExpect(jsonPath("$.analysisStatus").value("NOT_ANALYZED"))
     }
 
     @Test
-    fun `should return 404 when game not found`() {
-        val gameId = UUID.randomUUID()
-        whenever(gameAnalysisService.analyzeGame(eq(gameId), anyOrNull()))
-            .thenThrow(ResponseStatusException(HttpStatus.NOT_FOUND, "Game not found"))
+    fun `reading an unknown game is 404`() {
+        whenever(gameAnalysisService.read(eq(gameId), anyOrNull(), anyOrNull()))
+            .thenThrow(ResponseStatusException(HttpStatus.NOT_FOUND, "Game not found: $gameId"))
 
-        mockMvc
-            .perform(post("/api/games/{id}/analyze", gameId))
-            .andExpect(status().isNotFound)
+        mockMvc.perform(get("/api/games/{id}/analysis", gameId)).andExpect(status().isNotFound)
     }
+
+    private fun response(analysisStatus: GameAnalysisStatus) =
+        GameAnalysisResponseDto(
+            gameId = gameId,
+            whiteUsername = "white",
+            blackUsername = "black",
+            timeControl = "blitz",
+            playedAt = null,
+            result = "WIN",
+            analysisStatus = analysisStatus,
+            movesAnalysed = 0,
+            movesTotal = 6,
+            plies = emptyList(),
+        )
 }

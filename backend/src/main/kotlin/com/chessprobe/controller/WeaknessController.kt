@@ -19,6 +19,7 @@ import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RequestAttribute
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
@@ -105,7 +106,8 @@ class WeaknessController(
      * weakness list.
      *
      * The account is selected as for the weakness list, with the same errors. 400 for `BOTH`, a negative [page] or
-     * a [size] outside 1..100. An unknown or never-reached position gives an empty page.
+     * a [size] outside 1..100. An unknown or never-reached position gives an empty page. A guest's `gameAnalysed` is
+     * true only with the account's analysis access token.
      */
     @GetMapping("/positions/{positionId}/occurrences")
     fun getOccurrences(
@@ -118,6 +120,7 @@ class WeaknessController(
         @RequestParam(required = false) timeControl: TimeControl?,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "50") size: Int,
+        @RequestHeader(name = "X-Analysis-Token", required = false) accessToken: String?,
         @OptionalAuthenticatedPrincipal
         @RequestAttribute(name = SessionAuthenticationFilter.PRINCIPAL_ATTRIBUTE, required = false)
         principal: AuthenticatedPrincipal?,
@@ -133,6 +136,7 @@ class WeaknessController(
                 filter = OccurrenceFilter(phase, timeControl),
                 page = page,
                 size = size,
+                guestToken = accessToken,
             ),
         )
 }

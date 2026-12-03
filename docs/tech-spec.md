@@ -46,7 +46,7 @@ contract:
   - **Import and jobs**:
     - Authenticated imports require `accountId` for the caller's current connection.
     - Guests import by username regardless of connection state.
-    - Any guest can poll any job by id; a signed-in user can poll jobs they started or jobs of an account they are connected to. Starting analysis stays initiator-only.
+    - Any guest can poll any job by id; a signed-in user can poll jobs they started or jobs of an account they are connected to. Triggering analysis for an import job (`POST /api/analysis/trigger`) stays initiator-only; account and game analysis have their own access rules (see *Analysis on request*).
   - **Account data access**:
     - Authenticated shared-data reads select any existing account by `accountId`.
     - Guest imports and username-based reads ignore connection state.
@@ -69,6 +69,7 @@ contract:
   - **Actual-game results display**:
     - The Weaknesses Library displays supplied W/D/L, score rate, and eligible-game count without confidence classifications or training comparisons.
     - Null scores or zero eligible games show neutral unavailable-score wording; absent practical evidence omits the block.
+  - **Analysis on request**: `POST /api/analysis/start` analyses an account's eligible unanalysed positions; `POST /api/games/{id}/analyze` analyses every ply of one game. Both run in `AccountAnalysisQueue`, one job per account, held in memory (single backend instance). `GET /api/analysis/status`, `GET /api/games/{id}/analysis` and `GET /api/games` derive state from stored evaluations without running the engine. Guests read with the account's one `X-Analysis-Token`; only its hash is stored. Without it a guest sees no game status or `gameAnalysed`, and no analysis run: a guest-started account run answers 401, otherwise only the stored data's state is returned.
   - **Practical weakness priority**: Confidence-gated, account/position/color-scoped distinct-game score rates adjust recommendation priority using the enabled normal policy; objective priority is unchanged, and no listing is ordered by recommendation priority. See `README.md` and `docs/architecture/precomputed-weakness-analysis.md`.
   - **Multi-tab session synchronization**: `BroadcastChannel('chessprobe_auth')` synchronizes `LOGOUT` across open tabs without page reloads.
   - **Viewport geometry invariants**: Document root maintains zero vertical scrollbars at 1440x900 (`scrollHeight <= clientHeight`), navigation collapses into mobile drawer at 375x667, board-to-sidebar gap $\le 24\text{px}$, and sidebar width $\ge 340\text{px}$.
@@ -76,7 +77,7 @@ contract:
 
 flow:
   - import: guest submits a username or authenticated user selects a current connection → async job fetches and replays shared Chess.com games → store position occurrences.
-  - analysis: import ingestion completes → positions reached ≥5 times (`EngineAnalysisOrchestrator`) → positions whose stored evaluations already cover every historical move at the requested MultiPV are skipped → Stockfish depth 16 (`EngineAnalysisService`) → stored position and move evaluations.
+  - analysis: requested by `POST /api/analysis/start` (or `POST /api/analysis/trigger`), never started by import → positions reached ≥5 times (`EngineAnalysisOrchestrator`) → positions whose stored evaluations already cover every historical move at the requested MultiPV are skipped → Stockfish depth 16 (`EngineAnalysisService`) → stored position and move evaluations.
   - weakness: weakness request → account-derived aggregation → paginated weaknesses ordered by average loss; puzzle request → active cluster members, ordered by weakness cost and then the caller's account-scoped scheduling history → paginated puzzles.
   - practice: puzzle move → evaluate/continue/attempt/event endpoints → feedback and recorded training events.
   - long decisions: authenticated account, optional time control, and minimum severity or absolute seconds threshold → query eligible occurrences → display each position, move, duration, and game context.

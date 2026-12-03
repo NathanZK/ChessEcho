@@ -2,7 +2,7 @@
 
 # REST API reference (generated)
 
-36 endpoint mappings across 17 `@RestController` classes, extracted from the controller source.
+39 endpoint mappings across 18 `@RestController` classes, extracted from the controller source.
 This lists what the code maps; behaviour and access rules are documented by hand in
 [`API_CONTRACT.md`](../../API_CONTRACT.md) and the [backend architecture guide](../architecture/backend-architecture.md).
 
@@ -19,10 +19,13 @@ CSRF and filter rules are not visible here.
 | GET | `/api/accounts` | [AccountController](#accountcontroller) |
 | POST | `/api/accounts` | [AccountController](#accountcontroller) |
 | DELETE | `/api/accounts/{accountId}/connection` | [AccountController](#accountcontroller) |
+| POST | `/api/analysis/start` | [AnalysisController](#analysiscontroller) |
+| GET | `/api/analysis/status` | [AnalysisController](#analysiscontroller) |
 | POST | `/api/analysis/trigger` | [AnalysisTriggerController](#analysistriggercontroller) |
 | POST | `/api/dev/session` | [DevSessionController](#devsessioncontroller) |
 | GET | `/api/games` | [GameController](#gamecontroller) |
 | POST | `/api/games/import` | [GameImportController](#gameimportcontroller) |
+| GET | `/api/games/{id}/analysis` | [GameAnalysisController](#gameanalysiscontroller) |
 | POST | `/api/games/{id}/analyze` | [GameAnalysisController](#gameanalysiscontroller) |
 | GET | `/api/jobs/{id}` | [GameImportController](#gameimportcontroller) |
 | POST | `/api/login` | [AuthController](#authcontroller) |
@@ -65,6 +68,15 @@ Source: [`backend/src/main/kotlin/com/chessprobe/controller/AccountController.kt
 | POST | `/api/accounts` | `associate` |  | [AccountAssociationRequest](#accountassociationrequest) | ResponseEntity&lt;[ChessAccountResponse](#chessaccountresponse)&gt; | optional |
 | DELETE | `/api/accounts/{accountId}/connection` | `disconnect` | path `accountId` (UUID) |  | ResponseEntity&lt;Unit&gt; | optional |
 
+### AnalysisController
+
+Source: [`backend/src/main/kotlin/com/chessprobe/controller/AnalysisController.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/AnalysisController.kt)
+
+| Method | Path | Handler | Parameters | Request body | Response | Session |
+|---|---|---|---|---|---|---|
+| GET | `/api/analysis/status` | `status` | query `accountId` (UUID, optional)<br>query `username` (String, optional)<br>query `platform` (Platform, optional)<br>header `X-Analysis-Token` (String, optional) |  | [AccountAnalysisResponse](#accountanalysisresponse) | optional |
+| POST | `/api/analysis/start` | `start` | header `X-Analysis-Token` (String, optional) | [AccountAnalysisStartRequest](#accountanalysisstartrequest) | ResponseEntity&lt;[AccountAnalysisResponse](#accountanalysisresponse)&gt; | optional |
+
 ### AnalysisTriggerController
 
 Source: [`backend/src/main/kotlin/com/chessprobe/controller/AnalysisTriggerController.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/AnalysisTriggerController.kt)
@@ -100,7 +112,8 @@ Source: [`backend/src/main/kotlin/com/chessprobe/controller/GameAnalysisControll
 
 | Method | Path | Handler | Parameters | Request body | Response | Session |
 |---|---|---|---|---|---|---|
-| POST | `/api/games/{id}/analyze` | `analyzeGame` | path `id` (UUID) |  | ResponseEntity&lt;[GameAnalysisResponseDto](#gameanalysisresponsedto)&gt; | optional |
+| POST | `/api/games/{id}/analyze` | `analyzeGame` | path `id` (UUID)<br>header `X-Analysis-Token` (String, optional) | [GameAnalysisStartRequest](#gameanalysisstartrequest) (optional) | ResponseEntity&lt;[GameAnalysisResponseDto](#gameanalysisresponsedto)&gt; | optional |
+| GET | `/api/games/{id}/analysis` | `getAnalysis` | path `id` (UUID)<br>header `X-Analysis-Token` (String, optional) |  | [GameAnalysisResponseDto](#gameanalysisresponsedto) | optional |
 
 ### GameController
 
@@ -108,7 +121,7 @@ Source: [`backend/src/main/kotlin/com/chessprobe/controller/GameController.kt`](
 
 | Method | Path | Handler | Parameters | Request body | Response | Session |
 |---|---|---|---|---|---|---|
-| GET | `/api/games` | `getGames` | query `username` (String, optional)<br>query `platform` (Platform, optional)<br>query `accountId` (UUID, optional)<br>query/form fields of `Pageable` |  | Page&lt;[GameDto](#gamedto)&gt; | optional |
+| GET | `/api/games` | `getGames` | query `username` (String, optional)<br>query `platform` (Platform, optional)<br>query `accountId` (UUID, optional)<br>query/form fields of `Pageable`<br>header `X-Analysis-Token` (String, optional) |  | Page&lt;[GameDto](#gamedto)&gt; | optional |
 
 ### GameImportController
 
@@ -212,7 +225,7 @@ Source: [`backend/src/main/kotlin/com/chessprobe/controller/WeaknessController.k
 | Method | Path | Handler | Parameters | Request body | Response | Session |
 |---|---|---|---|---|---|---|
 | GET | `/api/positions/weaknesses` | `getWeaknesses` | query `platform` (Platform, optional)<br>query `username` (String, optional)<br>query `accountId` (UUID, optional)<br>query `playerColor` (PlayerColor)<br>query `minEvalLoss` (Double, optional)<br>query `minMistakeCount` (Int, optional, default `3`)<br>query `page` (Int, optional, default `0`)<br>query `size` (Int, optional, default `20`)<br>query `phase` (GamePhase, optional)<br>query `timeControl` (TimeControl, optional) |  | ResponseEntity&lt;List&lt;[WeaknessResponse](#weaknessresponse)&gt;&gt; | optional |
-| GET | `/api/positions/{positionId}/occurrences` | `getOccurrences` | path `positionId` (UUID)<br>query `playerColor` (PlayerColor)<br>query `platform` (Platform, optional)<br>query `username` (String, optional)<br>query `accountId` (UUID, optional)<br>query `phase` (GamePhase, optional)<br>query `timeControl` (TimeControl, optional)<br>query `page` (Int, optional, default `0`)<br>query `size` (Int, optional, default `50`) |  | ResponseEntity&lt;[PositionOccurrencesResponse](#positionoccurrencesresponse)&gt; | optional |
+| GET | `/api/positions/{positionId}/occurrences` | `getOccurrences` | path `positionId` (UUID)<br>query `playerColor` (PlayerColor)<br>query `platform` (Platform, optional)<br>query `username` (String, optional)<br>query `accountId` (UUID, optional)<br>query `phase` (GamePhase, optional)<br>query `timeControl` (TimeControl, optional)<br>query `page` (Int, optional, default `0`)<br>query `size` (Int, optional, default `50`)<br>header `X-Analysis-Token` (String, optional) |  | ResponseEntity&lt;[PositionOccurrencesResponse](#positionoccurrencesresponse)&gt; | optional |
 
 ## Request and response types
 
@@ -227,6 +240,34 @@ A trailing `?` marks a nullable type; "default" means the property may be omitte
 |---|---|---|---|---|
 | `move` | String | no |  |  |
 | `evalLoss` | Double | no |  |  |
+
+### AccountAnalysisResponse
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/AccountAnalysisDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/AccountAnalysisDtos.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `state` | [AccountAnalysisState](#accountanalysisstate) | no |  |  |
+| `positionsAnalysed` | Int? | yes | yes |  |
+| `positionsTotal` | Int? | yes | yes |  |
+| `newGamesSinceAnalysis` | Int? | yes | yes |  |
+| `accessToken` | String? | yes | yes |  |
+
+### AccountAnalysisStartRequest
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/AccountAnalysisDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/AccountAnalysisDtos.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `accountId` | UUID? | yes | yes |  |
+| `username` | String? | yes | yes |  |
+| `platform` | [Platform](#platform)? | yes | yes |  |
+
+### AccountAnalysisState
+
+`enum class` in [`backend/src/main/kotlin/com/chessprobe/dto/AccountAnalysisDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/AccountAnalysisDtos.kt)
+
+Values: `NO_GAMES`, `NOT_ANALYSED`, `RUNNING`, `STOPPED`, `PARTLY_ANALYSED`, `ANALYSED`
 
 ### AccountAssociationRequest
 
@@ -527,13 +568,25 @@ Values: `CORROBORATED_OBJECTIVE_WEAKNESS`, `OBJECTIVE_WEAKNESS_PRACTICALLY_SUCCE
 | `playedAt` | Instant? | yes |  |  |
 | `result` | String? | yes |  |  |
 | `analysisStatus` | [GameAnalysisStatus](#gameanalysisstatus) | no |  |  |
+| `movesAnalysed` | Int | no |  |  |
+| `movesTotal` | Int | no |  |  |
 | `plies` | List&lt;[AnalyzedPlyDto](#analyzedplydto)&gt; | no |  |  |
+| `accessToken` | String? | yes | yes | `@JsonInclude(JsonInclude.Include.NON_NULL)` |
+
+### GameAnalysisStartRequest
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/GameAnalysisDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/GameAnalysisDtos.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `username` | String? | yes | yes |  |
+| `platform` | [Platform](#platform)? | yes | yes |  |
 
 ### GameAnalysisStatus
 
 `enum class` in [`backend/src/main/kotlin/com/chessprobe/dto/GameAnalysisDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/GameAnalysisDtos.kt)
 
-Values: `COMPLETE`, `CAPACITY_EXCEEDED`
+Values: `NOT_ANALYZED`, `WAITING`, `IN_PROGRESS`, `PARTLY_ANALYZED`, `ANALYZED`
 
 ### GameDto
 
@@ -549,6 +602,14 @@ Values: `COMPLETE`, `CAPACITY_EXCEEDED`
 | `whiteUsername` | String? | yes |  |  |
 | `blackUsername` | String? | yes |  |  |
 | `pgn` | String | no |  |  |
+| `analysisStatus` | [GameAnalysisStatus](#gameanalysisstatus) | no | yes |  |
+| `movesAnalysed` | Int? | yes | yes |  |
+| `movesTotal` | Int? | yes | yes |  |
+| `mistakeCount` | Int? | yes | yes |  |
+| `blunderCount` | Int? | yes | yes |  |
+| `openingName` | String? | yes | yes |  |
+| `eco` | String? | yes | yes |  |
+| `moveCount` | Int? | yes | yes |  |
 
 ### GamePhase
 
@@ -1251,4 +1312,5 @@ Exceptions mapped by `@ExceptionHandler` methods to an `ErrorResponse` body (`er
 | `HttpMessageNotReadableException` | BAD_REQUEST | `VALIDATION_ERROR` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
 | `ActiveImportJobException` | CONFLICT | `CONFLICT` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
 | `DiscoveryJobConflictException` | CONFLICT | `DISCOVERY_JOB_CONFLICT` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
+| `AnalysisAlreadyRunningException` | CONFLICT | `ANALYSIS_ALREADY_RUNNING` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
 | `AnalysisNotTriggerableException` | CONFLICT | `ANALYSIS_NOT_TRIGGERABLE` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |

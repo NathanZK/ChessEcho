@@ -2,7 +2,7 @@
 
 # Database schema reference (generated)
 
-23 tables and 49 explicit indexes, after applying in Flyway order: [`V1__baseline.sql`](../../backend/src/main/resources/db/migration/V1__baseline.sql).
+24 tables and 49 explicit indexes, after applying in Flyway order: [`V1__baseline.sql`](../../backend/src/main/resources/db/migration/V1__baseline.sql).
 Implicit indexes created by `PRIMARY KEY` and `UNIQUE` constraints are not listed separately.
 Design rationale for the schema is documented by hand in the [backend architecture guide](../architecture/backend-architecture.md).
 
@@ -18,6 +18,7 @@ erDiagram
     chess_account |o--o{ async_job : "chess_account_id"
     chess_account ||--o{ game : "chess_account_id"
     imported_archive |o--o{ game : "imported_archive_id"
+    chess_account ||--o{ account_analysis : "chess_account_id"
     game ||--o{ position_occurrence : "game_id"
     position ||--o{ position_occurrence : "position_id"
     chess_account ||--o{ position_occurrence : "chess_account_id"
@@ -216,6 +217,7 @@ Indexes:
 | `white_outcome` | `VARCHAR(4)` | yes |  |  |
 | `white_username` | `VARCHAR(255)` | yes |  |  |
 | `black_username` | `VARCHAR(255)` | yes |  |  |
+| `analysis_requested_at` | `TIMESTAMP WITH TIME ZONE` | yes |  |  |
 | `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `CURRENT_TIMESTAMP` |  |
 | `imported_archive_id` | `UUID` | yes |  | FK → `imported_archive.id` (ON DELETE SET NULL) |
 
@@ -229,6 +231,20 @@ Indexes:
 - `idx_game_chess_account_id`: `(chess_account_id)`
 - `idx_game_account_played_at`: `(chess_account_id, played_at DESC)`
 - `idx_game_imported_archive_id`: `(imported_archive_id)`
+
+### account_analysis
+
+| Column | Type | Nullable | Default | Keys |
+|---|---|---|---|---|
+| `chess_account_id` | `UUID` | no |  | PK<br>FK → `chess_account.id` (ON DELETE CASCADE) |
+| `run_state` | `VARCHAR(20)` | yes |  |  |
+| `queued_position_ids` | `TEXT` | yes |  |  |
+| `run_by_guest` | `BOOLEAN` | no | `FALSE` |  |
+| `guest_token_hash` | `VARCHAR(64)` | yes |  |  |
+
+Constraints:
+
+- `ck_account_analysis_run_state`: `CHECK (run_state IN ('RUNNING', 'STOPPED', 'PARTLY_ANALYSED', 'COMPLETED'))`
 
 ### position
 

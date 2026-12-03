@@ -199,12 +199,26 @@ CREATE TABLE game
     white_outcome    VARCHAR(4) CONSTRAINT ck_game_white_outcome CHECK (white_outcome IN ('WIN', 'DRAW', 'LOSS')),
     white_username   VARCHAR(255),
     black_username   VARCHAR(255),
+    analysis_requested_at TIMESTAMP WITH TIME ZONE,
     created_at       TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_game_account_platform_game UNIQUE (chess_account_id, platform_game_id)
 );
 
 CREATE INDEX idx_game_chess_account_id ON game (chess_account_id);
 CREATE INDEX idx_game_account_played_at ON game (chess_account_id, played_at DESC);
+
+-- #897/#889: the account's last account-wide analysis and the one guest token that can read its analyses.
+-- Live state (running or waiting) is held in memory only.
+CREATE TABLE account_analysis
+(
+    chess_account_id    UUID PRIMARY KEY REFERENCES chess_account (id) ON DELETE CASCADE,
+    run_state           VARCHAR(20),
+    queued_position_ids TEXT,
+    run_by_guest        BOOLEAN NOT NULL DEFAULT FALSE,
+    guest_token_hash    VARCHAR(64),
+    CONSTRAINT ck_account_analysis_run_state
+        CHECK (run_state IN ('RUNNING', 'STOPPED', 'PARTLY_ANALYSED', 'COMPLETED'))
+);
 
 CREATE TABLE position
 (
