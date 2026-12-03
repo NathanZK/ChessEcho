@@ -418,7 +418,7 @@ export const WeaknessPositionAnalysisView: React.FC<WeaknessesListProps> = ({
             <span>Exact-Position Analysis</span>
           </h1>
           <p className="text-caption text-on-surface-variant max-w-2xl leading-relaxed">
-            Positions where you repeatedly make sub-optimal moves across games. Ordered by default training priority queue (fusing engine evaluation loss, habit recurrence, and recency).
+            Positions where you repeatedly make sub-optimal moves across games.
           </p>
         </div>
 
