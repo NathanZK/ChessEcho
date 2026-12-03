@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchPositionProgress, type PositionProgressResponse } from '../services/api';
+import { fetchPositionProgress, fetchPracticedPositions, type PositionProgressResponse } from '../services/api';
 
 const progress: PositionProgressResponse = {
   positionId: '00000000-0000-4000-8000-000000000010',
@@ -185,5 +185,29 @@ describe('Position progress API contract', () => {
     await expect(fetchPositionProgress(progress.positionId, 'WHITE', 'account-1', 0.3)).rejects.toThrow(
       /unexpected response body/i,
     );
+  });
+});
+
+describe('Practised positions API contract', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('reads every page, in order', async () => {
+    const page = (positionId: string, hasNext: boolean) =>
+      ({ ok: true, json: async () => ({ positions: [{ positionId }], hasNext }) }) as Response;
+    vi.mocked(global.fetch).mockResolvedValueOnce(page('first', true)).mockResolvedValueOnce(page('second', false));
+
+    const positions = await fetchPracticedPositions('account-1');
+
+    expect(positions.map((position) => position.positionId)).toEqual(['first', 'second']);
+    expect(vi.mocked(global.fetch).mock.calls.map(([url]) => String(url).split('?')[1])).toEqual([
+      'accountId=account-1&page=0&size=100',
+      'accountId=account-1&page=1&size=100',
+    ]);
   });
 });

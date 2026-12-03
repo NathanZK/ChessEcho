@@ -54,7 +54,7 @@ guest-eligible reads use a username after bootstrap resolves.
 
 | Route or view | UI and state owner | Data boundary and rendered outcome |
 | --- | --- | --- |
-| `/` — shared shell | `app/page.tsx` composes `Header`, `ImportGamesView`, `LongDecisionsView`, `WeaknessesList`, `SimilarPositionsView`, `GameAnalysisView`, `PositionProgressView`, `PracticePuzzlesView`, and `ExplorePositionModal`. `Header` changes the selected tab. The tab is reflected in the URL hash and browser storage. | A single page switches among the 6 analytical views (Import Games, Tactical Weaknesses, Practice Puzzles, Long Decisions, Similar Positions, and Game Analysis); opening a tab does not navigate to another route. `ExplorePositionModal` opens an interactive Stockfish exploration overlay from any view. |
+| `/` — shared shell | `app/page.tsx` composes `Header`, `ImportGamesView`, `LongDecisionsView`, `WeaknessesList`, `SimilarPositionsView`, `GameAnalysisView`, `PositionProgressView`, `ProgressView`, `PracticePuzzlesView`, and `ExplorePositionModal`. `Header` changes the selected tab. The tab is reflected in the URL hash and browser storage. | A single page switches among the 7 analytical views (Import Games, Tactical Weaknesses, Practice Puzzles, Long Decisions, Similar Positions, Game Analysis, and Progress); opening a tab does not navigate to another route. `ExplorePositionModal` opens an interactive Stockfish exploration overlay from any view. |
 | `/` — session and account context | `useAccountSession` bootstraps session state in memory, then loads connected accounts for an authenticated user. `browserStores.ts` retains selected display context. | `GET /api/me` establishes authenticated, unauthenticated, or error UI state. Only an authenticated response triggers `GET /api/accounts`; a valid empty list becomes unconnected, while a failed or malformed list becomes a retryable account-loading error. |
 | `/login` | `app/login/page.tsx` owns controlled email/password fields, password visibility, submit state, and error text. | `POST /api/login`; success navigates to `/`, while invalid credentials or request errors remain on the form with an alert. |
 | `/register` | `app/register/page.tsx` owns the equivalent registration form state and links to `/login`. | `POST /api/register`; success navigates to `/`, while registration or request errors remain on the form with an alert. |
@@ -70,7 +70,7 @@ Browser storage is display and recovery context, not proof of identity:
 
 | Browser state | Purpose | Authority |
 | --- | --- | --- |
-| Active tab and URL hash | Restore and navigate among the four home views. | Client display state. |
+| Active tab and URL hash | Restore and navigate among the home views. | Client display state. |
 | Username and selected account summary | Reopen a guest selection or show a previously selected connected account. | The server session and `GET /api/accounts` determine authenticated identity and valid account selection. |
 | Active import job snapshot | Restore job progress after a page/tab revisit. | `GET /api/jobs/{id}` supplies current status and is rechecked by the server. |
 | Puzzle ID and puzzle filters | Restore the selected practice item and user-facing search preferences. | The puzzle response and current in-memory interaction determine the rendered board; persisted values do not grant access. |
@@ -221,6 +221,16 @@ empty successful result. Initial failure offers Retry. Pagination failure
 preserves already-rendered rows and requires explicit Retry instead of
 auto-retrying. Cards render the returned weakness evidence, authoritative player color context (`Playing as White` / `Playing as Black`), board orientation matched to the player's perspective, FEN active turn indicators, truthful ECO opening links without manufactured URL slug names, and optional actual game results; clicking **Practice Position** converts the row to the local puzzle shape and selects it on the existing `/` practice tab without another read request.
 
+The header's **Progress** tab (`#progress`, `ProgressView`) is shown to
+everyone. It requests nothing without a signed-in user and a connected account.
+For one it reads `GET /api/progress/weaknesses` and every page of
+`GET /api/progress/positions`, and shows the server's order, rank and trend.
+Weakness rates (evaluated occurrences, whole percents) and exact-position rates
+(one decimal) are separate sections and are never compared. A weakness row opens
+`GET /api/progress/weaknesses/{clusterId}`. An
+exact-position row opens the per-position view at the lower bound of the row's
+headline band. Both use `ProgressReportView` and `ProgressChart`.
+
 **View Progress** selects a position and color in `Home`; it does not add a
 route. `PositionProgressView` calls
 `GET /api/positions/{positionId}/progress?playerColor={WHITE|BLACK}&minEvalLoss={threshold}`
@@ -229,7 +239,8 @@ Weaknesses result and remains fixed for that Progress report. Guests see a
 sign-in link; a loading or failed session check does not request private
 progress. The view renders the server's assessment, historical baseline, and
 the latest measured interval beside it. The assessment compares both mistake
-and win rates with the baseline. The latest summary uses the last chronological
+and win rates with the baseline. The mistake rate is labelled Inaccuracy rate or
+Blunder rate when the threshold is that band's lower bound. The latest summary uses the last chronological
 non-empty observation and shows its mistake rate, win rate, attempts, latest
 included-game date, and open/closed status. It supplements the chart without
 removing any measured observations. The chart starts with the historical

@@ -18,6 +18,7 @@ import {
   type SimilarPositionsReturnSnapshot,
 } from '@/components/SimilarPositionsView';
 import { PositionProgressView } from '@/components/PositionProgressView';
+import { ProgressView } from '@/components/ProgressView';
 import { ImportGamesView } from '@/components/ImportGamesView';
 import { GameAnalysisView } from '@/components/GameAnalysisView';
 import { Puzzle, type ColorFilter } from '@/types/puzzle';
@@ -513,6 +514,8 @@ export default function Home() {
               />
             </div>
           )}
+
+          {activeTab === 'progress' && <ProgressView session={session} onNavigateTab={changeTab} />}
 
           {/* TAB 3: IMPORT GAMES */}
           {activeTab === 'import' && (

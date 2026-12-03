@@ -72,7 +72,8 @@ describe('PositionProgressView', () => {
 
     const chart = screen.getByRole('img', { name: /position progress over time/i });
     expect(chart).toHaveAttribute('aria-describedby', 'progress-chart-description');
-    expect(screen.getByText(/mistake rate is green and win rate is blue/i)).toBeInTheDocument();
+    // 0.3 is the Inaccuracy bound, so the rate carries that name.
+    expect(screen.getByText(/inaccuracy rate is green and win rate is blue/i)).toBeInTheDocument();
     expect(screen.getByTestId('progress-series-mistake-rate')).toHaveAttribute(
       'points',
       '42,130 300,130 558,175',
@@ -194,7 +195,7 @@ describe('PositionProgressView', () => {
     expect(await screen.findByText(/no solved puzzle checkpoint yet/i)).toBeInTheDocument();
     const latestInterval = screen.getByRole('region', { name: 'Latest measured interval' });
     expect(within(latestInterval).getByText(/no measured interval data yet/i)).toBeInTheDocument();
-    expect(within(latestInterval).queryByText('Mistake rate')).not.toBeInTheDocument();
+    expect(within(latestInterval).queryByText('Inaccuracy rate')).not.toBeInTheDocument();
     expect(screen.getByText('4 dated encounters')).toBeInTheDocument();
     const baselineSummary = screen.getByText('Historical baseline').parentElement!;
     expect(within(baselineSummary).getByText('50%')).toBeInTheDocument();
@@ -305,6 +306,19 @@ describe('PositionProgressView', () => {
     expect(await screen.findByText('No measured interval observations yet.')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: /position progress over time/i })).not.toBeInTheDocument();
     expect(screen.queryAllByTestId('progress-point-mistake-rate')).toHaveLength(0);
+  });
+
+  it('writes the changes with at most one decimal', async () => {
+    vi.mocked(api.fetchPositionProgress).mockResolvedValueOnce({
+      ...response,
+      mistakeRateChange: -24.99999999999999,
+      winRateChange: 55.55555555555556,
+    });
+
+    render(<PositionProgressView {...defaultProps} />);
+
+    expect(await screen.findByText('-25%')).toBeInTheDocument();
+    expect(screen.getByText('+55.6%')).toBeInTheDocument();
   });
 
   it('shows unavailable text for null changes when history is sufficient', async () => {

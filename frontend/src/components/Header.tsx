@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Compass, Swords, Target, Crosshair, Download, Clock3, ChevronDown, Menu, Search } from 'lucide-react';
+import { Compass, Swords, Target, Crosshair, Download, TrendingUp, Clock3, ChevronDown, Menu, Search } from 'lucide-react';
 import type { AccountSummary } from '../services/api';
 import { ExplorePositionModal, type PositionExplorationStart } from './ExplorePositionModal';
 import { AccountMenu } from './AccountMenu';
@@ -14,7 +14,8 @@ export type TabType =
   | 'long-decisions'
   | 'similar-positions'
   | 'import'
-  | 'game-analysis';
+  | 'game-analysis'
+  | 'progress';
 
 export type HeaderSessionStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'error';
 export type HeaderAccountStatus = 'loading' | 'connected' | 'unconnected' | 'error';
@@ -84,7 +85,7 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="w-full h-[60px] px-6 md:px-10 border-b border-outline-variant bg-surface-container-lowest sticky top-0 z-50 flex items-center justify-between">
       <div className="w-full flex items-center justify-between h-full flex-nowrap">
         {/* Left: Brand Logo & Navigation */}
-        <div className="flex items-center space-x-8 h-full">
+        <div className="flex items-center space-x-5 h-full">
           {/* Exact Prototype ChessProbe Brand Logo */}
           <div
             className="flex items-center space-x-2.5 font-bold tracking-tight text-primary text-section cursor-pointer shrink-0"
@@ -99,7 +100,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* Primary Navigation Tabs */}
-          <nav className="hidden xl:flex space-x-6 h-full items-center text-caption">
+          <nav className="hidden xl:flex space-x-3 h-full items-center text-caption">
             {/* Primary Tab 1: Weakness Library */}
             <button
               type="button"
@@ -160,6 +161,20 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Download className="w-3.5 h-3.5 shrink-0" />
               <span>Import Games</span>
+            </button>
+
+            {/* Primary Tab 5: Progress */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('progress')}
+              className={`transition cursor-pointer whitespace-nowrap flex items-center gap-2 pb-1 ${
+                activeTab === 'progress'
+                  ? 'border-b-2 border-primary text-primary font-semibold'
+                  : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+              <span>Progress</span>
             </button>
 
             {/* Secondary Tools Dropdown */}
@@ -346,6 +361,22 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   <Download className="w-3.5 h-3.5 shrink-0 text-primary" />
                   <span>Import Games</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsMobileToolsOpen(false);
+                    setActiveTab('progress');
+                  }}
+                  className={`w-full text-left px-3 py-2 flex items-center gap-2 hover:bg-surface-bright transition cursor-pointer ${
+                    activeTab === 'progress'
+                      ? 'text-primary font-semibold bg-surface-container'
+                      : 'text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  <TrendingUp className="w-3.5 h-3.5 shrink-0 text-primary" />
+                  <span>Progress</span>
                 </button>
 
                 <div className="my-1 border-t border-outline-variant/50" role="separator" />
