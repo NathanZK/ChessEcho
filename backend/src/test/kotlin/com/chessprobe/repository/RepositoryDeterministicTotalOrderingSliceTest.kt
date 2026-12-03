@@ -7,6 +7,7 @@ import com.chessprobe.domain.EngineAnalysis
 import com.chessprobe.domain.Game
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.PositionOccurrence
+import com.chessprobe.service.DecisionTimingPolicy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -40,7 +41,7 @@ class RepositoryDeterministicTotalOrderingSliceTest : AbstractIntegrationTest() 
     }
 
     @Test
-    fun `PositionOccurrenceRepository findLongDecisionOccurrences breaks timestamp ties deterministically by po id ASC`() {
+    fun `PositionOccurrenceRepository findLongDecisionOccurrences breaks decision time ties deterministically by po id ASC`() {
         val account =
             chessAccountRepository.saveAndFlush(
                 ChessAccount(
@@ -88,9 +89,10 @@ class RepositoryDeterministicTotalOrderingSliceTest : AbstractIntegrationTest() 
         val page =
             positionOccurrenceRepository.findLongDecisionOccurrences(
                 chessAccountId = account.id,
-                timeControl = "RAPID",
-                effectiveMinMs = 1000L,
-                effectiveMaxMs = null,
+                timeControls = listOf("RAPID"),
+                minRank = 0,
+                minDurationMs = 1000L,
+                thresholds = DecisionTimingPolicy().speedThresholds(),
                 pageable = PageRequest.of(0, 20),
             )
 

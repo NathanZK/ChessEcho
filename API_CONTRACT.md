@@ -413,33 +413,9 @@ Every time the account reached one position, good moves included.
 
 ### Long Decisions
 
-Returns individual imported position occurrences whose account player's
-derived decision duration meets the requested absolute threshold. Decision
-duration is independent of move quality.
-
-- **Endpoint:** `GET /api/positions/long-decisions`
-- **Authentication:** Requires the authenticated session. As with other shared
-  imported-data reads, `accountId` identifies an existing account; a current
-  connection is not required for the server-side read.
-- **Query parameters:** `accountId` (UUID), `timeControl` (`BULLET`,
-  `BLITZ`, `RAPID`, or `CLASSICAL`), `thresholdSeconds` (optional positive integer),
-  `minDurationSeconds` (optional positive integer), `severity` (optional `CRITICAL`,
-  `SIGNIFICANT`, or `MINOR`), `page` (zero-indexed, default `0`), and `size` (default `20`,
-  bounded to `1`–`100`). At least one of `severity`, `minDurationSeconds`, or
-  `thresholdSeconds` is required.
-- **Filtering:** Selects games by the broad `Game.timeControl` value and
-  qualifying decision times. When `severity` is provided without explicit numeric thresholds,
-  duration bounds are resolved via `DecisionTimingPolicy.severityRangeMs` for the selected
-  time control. If numeric thresholds are provided alongside `severity`, the stricter lower
-  bound and optional upper bound are enforced. Only games with reliable clock data have
-  decision durations; unusable games retain ordinary occurrences but contribute no values to this query.
-- **Response:** A page object with `content`, `page`, `size`, `totalElements`,
-  `totalPages`, and `hasNext`. Each occurrence includes its ID and position ID,
-  FEN, player color, ply, played move, decision duration in milliseconds,
-  time control, platform game ID, game date, and opponent username. Occurrences
-  are not grouped by position.
-- **Errors:** Missing/invalid parameters and unsupported time controls return
-  `400`; unauthenticated requests return `401`; unknown accounts return `404`.
+Returns individual imported position occurrences where the account player
+spent a long time on the move. See [13. Long Decisions](#13-long-decisions)
+for the endpoint contract.
 
 ### Position Progress
 
@@ -1015,46 +991,60 @@ Retrieves historical training attempt intervals and baseline progress metrics fo
 
 ## 13. Long Decisions
 
-Retrieves positions where the player spent an unusually long time thinking before moving, filtered by time control and move phase.
+Lists the account player's individual moves with a long decision time. This is decision time, not move quality;
+occurrences are not grouped by position, and only moves with a recorded clock time are included.
 
 ### `GET /api/positions/long-decisions`
 
 #### Query Parameters
-- `accountId` (UUID, required): The connected account UUID.
-- `timeControl` (string, required): `RAPID`, `BLITZ`, `BULLET`, or `CLASSICAL`.
-- `minDurationSeconds` (integer, optional): Filter by minimum decision time in seconds.
-- `thresholdSeconds` (integer, optional): Alias for decision time threshold.
-- `severity` (string, optional): Filter by decision severity (`LOW`, `MEDIUM`, `HIGH`).
-- `page` (integer, optional, default `0`): Page index.
-- `size` (integer, optional, default `20`): Page size.
+- `accountId` (UUID, required): The connected account.
+- `timeControl` (string, optional): `BULLET`, `BLITZ`, `RAPID` or `CLASSICAL`. Omitted means all four. Daily and unrecognised time classes are never returned.
+- `minSeverity` (string, optional): `MINOR`, `SIGNIFICANT` or `CRITICAL`. Returns that band and worse, judged by each decision's own speed.
+- `minDurationSeconds` (integer, optional, `>= 0`): Minimum decision time; wins over `thresholdSeconds`.
+- `thresholdSeconds` (integer, optional, `> 0`): Same minimum, used when `minDurationSeconds` is absent.
+- `page` (integer, optional, default `0`), `size` (integer, optional, default `20`, bounded to `1`-`100`).
 
-At least one of `severity`, `minDurationSeconds`, or `thresholdSeconds` is required. If none are provided, returns `400 BAD_REQUEST`.
+At least one of `minSeverity`, `minDurationSeconds` or `thresholdSeconds` is required. A duration and `minSeverity` both apply.
+
+#### Bands (Minor / Significant / Critical from, in seconds)
+Bullet 5 / 10 / 20, Blitz 15 / 30 / 60, Rapid 30 / 60 / 120, Classical 60 / 180 / 300 (`DecisionTimingPolicy`).
+
+#### Order
+Severity (`CRITICAL`, `SIGNIFICANT`, `MINOR`, then `NO_CONCERN`), then decision time divided by that speed's Critical threshold (largest first), then occurrence id ascending.
 
 #### Authorization
-- **Requires active authenticated session** (`AuthenticatedPrincipal`).
+Only the user connected to `accountId`: `401` without a session, `403` for an account the user is not connected to, `404` for an unknown account.
 
 #### `200 OK`
 ```json
 {
   "content": [
     {
-      "occurrenceId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-      "gameId": "4ba95f64-5717-4562-b3fc-2c963f66afa7",
-      "plyNumber": 14,
-      "movePlayed": "Qd3",
-      "decisionTimeSeconds": 45,
-      "decisionSeverity": "HIGH",
+      "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+      "positionId": "4ba95f64-5717-4562-b3fc-2c963f66afa7",
       "fen": "r1bqkb1r/pppp1ppp/2n5/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 1 5",
+      "playerColor": "WHITE",
+      "plyNumber": 9,
+      "movePlayed": "d4",
+      "decisionTimeMs": 125000,
+      "timeControl": "RAPID",
+      "platformGameId": "https://www.chess.com/game/live/123456789",
       "playedAt": "2026-02-15T10:00:00Z",
-      "timeControl": "RAPID"
+      "opponentUsername": "opponent",
+      "chessComUrl": "https://www.chess.com/game/live/123456789?move=9",
+      "severity": "CRITICAL"
     }
   ],
-  "pageNumber": 0,
-  "pageSize": 20,
+  "page": 0,
+  "size": 20,
   "totalElements": 1,
-  "totalPages": 1
+  "totalPages": 1,
+  "hasNext": false
 }
 ```
+
+#### Errors
+`400 VALIDATION_ERROR` for a missing filter, an unparseable `timeControl` or `minSeverity`, `minSeverity=NO_CONCERN` or `UNKNOWN`, an out-of-range duration or a negative `page`.
 
 ---
 

@@ -52,7 +52,7 @@ class LongDecisionControllerTest {
             .build()
 
     @Test
-    fun `rejects request when minDurationSeconds, thresholdSeconds, and severity are all absent`() {
+    fun `rejects request when minDurationSeconds, thresholdSeconds, and minSeverity are all absent`() {
         val accountId = UUID.randomUUID()
         mockMvc
             .perform(
@@ -61,13 +61,13 @@ class LongDecisionControllerTest {
                     .param("timeControl", "RAPID"),
             ).andExpect(status().isBadRequest)
             .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"))
-            .andExpect(jsonPath("$.details[0]").value("At least one of severity, minDurationSeconds, or thresholdSeconds is required"))
+            .andExpect(jsonPath("$.details[0]").value("At least one of minSeverity, minDurationSeconds, or thresholdSeconds is required"))
 
         verifyNoInteractions(longDecisionService)
     }
 
     @Test
-    fun `delegates to longDecisionService when severity is provided without numeric thresholds`() {
+    fun `delegates to longDecisionService when minSeverity is provided without numeric thresholds`() {
         val accountId = UUID.randomUUID()
         val emptyPage =
             LongDecisionPageResponse(
@@ -84,7 +84,7 @@ class LongDecisionControllerTest {
                 timeControl = eq(TimeControl.RAPID),
                 minDurationSeconds = eq(null),
                 thresholdSeconds = eq(null),
-                severity = eq(DecisionSeverity.CRITICAL),
+                minSeverity = eq(DecisionSeverity.CRITICAL),
                 page = eq(0),
                 size = eq(20),
                 principal = any(),
@@ -96,7 +96,7 @@ class LongDecisionControllerTest {
                 get("/api/positions/long-decisions")
                     .param("accountId", accountId.toString())
                     .param("timeControl", "RAPID")
-                    .param("severity", "CRITICAL"),
+                    .param("minSeverity", "CRITICAL"),
             ).andExpect(status().isOk)
             .andExpect(jsonPath("$.content").isArray)
             .andExpect(jsonPath("$.totalElements").value(0))
@@ -106,7 +106,7 @@ class LongDecisionControllerTest {
             timeControl = eq(TimeControl.RAPID),
             minDurationSeconds = eq(null),
             thresholdSeconds = eq(null),
-            severity = eq(DecisionSeverity.CRITICAL),
+            minSeverity = eq(DecisionSeverity.CRITICAL),
             page = eq(0),
             size = eq(20),
             principal = any(),
