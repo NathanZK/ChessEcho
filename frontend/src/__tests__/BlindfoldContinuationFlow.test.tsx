@@ -287,6 +287,40 @@ describe('Blindfold continuation flow', () => {
     expect(api.fetchPuzzleContinuation).toHaveBeenLastCalledWith(SOLVED_FEN, 'ENGINE');
   });
 
+  it('answers ArrowLeft from the moment the explored move unlocks the board', async () => {
+    let resolveEvaluation!: (value: api.MoveEvaluationResponse) => void;
+    vi.mocked(api.evaluateMove).mockReturnValue(new Promise((resolve) => { resolveEvaluation = resolve; }));
+    await loadPuzzles();
+    await solve();
+    await exploreBothSides();
+    fireEvent.click(screen.getByTestId('drop-g1-f3'));
+    await waitFor(() => expect(board().dataset.position).toBe(EXPLORED_FEN));
+    const entry = blindfoldEntry() as HTMLButtonElement;
+    expect(entry).toBeDisabled();
+
+    // Press as soon as the DOM shows the board unlocked, before React runs its passive effects.
+    const pressed = new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (entry.disabled) return;
+        observer.disconnect();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+        resolve();
+      });
+      observer.observe(entry, { attributes: true });
+    });
+    const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const wasActEnvironment = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
+    actEnvironment.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      resolveEvaluation(evaluation(SOLVED_FEN, 'Nf3'));
+      await pressed;
+    } finally {
+      actEnvironment.IS_REACT_ACT_ENVIRONMENT = wasActEnvironment;
+    }
+
+    await waitFor(() => expect(board().dataset.position).toBe(SOLVED_FEN));
+  });
+
   it('disables entry while an exploration move is being evaluated', async () => {
     let resolveEvaluation!: (value: api.MoveEvaluationResponse) => void;
     vi.mocked(api.evaluateMove).mockReturnValue(new Promise((resolve) => { resolveEvaluation = resolve; }));

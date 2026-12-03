@@ -597,7 +597,8 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
   // Laptop arrow key navigation (ArrowLeft = <, ArrowRight = >)
   const handleUndoRef = useRef(handleUndo);
   const handleRedoRef = useRef(handleRedo);
-  useEffect(() => {
+  // A layout effect, so a key pressed as soon as a position is on screen acts on that position.
+  useLayoutEffect(() => {
     handleUndoRef.current = handleUndo;
     handleRedoRef.current = handleRedo;
   });
