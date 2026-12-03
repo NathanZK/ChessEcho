@@ -241,9 +241,9 @@ class WeaknessCalculationPhaseTest {
 
         val midStats = pStats["MIDDLEGAME"]
         assertTrue(midStats != null, "MIDDLEGAME stats missing")
-        assertEquals(2, midStats!!.timesReached)
+        assertEquals(3, midStats!!.timesReached)
         assertEquals(2, midStats.mistakeCount)
-        assertEquals(1.0, midStats.mistakeRate, 1e-4)
+        assertEquals(2.0 / 3.0, midStats.mistakeRate, 1e-4)
         assertEquals(1.0, midStats.averageLoss, 1e-4)
 
         val endStats = pStats["ENDGAME"]

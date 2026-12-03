@@ -295,8 +295,26 @@ Retrieves calculated chess weaknesses based on position evaluations and recurrin
 - `playerColor` (PlayerColor enum, required): `WHITE`, `BLACK`, or `BOTH`.
 - `minEvalLoss` (double, optional, default: `0.8`): Minimum engine evaluation loss, in pawns, required for a move to be classified as a mistake. A lower value means a stricter definition of a mistake.
 - `minMistakeCount` (int, optional, default: `3`): Minimum number of mistakes required to qualify as a weakness.
+- `phase` (optional): `OPENING`, `MIDDLEGAME`, or `ENDGAME`, classified per occurrence.
+- `timeControl` (optional): `BULLET`, `BLITZ`, `RAPID`, or `CLASSICAL`. Daily games never match.
 - `page` (int, optional, default: `0`): Zero-indexed page number.
 - `size` (int, optional, default: `20`): Page size limit.
+
+With `phase`, `timeControl`, or both, every statistic of every position (including
+`movesPlayed`, `lastSeenAt`, the results, `phaseStats`, `timeControlStats` and
+`priority`) covers only the occurrences matching all that are given, and the
+minimum of 5 times reached, `minMistakeCount` and the order use those numbers.
+An invalid value returns `400`. `practicalEvidence.cohort` still reads
+`STANDARD_ALL_IMPORTED_TIME_CONTROLS` under a `timeControl` filter.
+
+### Order and fields
+- Highest `averageLoss` first, then `timesReached`, `positionId`, and
+  `playerColor`. Practice history and sign-in do not change the order
+  (`GET /api/puzzles` keeps its scheduling order).
+- `timesReached` counts every occurrence, including moves not yet evaluated.
+- `lastSeenAt` is the newest played date, or `null` when no game is dated.
+- `headlineBand` is the most severe band over the counted occurrences
+  (`INACCURACY`, `MISTAKE`, `BLUNDER`), or `null` when none reaches `INACCURACY`.
 
 ### Curl Example
 ```bash
@@ -349,6 +367,48 @@ curl "http://localhost:8080/api/positions/weaknesses?platform=CHESS_COM&username
     "evalCp": 35
   }
 ]
+```
+
+### Position Occurrences
+
+Every time the account reached one position, good moves included.
+
+- **Endpoint:** `GET /api/positions/{positionId}/occurrences?playerColor={WHITE|BLACK}`
+- **Account selection and errors:** the same as `GET /api/positions/weaknesses`.
+- **Query parameters:** `playerColor` (`WHITE` or `BLACK`; `BOTH` is `400`),
+  `page` (default `0`), `size` (default `50`, `1`–`100`), and optional `phase`
+  and `timeControl`, which narrow the list exactly as they narrow the weakness
+  statistics. Out-of-range or invalid values return `400`.
+- **Order:** `playedAt` newest first; undated occurrences last; ties by
+  `gameId`, then `plyNumber`.
+- An unknown or never-reached `positionId` returns `200` with an empty page.
+- `evalLoss` is in pawns and `null` when the move is not evaluated, with
+  `severity` `UNEVALUATED`. `timeControl` is the game's stored value.
+  `gameAnalysed` is true when every stored move of the game has an engine
+  evaluation.
+
+```json
+{
+  "page": 0,
+  "size": 50,
+  "totalElements": 1,
+  "totalPages": 1,
+  "hasNext": false,
+  "occurrences": [
+    {
+      "gameId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+      "platformGameId": "12345",
+      "plyNumber": 9,
+      "playedAt": "2025-12-20T18:00:00Z",
+      "movePlayed": "d3",
+      "evalLoss": 1.2,
+      "severity": "MISTAKE",
+      "phase": "OPENING",
+      "timeControl": "blitz",
+      "gameAnalysed": true
+    }
+  ]
+}
 ```
 
 ### Long Decisions

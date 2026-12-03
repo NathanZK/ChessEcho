@@ -43,6 +43,7 @@ import org.mockito.kotlin.eq
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import kotlin.test.assertNull
 
 @ExtendWith(MockitoExtension::class)
 class WeaknessCalculationServiceTest {
@@ -304,7 +305,7 @@ class WeaknessCalculationServiceTest {
     }
 
     @Test
-    fun `test lastSeenAt falls back to createdAt when playedAt is null`() {
+    fun `test lastSeenAt is null when no occurrence has a played date`() {
         val account = ChessAccount(platform = "CHESS_COM", username = "nathan")
         val position = Position(hash = "hash2", fen = "fen2")
         `when`(chessAccountRepository.findByPlatformAndUsernameIgnoreCase("CHESS_COM", "nathan")).thenReturn(account)
@@ -328,7 +329,7 @@ class WeaknessCalculationServiceTest {
             )
 
         assertEquals(1, weaknesses.size)
-        assertEquals(occ.createdAt, weaknesses[0].lastSeenAt)
+        assertNull(weaknesses[0].lastSeenAt)
     }
 
     @Test
@@ -415,7 +416,14 @@ class WeaknessCalculationServiceTest {
 
         `when`(chessAccountRepository.findByPlatformAndUsernameIgnoreCase("CHESS_COM", "scope-user")).thenReturn(account)
         `when`(positionOccurrenceRepository.findWeaknessAggregations(account.id, "BOTH", 0.8, 1, 1))
-            .thenReturn(listOf(aggregation(firstPos, "WHITE"), aggregation(firstPos, "BLACK"), aggregation(secondPos, "WHITE")))
+            .thenReturn(
+                listOf(
+                    // Four reached: the fixture includes one move the engine has not evaluated.
+                    aggregation(firstPos, "WHITE").copy(timesReached = 4),
+                    aggregation(firstPos, "BLACK"),
+                    aggregation(secondPos, "WHITE"),
+                ),
+            )
         `when`(positionOccurrenceRepository.findByChessAccountIdAndPlayerColorOrBothAndPositionIdIn(eq(account.id), eq("BOTH"), any()))
             .thenReturn(buildPracticalOccurrences(account, firstPos, secondPos, playedAt))
         `when`(engineAnalysisRepository.findByPositionIdInWithMoveEvaluations(any()))

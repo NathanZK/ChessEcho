@@ -106,7 +106,7 @@ class WeaknessCalculationTimeControlTest {
     }
 
     @Test
-    fun `test time control partitions aggregate correctly and exclude unevaluated or unsupported occurrences`() {
+    fun `test time control partitions count unevaluated occurrences and omit unsupported time controls`() {
         val account = ChessAccount(platform = "CHESS_COM", username = "nathan")
         val position = Position(hash = "hash_tc", fen = "fen_tc")
 
@@ -236,9 +236,9 @@ class WeaknessCalculationTimeControlTest {
         assertTrue(tcStats != null, "timeControlStats should not be null")
         val blitzStats = tcStats!!["BLITZ"]
         assertTrue(blitzStats != null, "BLITZ stats missing")
-        assertEquals(2, blitzStats!!.timesReached)
+        assertEquals(3, blitzStats!!.timesReached)
         assertEquals(1, blitzStats.mistakeCount)
-        assertEquals(0.5, blitzStats.mistakeRate, 0.001)
+        assertEquals(1.0 / 3.0, blitzStats.mistakeRate, 0.001)
         assertEquals(0.8, blitzStats.averageLoss, 0.001)
 
         val rapidStats = tcStats["RAPID"]

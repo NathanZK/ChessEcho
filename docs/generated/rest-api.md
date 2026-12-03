@@ -2,7 +2,7 @@
 
 # REST API reference (generated)
 
-29 endpoint mappings across 16 `@RestController` classes, extracted from the controller source.
+30 endpoint mappings across 16 `@RestController` classes, extracted from the controller source.
 This lists what the code maps; behaviour and access rules are documented by hand in
 [`API_CONTRACT.md`](../../API_CONTRACT.md) and the [backend architecture guide](../architecture/backend-architecture.md).
 
@@ -31,6 +31,7 @@ CSRF and filter rules are not visible here.
 | GET | `/api/positions/long-decisions` | [LongDecisionController](#longdecisioncontroller) |
 | GET | `/api/positions/similar` | [PositionSimilarityController](#positionsimilaritycontroller) |
 | GET | `/api/positions/weaknesses` | [WeaknessController](#weaknesscontroller) |
+| GET | `/api/positions/{positionId}/occurrences` | [WeaknessController](#weaknesscontroller) |
 | GET | `/api/positions/{positionId}/progress` | [ProgressController](#progresscontroller) |
 | GET | `/api/puzzles` | [PuzzleController](#puzzlecontroller) |
 | POST | `/api/puzzles/attempt` | [PuzzleController](#puzzlecontroller) |
@@ -191,7 +192,8 @@ Source: [`backend/src/main/kotlin/com/chessprobe/controller/WeaknessController.k
 
 | Method | Path | Handler | Parameters | Request body | Response | Session |
 |---|---|---|---|---|---|---|
-| GET | `/api/positions/weaknesses` | `getWeaknesses` | query `platform` (Platform, optional)<br>query `username` (String, optional)<br>query `accountId` (UUID, optional)<br>query `playerColor` (PlayerColor)<br>query `minEvalLoss` (Double, optional)<br>query `minMistakeCount` (Int, optional, default `3`)<br>query `page` (Int, optional, default `0`)<br>query `size` (Int, optional, default `20`) |  | ResponseEntity&lt;List&lt;[WeaknessResponse](#weaknessresponse)&gt;&gt; | optional |
+| GET | `/api/positions/weaknesses` | `getWeaknesses` | query `platform` (Platform, optional)<br>query `username` (String, optional)<br>query `accountId` (UUID, optional)<br>query `playerColor` (PlayerColor)<br>query `minEvalLoss` (Double, optional)<br>query `minMistakeCount` (Int, optional, default `3`)<br>query `page` (Int, optional, default `0`)<br>query `size` (Int, optional, default `20`)<br>query `phase` (GamePhase, optional)<br>query `timeControl` (TimeControl, optional) |  | ResponseEntity&lt;List&lt;[WeaknessResponse](#weaknessresponse)&gt;&gt; | optional |
+| GET | `/api/positions/{positionId}/occurrences` | `getOccurrences` | path `positionId` (UUID)<br>query `playerColor` (PlayerColor)<br>query `platform` (Platform, optional)<br>query `username` (String, optional)<br>query `accountId` (UUID, optional)<br>query `phase` (GamePhase, optional)<br>query `timeControl` (TimeControl, optional)<br>query `page` (Int, optional, default `0`)<br>query `size` (Int, optional, default `50`) |  | ResponseEntity&lt;[PositionOccurrencesResponse](#positionoccurrencesresponse)&gt; | optional |
 
 ## Request and response types
 
@@ -424,6 +426,12 @@ Values: `COMPLETE`, `CAPACITY_EXCEEDED`
 | `blackUsername` | String? | yes |  |  |
 | `pgn` | String | no |  |  |
 
+### GamePhase
+
+`enum class` in [`backend/src/main/kotlin/com/chessprobe/domain/GamePhase.kt`](../../backend/src/main/kotlin/com/chessprobe/domain/GamePhase.kt)
+
+Values: `OPENING`, `MIDDLEGAME`, `ENDGAME`
+
 ### ImportFailureReason
 
 `enum class` in [`backend/src/main/kotlin/com/chessprobe/domain/ImportFailureReason.kt`](../../backend/src/main/kotlin/com/chessprobe/domain/ImportFailureReason.kt)
@@ -601,6 +609,36 @@ Values: `CHESS_COM`
 `enum class` in [`backend/src/main/kotlin/com/chessprobe/domain/PlayerColor.kt`](../../backend/src/main/kotlin/com/chessprobe/domain/PlayerColor.kt)
 
 Values: `WHITE`, `BLACK`, `BOTH`
+
+### PositionOccurrenceDto
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/PositionOccurrencesResponse.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/PositionOccurrencesResponse.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `gameId` | UUID | no |  |  |
+| `platformGameId` | String | no |  |  |
+| `plyNumber` | Int | no |  |  |
+| `playedAt` | Instant? | yes |  |  |
+| `movePlayed` | String | no |  |  |
+| `evalLoss` | Double? | yes |  |  |
+| `severity` | [EvaluationLossSeverity](#evaluationlossseverity) | no |  |  |
+| `phase` | [GamePhase](#gamephase) | no |  |  |
+| `timeControl` | String? | yes |  |  |
+| `gameAnalysed` | Boolean | no |  |  |
+
+### PositionOccurrencesResponse
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/PositionOccurrencesResponse.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/PositionOccurrencesResponse.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `page` | Int | no |  |  |
+| `size` | Int | no |  |  |
+| `totalElements` | Long | no |  |  |
+| `totalPages` | Int | no |  |  |
+| `hasNext` | Boolean | no |  |  |
+| `occurrences` | List&lt;[PositionOccurrenceDto](#positionoccurrencedto)&gt; | no |  |  |
 
 ### PracticalAssessment
 
@@ -977,6 +1015,7 @@ Values: `RAPID`, `BLITZ`, `BULLET`, `CLASSICAL`
 | `openingContext` | [OpeningContext](#openingcontext)? | yes | yes |  |
 | `evalCp` | Int? | yes | yes |  |
 | `lastSeenAt` | Instant? | yes | yes |  |
+| `headlineBand` | [EvaluationLossSeverity](#evaluationlossseverity)? | yes | yes |  |
 | `playerColor` | String | no |  |  |
 | `recommendationPriority` | Double | no |  |  |
 | `objectiveEvidenceState` | [ObjectiveEvidenceState](#objectiveevidencestate) | no |  |  |

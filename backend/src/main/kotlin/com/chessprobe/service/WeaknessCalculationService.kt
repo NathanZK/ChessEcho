@@ -21,10 +21,20 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.context.request.RequestContextHolder
 import java.time.Instant
 import java.util.UUID
+import kotlin.math.roundToLong
+
+/** Order of a weakness list. */
+enum class WeaknessOrder {
+    /** The training order: the signed-in user's adaptive puzzle schedule, else recommendation priority. */
+    PRACTICE,
+
+    /** Highest average loss first, then most often reached, position id and colour; ignores practice history. */
+    COST,
+}
 
 /**
  * Finds the positions an account repeatedly mishandles, attaches engine and game-result evidence, and orders them
- * for training (by adaptive puzzle schedule for a signed-in user, else by recommendation priority).
+ * by [WeaknessOrder].
  */
 @Service
 class WeaknessCalculationService(
@@ -50,16 +60,19 @@ class WeaknessCalculationService(
 
         /** Default minimum number of mistakes (see [DEFAULT_MIN_EVAL_LOSS]) at a position for it to qualify. */
         const val DEFAULT_MIN_MISTAKE_COUNT = 3
+
+        private const val LOSS_COMPARISON_SCALE = 1e9
     }
 
     /**
      * Returns the account's weaknesses as [playerColor]: positions reached at least [minTimesReached] times with at
      * least [minMistakeCount] moves losing [minEvalLoss] pawns or more, and that have an engine analysis. Empty when
-     * nothing qualifies.
+     * nothing qualifies. With a [filter], the minimums, every statistic and the order cover only the occurrences it
+     * matches.
      *
      * The account is [accountId] when given (shared read); otherwise [platform]/[username] is looked up (inside a
-     * request or with a [principal] this is the guest-only path, so a signed-in caller must pass [accountId]). With a
-     * [principal] the result is ordered by that user's adaptive puzzle schedule; without, by recommendation priority.
+     * request or with a [principal] this is the guest-only path, so a signed-in caller must pass [accountId]). The
+     * result is ordered by [order].
      *
      * @throws IllegalArgumentException when [minEvalLoss] is negative.
      * @throws AccountSelectionRequiredException when a signed-in caller omits [accountId].
@@ -76,6 +89,8 @@ class WeaknessCalculationService(
         minTimesReached: Int = DEFAULT_MIN_TIMES_REACHED,
         principal: AuthenticatedPrincipal? = null,
         accountId: UUID? = null,
+        filter: OccurrenceFilter = OccurrenceFilter(),
+        order: WeaknessOrder = WeaknessOrder.PRACTICE,
     ): List<WeaknessResponse> {
         val startTime = System.currentTimeMillis()
         require(minEvalLoss >= 0.0) { "minEvalLoss must be non-negative" }
@@ -109,15 +124,15 @@ class WeaknessCalculationService(
         }
 
         val positionIds = aggregations.map { it.positionId }.toSet()
-        val occurrences =
-            positionOccurrenceRepository.findByChessAccountIdAndPlayerColorOrBothAndPositionIdIn(
-                chessAccountId = account.id,
-                playerColor = color,
-                positionIds = positionIds,
-            )
-        val drafts = buildDrafts(aggregations, occurrences, positionIds, minEvalLoss, minMistakeCount, platform, account)
+        val occurrences = findOccurrences(account.id, color, positionIds, filter)
+        val counted = recount(aggregations, occurrences, filter, minTimesReached)
+        val drafts = buildDrafts(counted, occurrences, positionIds, minEvalLoss, minMistakeCount, platform, account)
         val baselineResult = enrichDraftsWithPracticalEvidence(drafts, occurrences, account)
-        val result = sortWeaknesses(baselineResult, principal, account, positionIds, color, Instant.now())
+        val result =
+            when (order) {
+                WeaknessOrder.PRACTICE -> sortWeaknesses(baselineResult, principal, account, positionIds, color, Instant.now())
+                WeaknessOrder.COST -> sortByCost(baselineResult)
+            }
 
         logCompletion(
             startTime = startTime,
@@ -161,6 +176,39 @@ class WeaknessCalculationService(
                 }
         }
     }
+
+    private fun findOccurrences(
+        accountId: UUID,
+        color: String,
+        positionIds: Set<UUID>,
+        filter: OccurrenceFilter,
+    ): List<PositionOccurrence> =
+        positionOccurrenceRepository
+            .findByChessAccountIdAndPlayerColorOrBothAndPositionIdIn(accountId, color, positionIds)
+            .filter { objectiveWeaknessAnalyzer.matches(filter, it) }
+
+    // The query counts every occurrence, so only a filtered request recounts over the ones that matched.
+    private fun recount(
+        aggregations: List<WeaknessAggregation>,
+        occurrences: List<PositionOccurrence>,
+        filter: OccurrenceFilter,
+        minTimesReached: Int,
+    ): List<WeaknessAggregation> {
+        if (filter == OccurrenceFilter()) return aggregations
+        val reached = occurrences.groupingBy { ScopedPositionKey(it.position.id, it.playerColor) }.eachCount()
+        return aggregations
+            .map { it.copy(timesReached = reached[ScopedPositionKey(it.positionId, it.playerColor)] ?: 0) }
+            .filter { it.timesReached >= minTimesReached }
+    }
+
+    // Rounded so that the order in which losses were summed cannot separate two equal averages.
+    private fun sortByCost(weaknesses: List<WeaknessResponse>): List<WeaknessResponse> =
+        weaknesses.sortedWith(
+            compareByDescending<WeaknessResponse> { (it.averageLoss * LOSS_COMPARISON_SCALE).roundToLong() }
+                .thenByDescending { it.timesReached }
+                .thenBy { it.positionId.toString() }
+                .thenBy { it.playerColor },
+        )
 
     private fun buildDrafts(
         aggregations: List<WeaknessAggregation>,
@@ -304,6 +352,7 @@ class WeaknessCalculationService(
             openingContext = draft.openingContext,
             evalCp = draft.evalCp,
             lastSeenAt = draft.lastSeenAt,
+            headlineBand = draft.headlineBand,
             playerColor = draft.playerColor,
             recommendationPriority = priorityDecision.recommendationPriority,
             objectiveEvidenceState = ObjectiveEvidenceState.INACCURATE,

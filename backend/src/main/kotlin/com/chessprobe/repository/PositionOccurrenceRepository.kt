@@ -297,6 +297,21 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
         @Param("positionId") positionId: UUID,
     ): List<HistoricalMoveStats>
 
+    /** Those of [gameIds] with an occurrence whose played move has no stored engine evaluation. */
+    @Query(
+        """
+        SELECT DISTINCT po.game.id FROM PositionOccurrence po
+        WHERE po.game.id IN :gameIds
+          AND NOT EXISTS (
+              SELECT me.id FROM MoveEvaluation me
+              WHERE me.engineAnalysis.position.id = po.position.id AND me.move = po.movePlayed
+          )
+        """,
+    )
+    fun findGameIdsWithUnevaluatedMoves(
+        @Param("gameIds") gameIds: Collection<UUID>,
+    ): List<UUID>
+
     /**
      * Dynamically aggregates position weaknesses in the database for a specific player and color using a dynamic evaluation loss threshold.
      */
@@ -316,7 +331,7 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
         FROM PositionOccurrence po
         JOIN po.position p
         JOIN EngineAnalysis ea ON ea.position.id = p.id
-        JOIN MoveEvaluation me ON me.engineAnalysis.id = ea.id AND me.move = po.movePlayed
+        LEFT JOIN MoveEvaluation me ON me.engineAnalysis.id = ea.id AND me.move = po.movePlayed
         WHERE po.chessAccount.id = :chessAccountId
           AND (:playerColor = 'BOTH' OR po.playerColor = :playerColor)
         GROUP BY p.id, p.fen, po.playerColor, ea.bestMove, ea.baselineEvalCp
@@ -349,11 +364,11 @@ data class HistoricalMoveStats(
 /**
  * Per-position, per-color weakness aggregate computed in the database by `findWeaknessAggregations`.
  *
- * Only occurrences whose played move has an engine evaluation are counted. A move's loss is its stored loss from
+ * Every occurrence of an analysed position is counted, whether or not its played move was evaluated. A move's loss is its stored loss from
  * best, or else the positive centipawn drop from the best move divided by 100; a mistake is a loss of at least the
  * query's `minEvalLoss`.
  *
- * [timesReached] counts occurrences with an evaluated played move. [baselineEvalCp] is the position evaluation in
+ * [timesReached] counts those occurrences. [baselineEvalCp] is the position evaluation in
  * centipawns, `null` for a mate score. [averageLoss] and [rawTotalLoss] are the mean and summed loss in pawns over
  * the mistakes; [averageLoss] is `null` when there are none.
  */

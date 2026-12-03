@@ -52,7 +52,7 @@ contract:
     - Guest imports and username-based reads ignore connection state.
     - Personal Progress requires the caller's current connection and scopes history to the user/account pair.
   - **Analysis and practice**:
-    - `/api/positions/weaknesses` exposes weakness reads (including time-control and phase partitioned stats); `/api/positions/{positionId}/progress` requires `playerColor`, a connected `accountId`, and the selected `minEvalLoss`.
+    - `/api/positions/weaknesses` exposes weakness reads (including time-control and phase partitioned stats), ordered by average loss independently of practice history; optional `phase` and `timeControl` restrict every statistic and minimum to the matching occurrences. `/api/positions/{positionId}/occurrences` lists each time the position was reached; `/api/positions/{positionId}/progress` requires `playerColor`, a connected `accountId`, and the selected `minEvalLoss`.
     - `/api/puzzles`, `/api/puzzles/continuation`, `/api/puzzles/evaluate-move`, `/api/puzzles/attempt`, and `/api/puzzles/events` support practice. Interactive move evaluation loss delegates to `EvaluationLossPolicy.calculateEvalLoss` in $[0.0, 20.0]$ with mate-extension caps, eliminating synthetic centipawn overflows. On user-supplied positions, acceptable moves dynamically register the engine's best move or alternative, and inaccurate moves ($>0.80$ pawns loss) roll back the board. Practice shell (`PracticePuzzlesView`, `PuzzleFeedbackPanel`) provides unified context-aware practice across all 5 entry points (Weaknesses Library, Practice Puzzles, Decision Timing, Similar Positions, Header Explore modal), suppressing recurrence stats unless backed by actual account evidence (`isWeaknessBacked`), and restores originating tabs on exit.
     - Puzzles are single-decision exercises: one move completes them. Once feedback is `CORRECT` the board is locked (drops, clicks, Undo/Redo/Reset and arrow keys are ignored) until the user enters Line Exploration; leaving exploration locks it again. Wrong moves are not locked, and every position source offers the same "Try again" back to the decision position (timers keep running). Single-position sources label their completion exit with the originating tab ("Return to …"), from one exhaustive tab-to-label map shared with the practice header.
     - Candidate tactical continuations: Each candidate move receives independent bounded Stockfish search and forcing-prefix PV replay.
@@ -75,14 +75,14 @@ contract:
 flow:
   - import: guest submits a username or authenticated user selects a current connection → async job fetches and replays shared Chess.com games → store position occurrences.
   - analysis: import ingestion completes → positions reached ≥5 times (`EngineAnalysisOrchestrator`) → positions whose stored evaluations already cover every historical move at the requested MultiPV are skipped → Stockfish depth 16 (`EngineAnalysisService`) → stored position and move evaluations.
-  - weakness: weakness/puzzle request → account-derived aggregation plus the caller's account-scoped training history → paginated weaknesses or puzzles.
+  - weakness: weakness request → account-derived aggregation → paginated weaknesses ordered by average loss; puzzle request → the same aggregation plus the caller's account-scoped training history → paginated puzzles in practice order.
   - practice: puzzle move → evaluate/continue/attempt/event endpoints → feedback and recorded training events.
   - long decisions: authenticated account, broad time control, and analytical severity or absolute seconds threshold → query eligible occurrences → display each position, move, duration, and game context.
   - Import and ingestion details: `README.md` and `API_CONTRACT.md`.
 
 invariant:
   - Position identity includes piece placement, side to move, castling rights, and en-passant availability.
-  - Partitioned statistics (time control and phase) are calculated in-memory and affect only their specific filters; they do not alter global candidate discovery thresholds or global totals.
+  - Partitioned statistics (time control and phase) are calculated in-memory. Without a `phase` or `timeControl` request parameter they are breakdowns only and do not alter candidate discovery thresholds or totals; with either, every statistic, the minimum times reached and mistake count, and the order cover only the matching occurrences.
   - Phase classification follows a 4-rule precedence: (1) corrupt FEN fallback (< 8 ranks) defaults to `OPENING`; (2) reduced-piece endgame (`mmCount <= 6`) evaluates to `ENDGAME`; (3) middlegame conditions (`mmCount <= 10 || backrankSparse || moveNumber > 14`) evaluate to `MIDDLEGAME` (< 4 pieces on White rank 1 or Black rank 8; `moveNumber = (plyNumber + 1) / 2`); (4) default to `OPENING`.
   - Occurrence counts are scoped by account and player color.
   - Engine analysis is stored per position and shared across accounts; weakness ranking is computed per account.

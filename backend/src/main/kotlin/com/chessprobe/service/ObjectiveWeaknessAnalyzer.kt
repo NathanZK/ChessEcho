@@ -2,9 +2,11 @@ package com.chessprobe.service
 
 import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.EngineAnalysis
+import com.chessprobe.domain.EvaluationLossSeverity
 import com.chessprobe.domain.Game
 import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PositionOccurrence
+import com.chessprobe.domain.TimeControl
 import com.chessprobe.dto.AcceptableMove
 import com.chessprobe.dto.MoveBreakdown
 import com.chessprobe.dto.OpeningContext
@@ -33,6 +35,7 @@ internal data class ObjectiveWeaknessDraft(
     val openingContext: OpeningContext?,
     val evalCp: Int?,
     val lastSeenAt: Instant?,
+    val headlineBand: EvaluationLossSeverity? = null,
     val timeControlStats: Map<String, TimeControlStats>? = null,
     val phaseStats: Map<String, PhaseStats>? = null,
 ) {
@@ -72,10 +75,6 @@ internal class ObjectiveWeaknessAnalyzer(
             scopedOccurrences.sortedByDescending {
                 it.game.playedAt ?: it.createdAt
             }
-        val lastSeenAt =
-            sortedOccurrences.firstOrNull()?.let {
-                it.game.playedAt ?: it.createdAt
-            }
 
         val accumulation =
             accumulateOccurrences(
@@ -91,7 +90,10 @@ internal class ObjectiveWeaknessAnalyzer(
         }
 
         val rawRate = accumulation.mistakeCount.toDouble() / aggregation.timesReached
-        val objectivePriority = accumulation.priorityScore * rawRate
+        // Priority rates mistakes over evaluated moves only, so a not-yet-analysed move cannot reorder practice.
+        val evaluatedMoves = analysis.moveEvaluations.map { it.move }.toSet()
+        val evaluatedReached = sortedOccurrences.count { it.movePlayed in evaluatedMoves }
+        val objectivePriority = accumulation.priorityScore * (accumulation.mistakeCount.toDouble() / evaluatedReached)
         if (!(objectivePriority > 0.0)) {
             return null
         }
@@ -121,7 +123,8 @@ internal class ObjectiveWeaknessAnalyzer(
             gameUrls = accumulation.mistakeUrls.distinct().take(10),
             openingContext = openingContext(platform, accumulation.mistakeGames),
             evalCp = aggregation.baselineEvalCp,
-            lastSeenAt = lastSeenAt,
+            lastSeenAt = sortedOccurrences.mapNotNull { it.game.playedAt }.maxOrNull(),
+            headlineBand = accumulation.headlineBand,
             timeControlStats = timeControlStats,
             phaseStats = phaseStats,
         )
@@ -139,6 +142,14 @@ internal class ObjectiveWeaknessAnalyzer(
         val bestMoveEvalMate = analysis.bestMoveEvalMate
 
         for (occurrence in sortedOccurrences) {
+            // Every occurrence counts as reached, whether or not its move has been evaluated.
+            val tc = TimeControl.fromExternal(occurrence.game.timeControl)?.name
+            if (tc != null) {
+                acc.tcTimesReached[tc] = (acc.tcTimesReached[tc] ?: 0) + 1
+            }
+            val phase = classifyPhase(aggregation.fen, occurrence.plyNumber)
+            acc.phaseTimesReached[phase] = (acc.phaseTimesReached[phase] ?: 0) + 1
+
             val moveEvaluation =
                 analysis.moveEvaluations.find {
                     it.move == occurrence.movePlayed
@@ -152,17 +163,13 @@ internal class ObjectiveWeaknessAnalyzer(
             acc.moveStats[occurrence.movePlayed] =
                 previousLoss + evalLoss to previousCount + 1
 
-            val tc = occurrence.game.timeControl?.uppercase()
-            val isSupportedTc = tc != null && tc in SUPPORTED_TIME_CONTROLS
-            if (isSupportedTc) {
-                acc.tcTimesReached[tc!!] = (acc.tcTimesReached[tc] ?: 0) + 1
+            val band = EvaluationLossPolicy.classify(evalLoss)
+            if (band in HEADLINE_BANDS) {
+                acc.headlineBand = maxOf(acc.headlineBand ?: band, band)
             }
 
-            val phase = classifyPhase(aggregation.fen, occurrence.plyNumber)
-            acc.phaseTimesReached[phase] = (acc.phaseTimesReached[phase] ?: 0) + 1
-
             if (evalLoss >= minEvalLoss) {
-                recordMistake(acc, occurrence, evalLoss, isSupportedTc, tc, phase, account.platform)
+                recordMistake(acc, occurrence, evalLoss, tc, phase, account.platform)
             }
         }
         return acc
@@ -172,7 +179,6 @@ internal class ObjectiveWeaknessAnalyzer(
         acc: OccurrenceAccumulation,
         occurrence: PositionOccurrence,
         evalLoss: Double,
-        isSupportedTc: Boolean,
         tc: String?,
         phase: String,
         platform: String,
@@ -192,7 +198,7 @@ internal class ObjectiveWeaknessAnalyzer(
             ),
         )
         acc.mistakeGames.add(occurrence.game)
-        if (isSupportedTc && tc != null) {
+        if (tc != null) {
             acc.tcMistakeCount[tc] = (acc.tcMistakeCount[tc] ?: 0) + 1
             acc.tcMistakeLoss[tc] = (acc.tcMistakeLoss[tc] ?: 0.0) + evalLoss
         }
@@ -310,6 +316,17 @@ internal class ObjectiveWeaknessAnalyzer(
             else -> platformGameId
         }
 
+    fun matches(
+        filter: OccurrenceFilter,
+        occurrence: PositionOccurrence,
+    ): Boolean {
+        val phaseMatches =
+            filter.phase == null || classifyPhase(occurrence.position.fen, occurrence.plyNumber) == filter.phase.name
+        val speedMatches =
+            filter.timeControl == null || TimeControl.fromExternal(occurrence.game.timeControl) == filter.timeControl
+        return phaseMatches && speedMatches
+    }
+
     fun classifyPhase(
         fen: String,
         plyNumber: Int,
@@ -334,6 +351,7 @@ internal class ObjectiveWeaknessAnalyzer(
         var unweightedTotalLoss = 0.0
         var priorityScore = 0.0
         var mistakeCount = 0
+        var headlineBand: EvaluationLossSeverity? = null
         val mistakeUrls = mutableListOf<String>()
         val mistakeGames = mutableListOf<Game>()
         val moveStats = mutableMapOf<String, Pair<Double, Int>>()
@@ -346,6 +364,7 @@ internal class ObjectiveWeaknessAnalyzer(
     }
 
     companion object {
-        private val SUPPORTED_TIME_CONTROLS = setOf("BULLET", "BLITZ", "RAPID", "CLASSICAL")
+        private val HEADLINE_BANDS =
+            setOf(EvaluationLossSeverity.INACCURACY, EvaluationLossSeverity.MISTAKE, EvaluationLossSeverity.BLUNDER)
     }
 }

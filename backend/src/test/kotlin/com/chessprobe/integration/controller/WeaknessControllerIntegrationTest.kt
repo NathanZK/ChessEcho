@@ -415,7 +415,7 @@ class WeaknessControllerIntegrationTest {
         assertEquals(2.0, weakness["movesPlayed"][0]["averageLoss"].doubleValue(), 0.001)
         assertEquals(listOf("https://www.chess.com/game/live/game1"), weakness["gameUrls"].map { it.textValue() })
         assertEquals(50, weakness["evalCp"].intValue())
-        kotlin.test.assertTrue(weakness["lastSeenAt"].isTextual)
+        kotlin.test.assertTrue(weakness["lastSeenAt"].isNull)
     }
 
     @Test

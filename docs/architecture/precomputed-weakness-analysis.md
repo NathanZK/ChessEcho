@@ -269,8 +269,10 @@ Number of times the user reached the position while playing the specified color.
 timesReached = COUNT(PositionOccurrence.id)
 ```
 
-The active `PositionOccurrenceRepository.findWeaknessAggregations` count is over
-occurrences joined to matching engine/move evaluation data. Separately,
+The active `PositionOccurrenceRepository.findWeaknessAggregations` count covers
+every occurrence of an analysed position, whether or not the move played was
+evaluated; `priority` alone rates mistakes over evaluated occurrences. A phase or
+speed filter recounts over the matching occurrences. Separately,
 `UserPositionStats.timesReached` is an import-maintained all-occurrence summary
 updated by `GameImportService.updateUserPositionStats`; it is not an input to
 the active weakness read path.
@@ -296,10 +298,10 @@ Average evaluation loss across the user's mistakes.
 ## priority and recommendationPriority
 
 `priority` remains the objective-only value computed from engine-classified
-mistakes, recency weighting, and raw mistake rate:
+mistakes, recency weighting, and the mistake rate over evaluated occurrences:
 
 ```text
-priority = sum(evalLoss × weight) × (mistakeCount / timesReached)
+priority = sum(evalLoss × weight) × (mistakeCount / evaluated occurrences)
 ```
 
 [Practical Evidence in Weakness Prioritization](practical-weakness-prioritization.md)
@@ -307,7 +309,7 @@ is implemented as a separate, account-specific W/D/L evidence dimension derived
 at read time from `PositionOccurrence` and `Game`. This slice adds no schema,
 materialization, or backfill and does not activate `UserPositionWeakness`.
 
-`recommendationPriority` is the shared weakness/puzzle ordering key. It equals
+`recommendationPriority` is the puzzle ordering key. It equals
 the objective `priority` whenever practical ranking is disabled, uncalibrated,
 absent, insufficient, or inconclusive. Only explicitly enabled, calibrated, and
 confidence-eligible practical evidence may apply the bounded adjustment. The
@@ -346,8 +348,9 @@ PositionOccurrence + Game                        │
                                   (confidence-gated adjustment)
                                                   │
                                                   ▼
-                           shared deterministic pre-pagination order
-                    recommendationPriority, priority, position ID, color
+                        deterministic pre-pagination order
+              weaknesses: average loss, times reached, position ID, color
+              puzzles: recommendationPriority, priority, position ID, color
                                                   │
                                                   ▼
                                WeaknessResponse / PuzzleResponse
@@ -358,11 +361,12 @@ when calibrated practical evidence is admitted by the confidence gate; normal
 configuration enables this policy, and setting
 `CHESS_WEAKNESS_PRACTICAL_RANKING_ENABLED=false` restores
 `recommendationPriority` to the objective value without disabling authenticated
-adaptive scheduling. Guests are ordered by recommendation priority, objective
-priority, position ID, and color. Authenticated reads retain the existing
+adaptive scheduling. Guest puzzle reads are ordered by recommendation priority,
+objective priority, position ID, and color. Authenticated puzzle reads use the
 adaptive scheduling score followed by recommendation priority, objective
-priority, position ID, and color. Both weaknesses and puzzles consume this
-total order before pagination.
+priority, position ID, and color. The weakness list ignores both and is ordered
+by average loss, times reached, position ID, and color, so practising does not
+move its pages. Each total order is applied before pagination.
 
 The read path performs no database writes and invokes no Stockfish analysis.
 Practical evidence is derived from existing occurrence and game data rather
