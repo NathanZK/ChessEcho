@@ -265,6 +265,23 @@ class ProgressServiceTest {
         assertEquals(emptyList(), response.points)
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        "0.3, Your inaccuracy rate and win rate stayed the same.",
+        "0.5, Your mistake rate and win rate stayed the same.",
+        "0.8, Your mistake rate and win rate stayed the same.",
+        "1.5, Your blunder rate and win rate stayed the same.",
+    )
+    fun `assessment names the rate after the band its threshold is the lower bound of`(
+        threshold: Double,
+        expected: String,
+    ) {
+        // No encounter is evaluated, so both periods have the same rates at every threshold.
+        val unchanged = listOf(false to true)
+
+        assertEquals(expected, assessedResponse(unchanged, unchanged, threshold).assessment)
+    }
+
     @Test
     fun `assessment joins opposite rate directions with and`() {
         val response =
@@ -274,7 +291,7 @@ class ProgressServiceTest {
             )
 
         assertEquals(
-            "You are making fewer mistakes at this position, and your win rate has increased.",
+            "You are making fewer inaccuracies at this position, and your win rate has increased.",
             response.assessment,
         )
     }
@@ -288,7 +305,7 @@ class ProgressServiceTest {
             )
 
         assertEquals(
-            "You are making more mistakes at this position, and your win rate has decreased.",
+            "You are making more inaccuracies at this position, and your win rate has decreased.",
             response.assessment,
         )
     }
@@ -302,7 +319,7 @@ class ProgressServiceTest {
             )
 
         assertEquals(
-            "You are making more mistakes at this position, but your win rate has increased.",
+            "You are making more inaccuracies at this position, but your win rate has increased.",
             response.assessment,
         )
     }
@@ -316,7 +333,7 @@ class ProgressServiceTest {
             )
 
         assertEquals(
-            "You are making fewer mistakes at this position, but your win rate has decreased.",
+            "You are making fewer inaccuracies at this position, but your win rate has decreased.",
             response.assessment,
         )
     }
@@ -330,7 +347,7 @@ class ProgressServiceTest {
             )
 
         assertEquals(
-            "Your mistake rate stayed the same, and your win rate has increased.",
+            "Your inaccuracy rate stayed the same, and your win rate has increased.",
             response.assessment,
         )
     }
@@ -343,7 +360,7 @@ class ProgressServiceTest {
                 latest = listOf(true to true, false to false),
             )
 
-        assertEquals("Your mistake rate and win rate stayed the same.", response.assessment)
+        assertEquals("Your inaccuracy rate and win rate stayed the same.", response.assessment)
     }
 
     @ParameterizedTest
@@ -448,6 +465,7 @@ class ProgressServiceTest {
     private fun assessedResponse(
         baseline: List<Pair<Boolean, Boolean>>,
         latest: List<Pair<Boolean, Boolean>>,
+        minEvalLoss: Double = 0.3,
     ): com.chessprobe.dto.ProgressResponse {
         val checkpointAt = firstPlayedAt.plusSeconds(baseline.size * 60L)
         val facts = baseline + latest
@@ -479,7 +497,7 @@ class ProgressServiceTest {
                 ),
             )
         }
-        return service.getProgress(position.id, PlayerColor.WHITE, principal, minEvalLoss = 0.3)
+        return service.getProgress(position.id, PlayerColor.WHITE, principal, minEvalLoss = minEvalLoss)
     }
 
     private fun stubOccurrences(

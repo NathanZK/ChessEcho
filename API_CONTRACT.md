@@ -436,6 +436,7 @@ Returns the authenticated user's actual-game performance for an exact position a
 - `currentIntervalState` describes the latest interval: `NO_CHECKPOINT`, `OPEN_AWAITING_EVIDENCE`, or `MEASURED_OPEN`. Older measured points may be closed while the latest interval awaits evidence.
 - Rate changes compare the baseline with the latest non-empty interval in checkpoint order: `(intervalRate - baselineRate) / baselineRate * 100`. Missing baseline/measurement or a zero baseline rate produces `null`.
 - The backend assessment describes both rate directions relative to baseline when both comparisons exist. It compares rate values even when a relative change is null because the baseline rate is zero.
+- The assessment calls the rate "inaccuracy" when `minEvalLoss` is 0.3, "blunder" when it is 1.5, and "mistake" otherwise.
 - Unchanged rates are named explicitly. Use “and” for opposing movement or any unchanged rate; use “but” for same-direction movement. When a comparison is unavailable, the assessment requests more played encounters.
 - `excludedUndatedEncounters` counts only otherwise scoped source occurrences with no `playedAt`.
 

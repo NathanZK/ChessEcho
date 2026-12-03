@@ -79,7 +79,7 @@ class ProgressService(
             excludedUndatedEncounters = timeline.excludedUndatedEncounters,
             mistakeRateChange = timeline.mistakeRateChange,
             winRateChange = relativeChange(timeline.baseline?.winRate, timeline.latest?.winRate),
-            assessment = assessment(timeline.baseline, timeline.latest),
+            assessment = assessment(timeline.baseline, timeline.latest, minEvalLoss),
         )
     }
 
@@ -139,25 +139,35 @@ class ProgressService(
             .map { ProgressCheckpoint(it.id, it.occurredAt) }
             .sortedWith(ProgressCheckpoint.OLDEST_FIRST)
 
+    /** The rate counts losses of at least [minEvalLoss], so it is a band's rate only at that band's lower bound. */
+    private fun rateNouns(minEvalLoss: Double): Pair<String, String> =
+        when (minEvalLoss) {
+            EvaluationLossPolicy.THRESHOLD_INACCURACY -> "inaccuracy" to "inaccuracies"
+            EvaluationLossPolicy.THRESHOLD_BLUNDER -> "blunder" to "blunders"
+            else -> "mistake" to "mistakes"
+        }
+
     private fun assessment(
         baseline: ProgressBaseline?,
         latest: ProgressPoint?,
+        minEvalLoss: Double,
     ): String {
         if (baseline == null || latest == null) {
             return "More played encounters are needed to assess progress."
         }
 
+        val (noun, plural) = rateNouns(minEvalLoss)
         val mistakeTrend = latest.mistakeRate.compareTo(baseline.mistakeRate)
         val winTrend = latest.winRate.compareTo(baseline.winRate)
         if (mistakeTrend == 0 && winTrend == 0) {
-            return "Your mistake rate and win rate stayed the same."
+            return "Your $noun rate and win rate stayed the same."
         }
 
         val mistakeClause =
             when {
-                mistakeTrend < 0 -> "You are making fewer mistakes at this position"
-                mistakeTrend > 0 -> "You are making more mistakes at this position"
-                else -> "Your mistake rate stayed the same"
+                mistakeTrend < 0 -> "You are making fewer $plural at this position"
+                mistakeTrend > 0 -> "You are making more $plural at this position"
+                else -> "Your $noun rate stayed the same"
             }
         val winClause =
             when {

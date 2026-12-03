@@ -503,7 +503,7 @@ class ProgressControllerIntegrationTest {
         assertEquals(expectedIntervalWinRate - 100.0, body["winRateChange"].doubleValue(), 0.000001)
         assertEquals(true, body["mistakeRateChange"].isNull)
         assertEquals(
-            "Your mistake rate stayed the same, and your win rate has decreased.",
+            "Your inaccuracy rate stayed the same, and your win rate has decreased.",
             body["assessment"].textValue(),
         )
     }
