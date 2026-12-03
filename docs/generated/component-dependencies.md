@@ -41,4 +41,5 @@ flowchart LR
     SessionController[SessionController] --> SessionCookieWriter[SessionCookieWriter]
     WeaknessController[WeaknessController] --> WeaknessCalculationService[WeaknessCalculationService]
     WeaknessController[WeaknessController] -.-> AccountOwnershipService[AccountOwnershipService]
+    WeaknessController[WeaknessController] -.-> PositionOccurrenceService[PositionOccurrenceService]
 ```

@@ -1,5 +1,6 @@
 package com.chessprobe.dto
 
+import com.chessprobe.domain.EvaluationLossSeverity
 import com.chessprobe.service.EvidenceCombination
 import com.chessprobe.service.ObjectiveEvidenceState
 import com.fasterxml.jackson.annotation.JsonInclude
@@ -7,10 +8,12 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * A position where the user repeatedly loses evaluation, ranked by [recommendationPriority].
+ * A position where the user repeatedly loses evaluation.
  *
- * [mistakeRate] is the percentage of [timesReached] in which the user made a mistake, and [averageLoss] the mean
- * loss in pawns over those mistakes. [gameUrls] links up to 10 games where the mistake was made. [openingContext] is
+ * [timesReached] counts every occurrence, including moves not yet evaluated. [mistakeRate] is the percentage of
+ * [timesReached] in which the user made a mistake, and [averageLoss] the mean loss in pawns over those mistakes.
+ * [lastSeenAt] is the newest played date, `null` when no game is dated. [headlineBand] is the most severe band
+ * (`INACCURACY`, `MISTAKE` or `BLUNDER`) of any occurrence, `null` when none reaches `INACCURACY`. [gameUrls] links up to 10 games where the mistake was made. [openingContext] is
  * the ECO opening of the mistake games, `null` unless all of them agree on one. [evalCp] is the position's
  * evaluation in centipawns, `null` when unknown or a mate score. [timeControlStats] and [phaseStats] break the
  * statistics down per time control and per game phase; each is omitted when empty.
@@ -31,6 +34,7 @@ data class WeaknessResponse(
     val openingContext: OpeningContext? = null,
     val evalCp: Int? = null,
     val lastSeenAt: Instant? = null,
+    val headlineBand: EvaluationLossSeverity? = null,
     val playerColor: String,
     val recommendationPriority: Double,
     val objectiveEvidenceState: ObjectiveEvidenceState,

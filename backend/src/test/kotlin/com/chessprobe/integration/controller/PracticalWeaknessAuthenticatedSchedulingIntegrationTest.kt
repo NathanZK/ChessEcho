@@ -129,7 +129,7 @@ abstract class PracticalWeaknessAuthenticatedSchedulingContract {
     }
 
     @Test
-    fun `both endpoints preserve practical ranking and authenticated scheduling page order`() {
+    fun `puzzles follow ranking and scheduling while weaknesses stay in cost order`() {
         val initialExpected =
             if (rankingEnabled) {
                 listOf(poorPosition.id.toString(), successfulPosition.id.toString())
@@ -163,14 +163,15 @@ abstract class PracticalWeaknessAuthenticatedSchedulingContract {
             } else {
                 listOf(scheduledPosition.id.toString(), successfulPosition.id.toString(), poorPosition.id.toString())
             }
-        assertEquals(expectedAfterScheduling, finalWeaknesses.map { it["positionId"].asText() })
+        val costOrder = listOf(successfulPosition, poorPosition, scheduledPosition).map { it.id.toString() }
+        assertEquals(costOrder, finalWeaknesses.map { it["positionId"].asText() })
         assertEquals(expectedAfterScheduling, finalPuzzles.map { it["puzzleId"].asText() })
         assertTrue(
-            finalWeaknesses.first()["recommendationPriority"].asDouble() <
-                finalWeaknesses[1]["recommendationPriority"].asDouble(),
+            finalPuzzles.first()["recommendationPriority"].asDouble() <
+                finalPuzzles[1]["recommendationPriority"].asDouble(),
         )
         expectedAfterScheduling.indices.forEach { page ->
-            assertEquals(expectedAfterScheduling[page], weaknesses(page = page).single()["positionId"].asText())
+            assertEquals(costOrder[page], weaknesses(page = page).single()["positionId"].asText())
             assertEquals(expectedAfterScheduling[page], puzzles(page = page).single()["puzzleId"].asText())
         }
     }
@@ -180,11 +181,12 @@ abstract class PracticalWeaknessAuthenticatedSchedulingContract {
         initialPuzzles: List<JsonNode>,
         initialExpected: List<String>,
     ) {
-        assertEquals(initialExpected, initialWeaknesses.map { it["positionId"].asText() })
+        val costOrder = listOf(successfulPosition, poorPosition).map { it.id.toString() }
+        assertEquals(costOrder, initialWeaknesses.map { it["positionId"].asText() })
         assertEquals(initialExpected, initialPuzzles.map { it["puzzleId"].asText() })
-        assertEquals(initialExpected.first(), weaknesses(page = 0).single()["positionId"].asText())
+        assertEquals(costOrder.first(), weaknesses(page = 0).single()["positionId"].asText())
         assertEquals(initialExpected.first(), puzzles(page = 0).single()["puzzleId"].asText())
-        assertEquals(initialExpected.last(), weaknesses(page = 1).single()["positionId"].asText())
+        assertEquals(costOrder.last(), weaknesses(page = 1).single()["positionId"].asText())
         assertEquals(initialExpected.last(), puzzles(page = 1).single()["puzzleId"].asText())
 
         val byPosition = initialWeaknesses.associateBy { it["positionId"].asText() }

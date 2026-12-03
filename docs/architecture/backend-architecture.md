@@ -230,7 +230,7 @@ flowchart TB
     PuzzleRoute[GET /api/puzzles] --> Weakness
     Occurrences[("PositionOccurrence<br/>and Game")] --> Weakness
     Evaluations[("EngineAnalysis<br/>and MoveEvaluation")] --> Weakness
-    Events[("User-scoped<br/>scheduling events")] --> Schedule[Adaptive scheduling]
+    Events[("User-scoped<br/>scheduling events")] --> Schedule["Adaptive scheduling<br/>(puzzles only)"]
     Weakness --> WeaknessResponse["200 WeaknessResponse<br/>list"]
     Weakness --> Puzzles[PuzzleResponse mapping]
     Schedule --> Puzzles
@@ -239,16 +239,17 @@ flowchart TB
 
 Weaknesses and puzzles are read-time interpretations of occurrences and engine
 evaluations. `WeaknessCalculationService` combines objective move loss with
-optional account-scoped practical outcome evidence, then returns stable
-ordering to both consumers. These read routes do not invoke Stockfish or persist
+optional account-scoped practical outcome evidence. The weakness list is ordered
+by cost, independently of practice history; puzzles keep the scheduling order. These read routes do not invoke Stockfish or persist
 a weakness materialization; the reserved `UserPositionWeakness` model is not
 the active read path. See [precomputed weakness analysis](precomputed-weakness-analysis.md)
 and [practical weakness prioritization](practical-weakness-prioritization.md).
 
 | Method and path | Controller inputs and execution/data path | Response | Access boundary |
 |---|---|---|---|
-| `GET /api/positions/weaknesses` | `WeaknessController`; optional `platform`, `username`, `accountId`, `minEvalLoss` (default 0.8), `minMistakeCount` (default 3), `page` (default 0), `size` (default 20); required `playerColor`; optional principal → `WeaknessCalculationService` → occurrence/game, engine/move-evaluation, practical-evidence, and account-scoped scheduling reads → page slice. | 200 list of `WeaknessResponse`. | Optional session; authenticated shared reads select any existing account ID, while guest username reads ignore connection state. GET is CSRF-exempt. |
-| `GET /api/puzzles` | `PuzzleController`; optional `platform`, `username`, `accountId`, `minEvalLoss` (default 0.8), `minMistakeCount` (default 3), `limit` (default 5), `page` (default 0); required `playerColor`; optional principal → same weakness read path → `PuzzleResponse` mapping. | 200 list of `PuzzleResponse`. | Optional session; account selection follows the weakness route rules. GET is CSRF-exempt. |
+| `GET /api/positions/weaknesses` | `WeaknessController`; optional `platform`, `username`, `accountId`, `minEvalLoss` (default 0.8), `minMistakeCount` (default 3), `page` (default 0), `size` (default 20), `phase`, `timeControl`; required `playerColor`; optional principal → `WeaknessCalculationService` → occurrence/game (filtered by phase and speed), engine/move-evaluation and practical-evidence reads → cost order (average loss, times reached, position, color) → page slice. | 200 list of `WeaknessResponse`. | Optional session; authenticated shared reads select any existing account ID, while guest username reads ignore connection state. GET is CSRF-exempt. |
+| `GET /api/positions/{positionId}/occurrences` | `WeaknessController`; account selection as the weakness route; required `playerColor` (`WHITE`/`BLACK`); optional `phase`, `timeControl`, `page` (default 0), `size` (default 50) → `PositionOccurrenceService` → occurrence/game and engine/move-evaluation reads → newest-first page slice. | 200 `PositionOccurrencesResponse`. | Same as the weakness route. GET is CSRF-exempt. |
+| `GET /api/puzzles` | `PuzzleController`; optional `platform`, `username`, `accountId`, `minEvalLoss` (default 0.8), `minMistakeCount` (default 3), `limit` (default 5), `page` (default 0); required `playerColor`; optional principal → same weakness read path, ordered by account-scoped puzzle scheduling (guests: recommendation priority) → `PuzzleResponse` mapping. | 200 list of `PuzzleResponse`. | Optional session; account selection follows the weakness route rules. GET is CSRF-exempt. |
 
 ## Continuation and move evaluation
 

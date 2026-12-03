@@ -398,10 +398,10 @@ UserPositionStats   (aggregated reach counts per account/position/color)
 
    ```
    weight   = max(0.1, 1.0 − (daysSinceGame / 365))
-   priority = sum(evalLoss × weight) × (mistakeCount / timesReached)
+   priority = sum(evalLoss × weight) × (mistakeCount / evaluated occurrences)
    ```
 
-   A mistake made this week weighs more than one made a year ago. Positions you consistently struggle with rank higher than positions where you had one bad day.
+   A mistake made this week weighs more than one made a year ago. Priority drives the practice queue (adjusted by your game results and, when signed in, your puzzle schedule), so positions you consistently struggle with come up before positions where you had one bad day. The Exact-Position list is ordered by average loss instead.
 
 ### Important Limitation: Exact Position Matching
 
@@ -527,7 +527,13 @@ GET /api/positions/weaknesses?platform=CHESS_COM&username=YourUsername&playerCol
 | `playerColor` | required | `WHITE`, `BLACK`, or `BOTH` |
 | `minEvalLoss` | `0.8` | Minimum pawn loss to count a move as a mistake |
 | `minMistakeCount` | `3` | Minimum qualifying mistakes; can be set as low as 1 |
+| `phase` / `timeControl` | none | Count only that game phase and speed |
 | `page` / `size` | `0` / `20` | Pagination |
+
+Positions are listed most costly first (average loss). Each time you reached one:
+```http
+GET /api/positions/{positionId}/occurrences?platform=CHESS_COM&username=YourUsername&playerColor=WHITE
+```
 
 **Get personalized puzzles**
 ```http

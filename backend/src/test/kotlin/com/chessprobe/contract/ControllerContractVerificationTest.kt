@@ -279,6 +279,8 @@ class ControllerContractVerificationTest {
                 minTimesReached = any(),
                 principal = anyOrNull(),
                 accountId = anyOrNull(),
+                filter = any(),
+                order = any(),
             ),
         ).thenReturn(
             listOf(

@@ -160,7 +160,7 @@ class PracticalWeaknessControllerIntegrationTest {
         val positionEvidence = weakness["practicalEvidence"]
         val badDecision = weakness["movesPlayed"].single { it["move"].textValue() == "bad" }["practicalEvidence"]
 
-        assertEquals(6, weakness["timesReached"].intValue())
+        assertEquals(7, weakness["timesReached"].intValue())
         assertEquals(6, positionEvidence["candidateGames"].intValue())
         assertEquals(6, positionEvidence["eligibleGames"].intValue())
         assertEquals(5, badDecision["candidateGames"].intValue())
@@ -255,7 +255,7 @@ class PracticalWeaknessControllerIntegrationTest {
     }
 
     @Test
-    fun `ranking reorders both endpoints before their page boundaries`() {
+    fun `ranking reorders the practice queue while the weakness list stays in cost order`() {
         val account = account("shared-order")
         val poor =
             candidate(
@@ -276,10 +276,11 @@ class PracticalWeaknessControllerIntegrationTest {
         val recommendationOrder = listOf(poor.id.toString(), successful.id.toString())
         val objectiveOrder = listOf(successful.id.toString(), poor.id.toString())
 
-        val weaknesses = weaknesses(account.username, "WHITE")
+        val listed = weaknesses(account.username, "WHITE")
         val puzzles = puzzles(account.username, "WHITE")
+        assertEquals(objectiveOrder, listed.map { it["positionId"].textValue() })
+        val weaknesses = recommendationOrder.map { id -> listed.single { it["positionId"].textValue() == id } }
 
-        assertEquals(recommendationOrder, weaknesses.map { it["positionId"].textValue() })
         assertEquals(recommendationOrder, puzzles.map { it["puzzleId"].textValue() })
         assertEquals(
             objectiveOrder,
@@ -323,11 +324,11 @@ class PracticalWeaknessControllerIntegrationTest {
         successful: Position,
     ) {
         assertEquals(
-            listOf(poor.id.toString()),
+            listOf(successful.id.toString()),
             weaknesses(account.username, "WHITE", "&page=0&size=1").map { it["positionId"].textValue() },
         )
         assertEquals(
-            listOf(successful.id.toString()),
+            listOf(poor.id.toString()),
             weaknesses(account.username, "WHITE", "&page=1&size=1").map { it["positionId"].textValue() },
         )
         assertEquals(listOf(poor.id.toString()), puzzles(account.username, "WHITE", "&page=0&limit=1").map { it["puzzleId"].textValue() })

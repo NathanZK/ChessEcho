@@ -40,9 +40,10 @@ class PuzzleController(
     private var accountOwnershipService: AccountOwnershipService? = null
 
     /**
-     * Returns one page of puzzles, one per weakness position (same selection, account rules and ordering as
-     * `GET /api/positions/weaknesses`), with the engine's best move as the target. [limit] is the page size
-     * (raised to 1 if lower). 400 for a negative [minEvalLoss].
+     * Returns one page of puzzles, one per weakness position (same selection and account rules as
+     * `GET /api/positions/weaknesses`), with the engine's best move as the target. Signed-in callers get them in
+     * the order of their puzzle schedule; guests by recommendation priority. [limit] is the page size (raised to 1
+     * if lower). 400 for a negative [minEvalLoss].
      */
     @GetMapping("/puzzles")
     fun getPuzzles(
