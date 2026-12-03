@@ -16,6 +16,12 @@ interface EngineAnalysisRepository : JpaRepository<EngineAnalysis, UUID> {
      */
     fun findByPositionId(positionId: UUID): EngineAnalysis?
 
+    /** How many of [positionIds] have an engine analysis. [positionIds] must not be empty. */
+    @Query("SELECT COUNT(e) FROM EngineAnalysis e WHERE e.position.id IN :positionIds")
+    fun countAnalysedPositions(
+        @Param("positionIds") positionIds: Collection<UUID>,
+    ): Long
+
     /**
      * Finds the engine analysis record along with its moveEvaluations in a single query.
      */

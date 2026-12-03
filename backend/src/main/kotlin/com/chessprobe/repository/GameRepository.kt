@@ -4,9 +4,26 @@ import com.chessprobe.domain.Game
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
+
+/**
+ * The positions of account `:chessAccountId` that are eligible for engine analysis and have none (#897, #887): some
+ * account reached them with one colour at least `:minOccurrences` times. May repeat a position.
+ */
+const val PENDING_POSITION_IDS = """
+    SELECT q.position_id FROM position_occurrence q
+    WHERE q.position_id IN (
+        SELECT u.position_id FROM position_occurrence u
+        WHERE u.chess_account_id = :chessAccountId
+          AND NOT EXISTS (SELECT 1 FROM engine_analysis ea WHERE ea.position_id = u.position_id)
+    )
+    GROUP BY q.position_id, q.chess_account_id, q.player_color
+    HAVING COUNT(*) >= :minOccurrences
+"""
 
 /**
  * SQL behind [GameRepository.findAnalyzedGameIds], shared with the statement that records them on a snapshot. The
@@ -17,16 +34,7 @@ const val ANALYZED_GAME_IDS = """
     LEFT JOIN (
         SELECT DISTINCT po.game_id FROM position_occurrence po
         WHERE po.chess_account_id = :chessAccountId
-          AND po.position_id IN (
-              SELECT q.position_id FROM position_occurrence q
-              WHERE q.position_id IN (
-                  SELECT u.position_id FROM position_occurrence u
-                  WHERE u.chess_account_id = :chessAccountId
-                    AND NOT EXISTS (SELECT 1 FROM engine_analysis ea WHERE ea.position_id = u.position_id)
-              )
-              GROUP BY q.position_id, q.chess_account_id, q.player_color
-              HAVING COUNT(*) >= :minOccurrences
-          )
+          AND po.position_id IN ($PENDING_POSITION_IDS)
     ) pending ON pending.game_id = g.id
     WHERE g.chess_account_id = :chessAccountId
       AND pending.game_id IS NULL
@@ -59,6 +67,50 @@ interface GameRepository : JpaRepository<Game, UUID> {
 
     /** All of [chessAccount]'s games, most recently played first, unpaged. */
     fun findAllByChessAccountOrderByPlayedAtDesc(chessAccount: com.chessprobe.domain.ChessAccount): List<Game>
+
+    /** Whether account [chessAccountId] has imported any game. */
+    fun existsByChessAccountId(chessAccountId: UUID): Boolean
+
+    /** Distinct positions of account [chessAccountId] still to be analysed; see [PENDING_POSITION_IDS]. */
+    @Query(value = "SELECT DISTINCT p.position_id FROM (" + PENDING_POSITION_IDS + ") p", nativeQuery = true)
+    fun findPendingPositionIds(
+        @Param("chessAccountId") chessAccountId: UUID,
+        @Param("minOccurrences") minOccurrences: Long,
+    ): List<UUID>
+
+    /** How many of account [chessAccountId]'s games hold at least one position still to be analysed. */
+    @Query(
+        value =
+            "SELECT COUNT(DISTINCT po.game_id) FROM position_occurrence po " +
+                "WHERE po.chess_account_id = :chessAccountId AND po.position_id IN (" + PENDING_POSITION_IDS + ")",
+        nativeQuery = true,
+    )
+    fun countGamesWithPendingPositions(
+        @Param("chessAccountId") chessAccountId: UUID,
+        @Param("minOccurrences") minOccurrences: Long,
+    ): Long
+
+    /** Whether any position of account [chessAccountId] that meets the threshold already has an engine analysis. */
+    @Query(
+        value =
+            "SELECT EXISTS (SELECT 1 FROM position_occurrence q WHERE q.position_id IN (" +
+                "SELECT u.position_id FROM position_occurrence u JOIN engine_analysis ea ON ea.position_id = u.position_id " +
+                "WHERE u.chess_account_id = :chessAccountId) " +
+                "GROUP BY q.position_id, q.chess_account_id, q.player_color HAVING COUNT(*) >= :minOccurrences)",
+        nativeQuery = true,
+    )
+    fun hasAnalysedEligiblePosition(
+        @Param("chessAccountId") chessAccountId: UUID,
+        @Param("minOccurrences") minOccurrences: Long,
+    ): Boolean
+
+    /** Records that analysis of game [id] was requested; keeps the first time. Runs in its own transaction. */
+    @Transactional
+    @Modifying
+    @Query(value = "UPDATE game SET analysis_requested_at = COALESCE(analysis_requested_at, now()) WHERE id = :id", nativeQuery = true)
+    fun markAnalysisRequested(
+        @Param("id") id: UUID,
+    )
 
     /** Games imported from the archive with id [id], oldest played first. */
     fun findAllByImportedArchiveIdOrderByPlayedAtAsc(id: UUID): List<Game>

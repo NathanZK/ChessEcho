@@ -219,7 +219,9 @@ default.
 | `POST /api/games/import` | `GameImportController`; optional principal and validated `ImportGamesRequest` JSON → `GameImportService.createImportJob` → connection check and persisted immutable `AsyncJob`; submits job ID to `@Async executeImportJob`. | 202 `ImportJobResponse`. | Optional session and CSRF. Guests select by username regardless of connection state; authenticated requests require an explicit currently connected account UUID. |
 | `GET /api/jobs/{id}` | `GameImportController`; UUID and optional principal → direct `AsyncJobRepository` load plus optional `ArchiveDerivedProcessingRepository` status lookup → `AccountOwnershipService.authorizeJobRead` → `JobStatusResponse`. | 200 `JobStatusResponse`. | Optional session; any guest may poll a job by id, and authenticated callers jobs they initiated or of an account they are connected to. Missing or unresolved jobs map to 404. |
 | `GET /api/games` | `GameController`; optional query inputs `username`, `platform` (default `CHESS_COM`), `accountId`, Spring `Pageable`; optional principal → `GameService` → `AccountOwnershipService` and `GameRepository` → `Page<GameDto>`. | 200 page of `GameDto`. | Optional session. Authenticated reads select any existing account UUID; username-based guest reads ignore connection state. |
-| `POST /api/games/{id}/analyze` | `GameAnalysisController`; game UUID path value and optional principal → `GameAnalysisService.analyzeGame` → evaluates missing plies via Stockfish under `SimilarityConcurrencyManager` capacity throttle. | 200 `GameAnalysisResponseDto` (complete) or 429 with `Retry-After: 5` header (capacity exceeded). | Optional session and CSRF. |
+| `POST /api/games/{id}/analyze` | `GameAnalysisController` → `GameAnalysisService.start` → `AccountAnalysisQueue` job analysing the game's unevaluated plies. | 202 `GameAnalysisResponseDto`, or 429 with `Retry-After: 5` when no capacity is free. | Optional session and CSRF; guests name the game's username. |
+| `GET /api/games/{id}/analysis` | `GameAnalysisController` → `GameAnalysisService.read` → `GameReviewReader`; never runs the engine. | 200 `GameAnalysisResponseDto`. | Any signed-in user, or a guest with the account's analysis token. |
+| `GET /api/analysis/status`, `POST /api/analysis/start` | `AnalysisController` → `AccountAnalysisService` → `AccountAnalysisQueue` and `EngineAnalysisOrchestrator`. | `AccountAnalysisResponse`; start answers 202, or 200 with nothing to analyse. | Connected account, or guest username; a guest needs the analysis token to read a guest's run and never sees a signed-in user's. CSRF on start. |
 
 ## Weaknesses and puzzles
 
@@ -358,7 +360,7 @@ Stockfish execution in ChessProbe is decoupled across five distinct lifecycles:
 2. **Dynamic Similarity Evaluation** (`PositionSimilarityService`): Evaluates candidate positions for query-time similarity matching using `DynamicInvertedIndex` tokens. Guarded by `SimilarityConcurrencyManager`.
 3. **Interactive Move Evaluation** (`MoveEvaluationService`): Validates and scores user moves on-the-fly during freeform position exploration (`ExplorePositionModal`) and puzzle retry.
 4. **Continuation Opponent Moves** (`EngineMoveProvider`): Generates candidate continuation lines for puzzle practice.
-5. **On-Demand Full Game Review** (`GameAnalysisService`): Evaluates all plies of an individual game upon user request (`POST /api/games/{id}/analyze`).
+5. **On-Request Analysis Jobs** (`AccountAnalysisService`, `GameAnalysisService`): Analyse an account's eligible positions or every ply of one game in the background. `AccountAnalysisQueue` runs one job per account at a time; its state is in memory (single backend instance), and finished or interrupted work is derived from stored evaluations, the `account_analysis` row and `game.analysis_requested_at`.
 
 ### Process Execution & Recycling
 - **Subprocess Spawning**: Spawns the Stockfish executable declared in `chess.stockfish.path` via `ProcessBuilder`.
@@ -368,7 +370,7 @@ Stockfish execution in ChessProbe is decoupled across five distinct lifecycles:
 ### Concurrency Control & Throttling
 - **`SimilarityConcurrencyManager`**: Implements a bounded counting semaphore (configured via `chess.similarity.dynamic.max-concurrent-sessions`, default 2) protecting host CPU resources against thread saturation.
 - **Dynamic Retrieval Fallback**: When all permits are in use during a `GET /api/positions/similar?mode=DYNAMIC` request, `PositionSimilarityService` returns a clean response with `fallbackReason: "CAPACITY_EXCEEDED"` without blocking the HTTP worker thread.
-- **Game Analysis Throttling**: When all permits are in use during `POST /api/games/{id}/analyze`, `GameAnalysisController` returns HTTP **`429 Too Many Requests`** with a **`Retry-After: 5`** response header.
+- **Analysis Job Throttling**: Each position of an analysis job holds one permit. Jobs of all accounts take turns on one permit fewer than the pool holds (at least one), so interactive searches keep one; a job waits up to `chessprobe.analysis.capacity-wait-ms` (default 60 s) before the job stops. `POST /api/games/{id}/analyze` returns **`429 Too Many Requests`** with **`Retry-After: 5`** when the account has no job and no permit is free.
 
 ## Configuration and operational dependencies
 

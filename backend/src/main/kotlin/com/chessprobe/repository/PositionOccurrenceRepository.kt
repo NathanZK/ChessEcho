@@ -346,21 +346,6 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
         @Param("positionId") positionId: UUID,
     ): List<HistoricalMoveStats>
 
-    /** Those of [gameIds] with an occurrence whose played move has no stored engine evaluation. */
-    @Query(
-        """
-        SELECT DISTINCT po.game.id FROM PositionOccurrence po
-        WHERE po.game.id IN :gameIds
-          AND NOT EXISTS (
-              SELECT me.id FROM MoveEvaluation me
-              WHERE me.engineAnalysis.position.id = po.position.id AND me.move = po.movePlayed
-          )
-        """,
-    )
-    fun findGameIdsWithUnevaluatedMoves(
-        @Param("gameIds") gameIds: Collection<UUID>,
-    ): List<UUID>
-
     /**
      * Dynamically aggregates position weaknesses in the database for a specific player and color using a dynamic evaluation loss threshold.
      */

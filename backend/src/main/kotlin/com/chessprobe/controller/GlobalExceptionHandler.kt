@@ -227,6 +227,13 @@ class GlobalExceptionHandler {
             .status(HttpStatus.CONFLICT)
             .body(ErrorResponse(error = "DISCOVERY_JOB_CONFLICT", details = listOf(ex.message ?: "Discovery job conflict")))
 
+    /** 409 `ANALYSIS_ALREADY_RUNNING` for a guest without the access token while the account has a job. */
+    @ExceptionHandler(com.chessprobe.service.AnalysisAlreadyRunningException::class)
+    fun handleAnalysisAlreadyRunning(ex: com.chessprobe.service.AnalysisAlreadyRunningException): ResponseEntity<ErrorResponse> =
+        ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .body(ErrorResponse(error = "ANALYSIS_ALREADY_RUNNING", details = listOf(requireNotNull(ex.message))))
+
     /** 409 `ANALYSIS_NOT_TRIGGERABLE` when the import job has not completed or analysis is already running. */
     @ExceptionHandler(AnalysisNotTriggerableException::class)
     fun handleAnalysisNotTriggerable(ex: AnalysisNotTriggerableException): ResponseEntity<ErrorResponse> =

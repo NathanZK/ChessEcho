@@ -4,16 +4,19 @@ import com.chessprobe.domain.AppUser
 import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.Game
 import com.chessprobe.domain.Platform
+import com.chessprobe.dto.GameAnalysisStatus
 import com.chessprobe.repository.ChessAccountRepository
 import com.chessprobe.repository.GameRepository
+import com.chessprobe.service.similarity.SimilarityConcurrencyManager
+import jakarta.persistence.EntityManager
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import org.mockito.InjectMocks
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
@@ -27,8 +30,25 @@ class GameServiceTest {
     @Mock
     private lateinit var chessAccountRepository: ChessAccountRepository
 
-    @InjectMocks
-    private lateinit var gameService: GameService
+    @Mock
+    private lateinit var gameReviewReader: GameReviewReader
+
+    @Mock
+    private lateinit var guestTokens: GuestAnalysisTokens
+
+    private val queue = AccountAnalysisQueue(SimilarityConcurrencyManager(), mock<EntityManager>())
+
+    private val gameService by lazy {
+        GameService(
+            gameRepository,
+            chessAccountRepository,
+            queue,
+            gameReviewReader,
+            GameOutcomeNormalizer(PgnHeaderTagReader()),
+            guestTokens,
+            PgnHeaderTagReader(),
+        )
+    }
 
     @Test
     fun `should return empty page if account not found`() {
@@ -58,6 +78,8 @@ class GameServiceTest {
 
         whenever(chessAccountRepository.findByPlatformAndUsernameIgnoreCase("CHESS_COM", "user")).thenReturn(account)
         whenever(gameRepository.findAllByChessAccountOrderByPlayedAtDesc(eq(account), any())).thenReturn(pagedGames)
+        whenever(gameReviewReader.review(any(), eq("user"), any()))
+            .thenReturn(listOf(GameReview(game, null, GameAnalysisStatus.NOT_ANALYZED, emptyList())))
 
         val page = gameService.getGames("user", Platform.CHESS_COM, PageRequest.of(0, 20))
 

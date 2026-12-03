@@ -11,8 +11,10 @@ import org.springdoc.core.annotations.ParameterObject
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
+import org.springframework.data.web.PageableDefault
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestAttribute
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
@@ -30,7 +32,8 @@ class GameController(
     private var accountOwnershipService: AccountOwnershipService? = null
 
     /**
-     * Lists an account's imported games, newest first, paged by [pageable].
+     * Lists an account's imported games, newest first, paged by [pageable] (50 a page by default). A guest sees a
+     * game's analysis status and counts only with the account's access token.
      *
      * When [accountId] is given it takes precedence: any signed-in user may read any existing account (games
      * are shared data), guests get 401, and an unknown id gives 404. Otherwise the account is looked up by
@@ -42,7 +45,8 @@ class GameController(
         @RequestParam(required = false) username: String?,
         @RequestParam(required = false) platform: Platform?,
         @RequestParam(required = false) accountId: java.util.UUID?,
-        @ParameterObject pageable: Pageable,
+        @PageableDefault(size = DEFAULT_PAGE_SIZE) @ParameterObject pageable: Pageable,
+        @RequestHeader(name = "X-Analysis-Token", required = false) accessToken: String?,
         @OptionalAuthenticatedPrincipal
         @RequestAttribute(name = SessionAuthenticationFilter.PRINCIPAL_ATTRIBUTE, required = false)
         principal: AuthenticatedPrincipal?,
@@ -52,6 +56,10 @@ class GameController(
         } else if (accountOwnershipService == null) {
             gameService.getGames(username ?: "", platform ?: Platform.CHESS_COM, pageable)
         } else {
-            gameService.getGames(username ?: "", platform ?: Platform.CHESS_COM, pageable, principal)
+            gameService.getGames(username ?: "", platform ?: Platform.CHESS_COM, pageable, principal, accessToken)
         }
+
+    private companion object {
+        const val DEFAULT_PAGE_SIZE = 50
+    }
 }

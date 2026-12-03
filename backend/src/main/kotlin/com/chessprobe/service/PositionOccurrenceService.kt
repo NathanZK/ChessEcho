@@ -6,6 +6,7 @@ import com.chessprobe.domain.GamePhase
 import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
 import com.chessprobe.domain.PositionOccurrence
+import com.chessprobe.dto.GameAnalysisStatus
 import com.chessprobe.dto.PositionOccurrenceDto
 import com.chessprobe.dto.PositionOccurrencesResponse
 import com.chessprobe.repository.EngineAnalysisRepository
@@ -22,6 +23,9 @@ class PositionOccurrenceService(
     private val positionOccurrenceRepository: PositionOccurrenceRepository,
     private val engineAnalysisRepository: EngineAnalysisRepository,
     private val accountOwnershipService: AccountOwnershipService,
+    private val queue: AccountAnalysisQueue,
+    private val gameReviewReader: GameReviewReader,
+    private val guestTokens: GuestAnalysisTokens,
 ) {
     private val objectiveWeaknessAnalyzer = ObjectiveWeaknessAnalyzer()
 
@@ -30,7 +34,8 @@ class PositionOccurrenceService(
      * first, undated games last, ties by game id then ply. Empty for an unknown or never-reached position.
      *
      * The account is selected as for the weakness list: [accountId] (shared read), else [platform]/[username]
-     * (guest only).
+     * (guest only). A guest learns whether a game is analysed only with the account's [guestToken]; without it every
+     * `gameAnalysed` is false.
      *
      * @throws IllegalArgumentException for `BOTH`, a negative [page] or a [size] outside 1..100.
      * @throws AccountSelectionRequiredException when a signed-in caller omits [accountId].
@@ -47,6 +52,7 @@ class PositionOccurrenceService(
         filter: OccurrenceFilter,
         page: Int,
         size: Int,
+        guestToken: String? = null,
     ): PositionOccurrencesResponse {
         require(playerColor != PlayerColor.BOTH) { "playerColor must be WHITE or BLACK" }
         require(page >= 0) { "page must be non-negative: $page" }
@@ -78,19 +84,33 @@ class PositionOccurrenceService(
             totalElements = matching.size.toLong(),
             totalPages = totalPages,
             hasNext = page < totalPages - 1,
-            occurrences = toDtos(positionId, matching.drop(from).take(size)),
+            occurrences =
+                toDtos(
+                    positionId,
+                    matching.drop(from).take(size),
+                    canSeeAnalysis = principal != null || guestTokens.matches(account.id, guestToken),
+                ),
         )
     }
 
     private fun toDtos(
         positionId: UUID,
         occurrences: List<PositionOccurrence>,
+        canSeeAnalysis: Boolean,
     ): List<PositionOccurrenceDto> {
         if (occurrences.isEmpty()) return emptyList()
         val analysis = engineAnalysisRepository.findByPositionIdInWithMoveEvaluations(setOf(positionId)).firstOrNull()
-        val unanalysed =
-            positionOccurrenceRepository.findGameIdsWithUnevaluatedMoves(occurrences.map { it.game.id }.toSet()).toSet()
-        return occurrences.map { toDto(it, analysis, it.game.id !in unanalysed) }
+        val analysed = if (canSeeAnalysis) analysedGameIds(occurrences) else emptySet()
+        return occurrences.map { toDto(it, analysis, it.game.id in analysed) }
+    }
+
+    private fun analysedGameIds(occurrences: List<PositionOccurrence>): Set<UUID> {
+        val account = occurrences.first().chessAccount
+        return gameReviewReader
+            .review(occurrences.map { it.game }.distinctBy { it.id }, account.username, queue.keys(account.id))
+            .filter { it.status == GameAnalysisStatus.ANALYZED }
+            .map { it.game.id }
+            .toSet()
     }
 
     private fun toDto(

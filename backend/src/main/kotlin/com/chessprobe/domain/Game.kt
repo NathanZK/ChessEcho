@@ -54,4 +54,7 @@ class Game(
     val blackUsername: String? = null,
     @Column(name = "created_at")
     val createdAt: Instant = Instant.now(),
+    /** When analysis of this game was first requested; written only by `GameRepository.markAnalysisRequested`. */
+    @Column(name = "analysis_requested_at", updatable = false)
+    val analysisRequestedAt: Instant? = null,
 )

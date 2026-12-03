@@ -17,6 +17,27 @@ import javax.sql.DataSource
 import com.github.bhlangonijr.chesslib.game.Game as ParsedGame
 
 /**
+ * One half-move of a replayed game: [plyNumber] from 1, the position [fen] before it, the SAN [move] played and the
+ * [playerColor] (`WHITE` or `BLACK`) that played it.
+ */
+data class GamePly(
+    val plyNumber: Int,
+    val fen: String,
+    val move: String,
+    val playerColor: String,
+)
+
+/**
+ * A game replayed from its PGN: [halfMoves] long; [plies] is empty when it cannot be analysed. [userColor] is the
+ * account's side, or `null` when it cannot be told apart.
+ */
+data class ReplayedGame(
+    val halfMoves: Int,
+    val plies: List<GamePly>,
+    val userColor: String?,
+)
+
+/**
  * Derives [Position]s and the account's [PositionOccurrence]s (one per position where the account was
  * to move, with move played and clock-derived timings) from stored game PGNs and persists them
  * idempotently.
@@ -58,6 +79,34 @@ class GameParserService(
 
         return mappedOccurrences.map { it.position.id }.toSet()
     }
+
+    /**
+     * Replays every half-move of [pgn], with the hashing and SAN that the stored occurrences use; persists nothing.
+     * Returns `null` when the PGN cannot be read. A game from a non-standard start has a half-move count but no plies.
+     * [ReplayedGame.userColor] is `null` unless [accountUsername] matches exactly one player.
+     */
+    fun replay(
+        game: Game,
+        accountUsername: String,
+    ): ReplayedGame? =
+        runCatching {
+            val parsed = PgnHolder().apply { loadPgn(game.pgn) }.games.first()
+            parsed.loadMoveText()
+            val moves = parsed.halfMoves
+            val initialFen = parsed.fen
+            val standard = initialFen.isNullOrBlank() || isStandardStartFen(initialFen)
+            val board = Board()
+            val plies =
+                if (standard) {
+                    moves.mapIndexed { index, move ->
+                        val color = if (index % 2 == 0) "WHITE" else "BLACK"
+                        GamePly(index + 1, board.fen, move.san, color).also { board.doMove(move) }
+                    }
+                } else {
+                    emptyList()
+                }
+            ReplayedGame(moves.size, plies, userColor(game, parsed, accountUsername))
+        }.onFailure { log.warn("Could not replay game {}", game.id, it) }.getOrNull()
 
     private fun parseGamesToPositionsAndOccurrences(games: List<Game>): Pair<Map<String, Position>, List<PositionOccurrence>> {
         val allPositions = mutableMapOf<String, Position>()
@@ -119,6 +168,25 @@ class GameParserService(
         chesslibGame: ParsedGame,
     ): String? {
         val accountUsername = dbGame.chessAccount.username
+        return userColor(dbGame, chesslibGame, accountUsername).also { color ->
+            if (color == null) {
+                log.warn(
+                    "Game {} skipped for occurrence creation: account '{}' did not match exactly one player " +
+                        "(White: {}, Black: {})",
+                    dbGame.id,
+                    accountUsername,
+                    dbGame.whiteUsername ?: chesslibGame.whitePlayer?.name,
+                    dbGame.blackUsername ?: chesslibGame.blackPlayer?.name,
+                )
+            }
+        }
+    }
+
+    private fun userColor(
+        dbGame: Game,
+        chesslibGame: ParsedGame,
+        accountUsername: String,
+    ): String? {
         val matchesWhite =
             dbGame.whiteUsername?.equals(accountUsername, ignoreCase = true) == true ||
                 chesslibGame.whitePlayer?.name?.equals(accountUsername, ignoreCase = true) == true
@@ -129,18 +197,7 @@ class GameParserService(
         return when {
             matchesWhite && !matchesBlack -> "WHITE"
             matchesBlack && !matchesWhite -> "BLACK"
-            else -> {
-                log.warn(
-                    "Game {} skipped for occurrence creation: account '{}' matched {} player identities " +
-                        "(White: {}, Black: {})",
-                    dbGame.id,
-                    accountUsername,
-                    if (matchesWhite && matchesBlack) "both" else "neither",
-                    dbGame.whiteUsername ?: chesslibGame.whitePlayer?.name,
-                    dbGame.blackUsername ?: chesslibGame.blackPlayer?.name,
-                )
-                null
-            }
+            else -> null
         }
     }
 
