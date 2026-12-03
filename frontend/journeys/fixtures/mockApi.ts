@@ -552,6 +552,15 @@ export async function setupJourneyApiMocks(
     });
   });
 
+  // Nothing left to prepare unless a journey says otherwise.
+  await page.route('**/api/similarity/preparation*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ state: 'READY', preparedPositions: 0, totalPositions: 0 }),
+    })
+  );
+
   await page.route('**/api/games/import', async (route) => {
     if (!(await checkCsrf(route))) return;
     if (importConflict) {

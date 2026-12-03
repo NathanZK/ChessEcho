@@ -43,16 +43,11 @@ export async function walkImport(page: Page): Promise<void> {
   const job = await finished;
   expect(job.status, 'import job').toBe('COMPLETED');
   expect(job.gamesImported + job.gamesSkipped, 'games imported').toBeGreaterThan(0);
-  await expect(page.getByText('Import Completed Successfully!')).toBeVisible();
+  await expect(page.getByText('Import finished')).toBeVisible();
 
-  // The decided journey (flowchart 2.5), not built yet: each waits here and must fail until then.
-  await pending('"Fetch weaknesses" after an import (F61)', async () => {
-    await expect(page.getByRole('button', { name: 'Fetch weaknesses' })).toBeVisible({ timeout: 3_000 });
-  });
-  await pending('the connected account as fixed text, and plain status words (F65, F69)', async () => {
-    await expect(page.getByRole('textbox', { name: 'Chess.com Username' })).toHaveCount(0, { timeout: 3_000 });
-    await expect(page.getByText('Import finished')).toBeVisible({ timeout: 3_000 });
-  });
+  // 4. The one next step, and the connected account as fixed text (flowchart 2.5).
+  await expect(page.getByRole('button', { name: 'Fetch weaknesses' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Chess.com Username' })).toHaveCount(0);
 }
 
 /** J04 My Games: the list is the backend's, and analysing one game shows its mistakes. Starts signed in with games imported. */

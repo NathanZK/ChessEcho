@@ -196,7 +196,7 @@ class GameImportServiceBatchIntegrationTest : GameImportServiceBaseIntegrationTe
         val account = chessAccountRepository.findByPlatformAndUsernameIgnoreCase("CHESS_COM", "capuser4")!!
         val archive = importedArchiveRepository.findByChessAccountAndArchiveUrl(account, archiveUrl)
         assertNotNull(archive, "Uncapped past month must still be recorded as fully imported, exactly as today")
-        assertEquals(3, archive!!.gameCount)
+        assertEquals(3, archive!!.filterCounts.values.sum())
     }
 
     @Test
@@ -355,7 +355,7 @@ class GameImportServiceBatchIntegrationTest : GameImportServiceBaseIntegrationTe
         val account = chessAccountRepository.findByPlatformAndUsernameIgnoreCase("CHESS_COM", "capuser6")!!
         val archive = importedArchiveRepository.findByChessAccountAndArchiveUrl(account, archiveUrl)
         assertNotNull(archive, "A cap that exactly matches the month's true eligible count is not a truncation")
-        assertEquals(3, archive!!.gameCount)
+        assertEquals(3, archive!!.filterCounts.values.sum())
 
         // A later job for the same account must take the skip-download path for this month.
         val secondRequest = request.copy(maxEligibleGames = null)
@@ -450,7 +450,7 @@ class GameImportServiceBatchIntegrationTest : GameImportServiceBaseIntegrationTe
                 chessAccount = account,
                 archiveUrl = staleMonthUrl,
                 yearMonth = "2019-12",
-                gameCount = 999,
+                filterCounts = mapOf("BLITZ:WHITE" to 999, "BLITZ:BLACK" to 0),
             ),
         )
 
@@ -474,7 +474,7 @@ class GameImportServiceBatchIntegrationTest : GameImportServiceBaseIntegrationTe
         assertEquals(
             3,
             completed.eligibleGamesSelected,
-            "The pre-seeded unrelated archive's gameCount must not inflate this job's cap counter",
+            "The pre-seeded unrelated archive's counts must not inflate this job's cap counter",
         )
     }
 
@@ -508,7 +508,7 @@ class GameImportServiceBatchIntegrationTest : GameImportServiceBaseIntegrationTe
                 chessAccount = account,
                 archiveUrl = month1Url,
                 yearMonth = "2019-12",
-                gameCount = 2,
+                filterCounts = mapOf("BLITZ:WHITE" to 2, "BLITZ:BLACK" to 0),
             ),
         )
         job.eligibleGamesSelected = 2
@@ -565,6 +565,6 @@ class GameImportServiceBatchIntegrationTest : GameImportServiceBaseIntegrationTe
 
         val archiveAfterB = importedArchiveRepository.findByChessAccountAndArchiveUrl(account, archiveUrl)
         assertNotNull(archiveAfterB, "Job B's own uncapped scan of the month should now mark it fully imported")
-        assertEquals(5, archiveAfterB!!.gameCount)
+        assertEquals(5, archiveAfterB!!.filterCounts.values.sum())
     }
 }

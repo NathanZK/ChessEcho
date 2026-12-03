@@ -378,14 +378,13 @@ Indexes:
 | `chess_account_id` | `UUID` | no |  | FK → `chess_account.id` (ON DELETE CASCADE) |
 | `archive_url` | `VARCHAR(512)` | no |  |  |
 | `year_month` | `VARCHAR(7)` | no |  |  |
-| `game_count` | `INT` | no | `0` |  |
+| `filter_counts` | `JSONB` | no | `'{}'` |  |
 | `imported_at` | `TIMESTAMP WITH TIME ZONE` | no | `CURRENT_TIMESTAMP` |  |
 
 Constraints:
 
 - `uk_imported_archive_account_url`: `UNIQUE (chess_account_id, archive_url)`
 - `ck_imported_archive_year_month`: `CHECK (year_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$')`
-- `ck_imported_archive_game_count`: `CHECK (game_count >= 0)`
 
 Indexes:
 

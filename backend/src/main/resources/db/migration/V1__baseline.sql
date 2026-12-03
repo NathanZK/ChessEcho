@@ -322,11 +322,10 @@ CREATE TABLE imported_archive
     chess_account_id UUID         NOT NULL REFERENCES chess_account (id) ON DELETE CASCADE,
     archive_url      VARCHAR(512) NOT NULL,
     year_month       VARCHAR(7)   NOT NULL,
-    game_count       INT         NOT NULL DEFAULT 0,
+    filter_counts    JSONB        NOT NULL DEFAULT '{}',
     imported_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_imported_archive_account_url UNIQUE (chess_account_id, archive_url),
-    CONSTRAINT ck_imported_archive_year_month CHECK (year_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
-    CONSTRAINT ck_imported_archive_game_count CHECK (game_count >= 0)
+    CONSTRAINT ck_imported_archive_year_month CHECK (year_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$')
 );
 
 CREATE INDEX idx_imported_archive_chess_account_id ON imported_archive (chess_account_id);

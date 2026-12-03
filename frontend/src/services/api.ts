@@ -321,6 +321,8 @@ export interface ImportJobResponse {
   timeControls?: string[];
   playerColor?: string;
   configurationState?: 'READY' | 'UNRESOLVED';
+  /** The start found a running import and returned it; the dates and filters are its starter's. */
+  adopted?: boolean;
 }
 
 export interface JobStatusResponse {
@@ -329,7 +331,10 @@ export interface JobStatusResponse {
   gamesImported: number;
   gamesSkipped: number;
   gamesProcessed?: number;
+  /** Games Chess.com returned for the chosen period and filters. */
+  gamesFound?: number;
   errorMessage?: string | null;
+  failureReason?: 'CHESS_COM_UNREACHABLE' | 'CHESS_COM_BUSY' | 'PLAYER_NOT_FOUND' | 'INTERRUPTED' | 'INTERNAL' | null;
   analysisStatus?: 'NOT_STARTED' | 'ANALYZING' | 'COMPLETED' | 'FAILED';
   accountId?: string;
   platform?: string;
@@ -945,6 +950,18 @@ export async function fetchPositionProgress(
   return body;
 }
 
+/** A refused import start, with the HTTP status and the server's error code. */
+export class ImportStartError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | null,
+    message: string
+  ) {
+    super(message);
+    this.name = 'ImportStartError';
+  }
+}
+
 export async function startImportJob(
   username: string,
   platform: string = 'CHESS_COM',
@@ -984,9 +1001,27 @@ export async function startImportJob(
     } else if (errBody.error) {
       message = errBody.error;
     }
-    throw new Error(message);
+    throw new ImportStartError(response.status, errBody.error ?? null, message);
   }
 
+  return await response.json();
+}
+
+export interface SimilarityPreparation {
+  state: 'NOT_STARTED' | 'RUNNING' | 'READY' | 'PARTLY_FAILED';
+  preparedPositions: number;
+  totalPositions: number;
+}
+
+export async function fetchSimilarityPreparation(
+  selector: { accountId: string } | { username: string }
+): Promise<SimilarityPreparation> {
+  const response = await apiFetch(`${API_BASE_URL}/similarity/preparation?${new URLSearchParams(selector)}`, {
+    credentials: 'include',
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to read similarity preparation: ${response.status}`);
+  }
   return await response.json();
 }
 

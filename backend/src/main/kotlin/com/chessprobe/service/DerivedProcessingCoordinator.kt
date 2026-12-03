@@ -87,7 +87,10 @@ class DerivedProcessingCoordinator(
         try {
             games.chunked(derivedGameBatchSize.coerceAtLeast(1)).forEach { batch ->
                 val ids = gameParserService.parseAndSavePositions(batch)
-                puzzleSchedulingEventDispatcher.emitSchedulingEvents(batch, initiatingUser, ids)
+                // A reopened archive derives all its games again, but only its new ones are scheduling news.
+                val derivedThrough = claim?.derivedThrough
+                val unscheduled = batch.filter { derivedThrough == null || it.createdAt.isAfter(derivedThrough) }
+                puzzleSchedulingEventDispatcher.emitSchedulingEvents(unscheduled, initiatingUser, ids)
                 userPositionStatsBatchService.updateUserPositionStats(account, ids)
                 if (ids.isNotEmpty()) invalidateSimilarityCachesAfterCommit(account.id)
                 affected.addAll(ids)
@@ -107,10 +110,12 @@ class DerivedProcessingCoordinator(
      *
      * @property processingId id of the `ArchiveDerivedProcessing` row.
      * @property workerToken random token identifying this claim attempt.
+     * @property derivedThrough when the archive was last fully derived, or `null` if it never was.
      */
     data class DerivedProcessingClaim(
         val processingId: UUID,
         val workerToken: UUID,
+        val derivedThrough: Instant? = null,
     )
 
     /**
@@ -146,10 +151,10 @@ class DerivedProcessingCoordinator(
             record.lastError = null
             record.startedAt = now
             record.leaseExpiresAt = now.plus(DERIVED_PROCESSING_LEASE)
-            record.completedAt = null
+            // completedAt is kept: it says which games an earlier pass already covered.
             record.updatedAt = now
             archiveDerivedProcessingRepository.saveAndFlush(record)
-            DerivedProcessingClaim(record.id, workerToken)
+            DerivedProcessingClaim(record.id, workerToken, record.completedAt)
         }
     }
 
@@ -185,6 +190,19 @@ class DerivedProcessingCoordinator(
         if (archiveDerivedProcessingRepository.findByImportedArchive(archive) == null) {
             throw IllegalStateException("Derived processing record missing for archive ${archive.id}")
         }
+    }
+
+    /**
+     * Returns [archive]'s record to PENDING so games added to it are derived too. Joins the caller's transaction, so
+     * the new games and the reopened record commit together; a no-op when the archive has no record yet.
+     */
+    fun reopenDerivedProcessing(archive: ImportedArchive) {
+        val record = archiveDerivedProcessingRepository.findByImportedArchiveIdForUpdate(archive.id) ?: return
+        record.status = ArchiveDerivedStatus.PENDING
+        record.workerToken = null
+        record.leaseExpiresAt = null
+        record.updatedAt = Instant.now()
+        archiveDerivedProcessingRepository.save(record)
     }
 
     /**

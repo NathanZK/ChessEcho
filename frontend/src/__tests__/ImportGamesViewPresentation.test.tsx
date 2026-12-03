@@ -15,15 +15,12 @@ vi.mock('../components/SectionHeader', () => ({
 }));
 
 describe('ImportGamesView Presentation & Header Unification', () => {
-  it('renders canonical SectionHeader with title, description, and CHESS.COM badge', () => {
+  it('renders the canonical SectionHeader titled Import', () => {
     render(<ImportGamesView />);
 
     const header = screen.getByTestId('canonical-section-header');
     expect(header).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: /import & analyze your game history/i })).toBeInTheDocument();
-    expect(screen.getByTestId('badge-text')).toHaveTextContent('CHESS.COM');
-
-    expect(screen.queryByText(/chess\.com game importer/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Import' })).toBeInTheDocument();
   });
 
   it('hides Material Symbols ligature text from assistive technology', () => {
@@ -105,20 +102,15 @@ describe('ImportGamesView Presentation & Header Unification', () => {
     expect(importedCount.className).toContain('text-primary');
 
     // Completed badge
-    const completedBadge = screen.getByText('COMPLETED');
+    const completedBadge = screen.getByText('Import finished');
     expect(completedBadge.className).toContain('bg-primary/20');
     expect(completedBadge.className).toContain('text-primary');
     expect(completedBadge.className).toContain('border-primary/30');
 
-    // Completion action buttons
-    const practiceBtn = screen.getByRole('button', { name: /practice puzzles/i });
-    expect(practiceBtn.className).toContain('bg-primary-container');
-    expect(practiceBtn.className).toContain('text-on-primary-container');
-
-    const weaknessesBtn = screen.getByRole('button', { name: /view weaknesses/i });
-    expect(weaknessesBtn.className).toContain('bg-surface-container-high');
-    expect(weaknessesBtn.className).toContain('text-on-surface');
-    expect(weaknessesBtn.className).toContain('border-outline-variant');
+    // Completion action
+    const fetchBtn = screen.getByRole('button', { name: 'Fetch weaknesses' });
+    expect(fetchBtn.className).toContain('bg-primary-container');
+    expect(fetchBtn.className).toContain('text-on-primary-container');
 
     act(() => {
       activeJobStore.set(null);

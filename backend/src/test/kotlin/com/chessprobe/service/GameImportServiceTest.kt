@@ -1,11 +1,14 @@
 package com.chessprobe.service
 
 import com.chessprobe.domain.AppUser
+import com.chessprobe.domain.ArchiveDerivedProcessing
+import com.chessprobe.domain.ArchiveDerivedStatus
 import com.chessprobe.domain.AsyncJob
 import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.EngineAnalysis
 import com.chessprobe.domain.Game
 import com.chessprobe.domain.ImportFailureReason
+import com.chessprobe.domain.ImportedArchive
 import com.chessprobe.domain.MoveEvaluation
 import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
@@ -37,6 +40,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
@@ -507,6 +511,12 @@ class GameImportServiceTest {
                 "https://api.chess.com/pub/player/tester/games/2024/02",
             )
         whenever(chessComClient.fetchArchiveUrls("tester")).thenReturn(archiveUrls)
+
+        // The first month is recorded; its derived pass is reported already done.
+        whenever(importedArchiveRepository.save(any<ImportedArchive>())).thenAnswer { it.arg<ImportedArchive>(0) }
+        val derived: ArchiveDerivedProcessing = mock { on { status } doReturn ArchiveDerivedStatus.COMPLETED }
+        whenever(archiveDerivedProcessingRepository.findByImportedArchive(any())).thenReturn(derived)
+        whenever(archiveDerivedProcessingRepository.findByImportedArchiveIdForUpdate(any())).thenReturn(derived)
 
         // First month succeeds with 0 games
         whenever(chessComClient.fetchMonthlyGames(archiveUrls[0])).thenReturn(emptyList())

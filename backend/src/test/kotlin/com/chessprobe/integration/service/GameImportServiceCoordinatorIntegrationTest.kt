@@ -146,7 +146,6 @@ class GameImportServiceCoordinatorIntegrationTest : GameImportServiceBaseIntegra
                     chessAccount = account,
                     archiveUrl = "https://api.chess.com/pub/player/first-claim/games/2024/01",
                     yearMonth = "2024-01",
-                    gameCount = 0,
                 ),
             )
         gameRepository.saveAndFlush(

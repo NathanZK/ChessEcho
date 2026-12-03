@@ -255,19 +255,22 @@ class GameImportService(
 
             val yearMonth = parseArchiveYearMonth(archiveUrl)
             val isPastMonth = yearMonth.isNotEmpty() && yearMonth < currentYearMonth
-            val importedArchive = alreadyImportedArchives[archiveUrl]
+            val importedArchive = alreadyImportedArchives[archiveUrl]?.takeIf { isPastMonth }
+            // null when the month is new, or was never fetched for one of this job's filters.
+            val knownMatches =
+                importedArchive?.matchingGames(request.timeControls, request.playerColor ?: PlayerColor.BOTH)
 
-            if (isPastMonth && importedArchive != null) {
+            if (importedArchive != null && knownMatches != null) {
                 log.info(
-                    "Archive {} ({}) already imported for user {} (contains {} games), skipping HTTP download.",
+                    "Archive {} ({}) already imported for user {} ({} matching games), skipping HTTP download.",
                     archiveUrl,
                     yearMonth,
                     account.username,
-                    importedArchive.gameCount,
+                    knownMatches,
                 )
-                skipped += importedArchive.gameCount
-                found += importedArchive.gameCount
-                processed += importedArchive.gameCount
+                skipped += knownMatches
+                found += knownMatches
+                processed += knownMatches
                 derivedProcessingCoordinator.processDerivedArchive(account, job.appUser, importedArchive)
                 transactionTemplate.executeWithoutResult {
                     persistImportProgress(claim, imported, skipped, processed, found, eligibleSelected)

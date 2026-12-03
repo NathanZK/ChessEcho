@@ -127,7 +127,7 @@ class ArchiveSynchronizationTest {
 
         assertEquals(1, archivesInDb.size, "Past month archive should be recorded in imported_archive table")
         assertEquals(pastMonthUrl, archivesInDb[0].archiveUrl)
-        assertEquals(1, archivesInDb[0].gameCount, "Stored gameCount should equal the 1 imported game")
+        assertEquals(1, archivesInDb[0].filterCounts.values.sum(), "Stored counts should equal the 1 imported game")
 
         // Second import run
         val job2 = gameImportService.createImportJob(request)
@@ -135,8 +135,8 @@ class ArchiveSynchronizationTest {
 
         val job2Completed = waitForJob(job2.id)
         assertEquals(0, job2Completed.gamesImported)
-        assertEquals(1, job2Completed.gamesSkipped, "Historical archive gameCount must be added to gamesSkipped on second import")
-        assertEquals(1, job2Completed.gamesProcessed, "Historical archive gameCount must be processed exactly once")
+        assertEquals(1, job2Completed.gamesSkipped, "Historical archive count must be added to gamesSkipped on second import")
+        assertEquals(1, job2Completed.gamesProcessed, "Historical archive count must be processed exactly once")
 
         // Verify that pastMonthUrl was ONLY requested on the first run, and SKIPPED on the second run!
         verify(chessComClient, times(1)).fetchMonthlyGames(pastMonthUrl)

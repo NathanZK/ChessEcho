@@ -198,11 +198,20 @@ export const activeAccountStore = createStore<AccountSummary | undefined>({
   },
 });
 
-export const activeJobStore = createStore<JobStatusResponse | null>({
+/** The stored import. The two flags are this browser's own and say why the page is following it. */
+export type ImportRecord = JobStatusResponse & {
+  /** The start found this import already running. */
+  adopted?: boolean;
+  /** The account was disconnected while this import ran. */
+  resumed?: boolean;
+};
+
+export const activeJobStore = createStore<ImportRecord | null>({
   read: () => {
     const savedUser = window.localStorage.getItem(USERNAME_KEY);
     const savedAccount = window.localStorage.getItem(ACCOUNT_KEY);
-    if (!savedUser && !savedAccount) {
+    // A signed-in person who disconnected has neither, and keeps the record for when they connect again.
+    if (!savedUser && !savedAccount && !window.localStorage.getItem(SESSION_USER_KEY)) {
       window.localStorage.removeItem(JOB_KEY);
       return null;
     }
@@ -233,9 +242,16 @@ export const activeJobStore = createStore<JobStatusResponse | null>({
   },
 });
 
+/** A running import carries on through Disconnect: marks the record so the page says it is following it. */
+export const keepRunningImport = () => {
+  const job = activeJobStore.getSnapshot();
+  if (job?.status === 'QUEUED' || job?.status === 'PROCESSING') {
+    activeJobStore.set({ ...job, resumed: true });
+  }
+};
+
 const clearAccountScopedState = (clearUsername: boolean) => {
   activeAccountStore.set(undefined);
-  activeJobStore.set(null);
   gameAnalysisReturnStore.set(null);
   try {
     [PUZZLE_ID_KEY, ...RETIRED_KEYS].forEach((key) => window.localStorage.removeItem(key));
@@ -256,12 +272,14 @@ export const reconcileSessionStorageOwner = (userId: string | undefined): boolea
   if (!userId) {
     window.localStorage.removeItem(SESSION_USER_KEY);
     if (previousUserId !== null) {
+      activeJobStore.set(null);
       clearAccountScopedState(true);
     }
     return false;
   }
 
   if (previousUserId !== userId) {
+    activeJobStore.set(null);
     clearAccountScopedState(true);
   }
   window.localStorage.setItem(SESSION_USER_KEY, userId);
@@ -277,6 +295,7 @@ export const clearPersonalAddressState = () => {
   window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.hash}`);
 };
 
+/** Forgets the connected account. The import record stays: only a sign-out or another user removes it. */
 export const clearAuthenticatedAccountState = () => {
   clearAccountScopedState(true);
 };

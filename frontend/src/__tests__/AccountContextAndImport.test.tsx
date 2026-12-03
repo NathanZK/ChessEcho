@@ -4,6 +4,7 @@ import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Home from '../app/page';
 import { ImportGamesView } from '../components/ImportGamesView';
 import * as api from '../services/api';
+import { lastMonths } from '../utils/importWording';
 import { activeAccountStore, activeUsernameStore, activeTabStore } from '../utils/browserStores';
 
 const SHORT_MONTH_NAMES = [
@@ -116,8 +117,8 @@ describe('Account Context and Import Games MVP Behavior', () => {
           'CHESS_COM',
           ['BLITZ', 'RAPID'],
           'BOTH',
-          undefined,
-          undefined
+          lastMonths(3).fromDate,
+          lastMonths(3).toDate
         );
       });
 
@@ -194,8 +195,8 @@ describe('Account Context and Import Games MVP Behavior', () => {
           'CHESS_COM',
           ['BLITZ', 'RAPID'],
           'BOTH',
-          undefined,
-          undefined
+          lastMonths(3).fromDate,
+          lastMonths(3).toDate
         );
       });
 
@@ -218,7 +219,8 @@ describe('Account Context and Import Games MVP Behavior', () => {
         expect(screen.getByRole('button', { name: /start import/i })).toBeEnabled()
       );
       // Verify heading and labels
-      expect(screen.getByText('Advanced Date Range')).toBeInTheDocument();
+      expect(screen.getByText('Period')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'All time' }));
       expect(screen.getByText('From month')).toBeInTheDocument();
       expect(screen.getByText('To month')).toBeInTheDocument();
 
@@ -330,6 +332,8 @@ describe('Account Context and Import Games MVP Behavior', () => {
       fireEvent.change(usernameInput, { target: { value: 'emptytest' } });
 
       // Do NOT select any months — leave them as "Select month..."
+      fireEvent.click(screen.getByRole('button', { name: 'All time' }));
+
       const startBtn = screen.getByRole('button', { name: /start import/i });
       fireEvent.click(startBtn);
 
@@ -502,7 +506,7 @@ describe('Account Context and Import Games MVP Behavior', () => {
         await vi.advanceTimersByTimeAsync(2000);
       });
 
-      expect(screen.getByText(/Import Completed Successfully!/i)).toBeInTheDocument();
+      expect(screen.getByText(/Import finished/i)).toBeInTheDocument();
 
       const callCount = vi.mocked(api.pollJobStatus).mock.calls.length;
 
@@ -587,7 +591,7 @@ describe('Account Context and Import Games MVP Behavior', () => {
         await vi.advanceTimersByTimeAsync(2000);
       });
       expect(api.pollJobStatus).toHaveBeenCalledTimes(1);
-      expect(screen.getByText(/Import Completed Successfully!/i)).toBeInTheDocument();
+      expect(screen.getByText(/Import finished/i)).toBeInTheDocument();
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2000);
