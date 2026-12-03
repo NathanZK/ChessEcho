@@ -351,7 +351,8 @@ describe('PracticePuzzlesView', () => {
 
     expect(success).toBe(true);
     // Decision Timing metadata should be rendered
-    expect(screen.getByText('Decision Timing')).toBeInTheDocument();
+    // exploreLongDecision returns before React commits the board; wait for it instead of racing the commit.
+    expect(await screen.findByText('Decision Timing')).toBeInTheDocument();
     expect(screen.getByText('RAPID')).toBeInTheDocument();
     // Pre-attempt secrecy: original move must strictly NOT be disclosed
     expect(screen.queryByText('e5')).not.toBeInTheDocument();
