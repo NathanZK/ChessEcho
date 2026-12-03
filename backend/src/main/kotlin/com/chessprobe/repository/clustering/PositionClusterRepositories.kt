@@ -11,6 +11,7 @@ import com.chessprobe.domain.clustering.PositionContinuationArtifact
 import com.chessprobe.domain.clustering.PositionContinuationStatus
 import com.chessprobe.domain.clustering.TacticalResolutionStatus
 import com.chessprobe.domain.continuation.TerminationReason
+import com.chessprobe.repository.ANALYZED_GAME_IDS
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
@@ -34,6 +35,30 @@ interface PositionClusterSnapshotRepository : JpaRepository<PositionClusterSnaps
         clusterType: ClusterType,
         status: PositionClusterSnapshotStatus,
     ): PositionClusterSnapshot?
+
+    /** Account [accountId]'s snapshots of every cluster type in [status], read in one statement. */
+    fun findAllByAccountIdAndStatus(
+        accountId: UUID,
+        status: PositionClusterSnapshotStatus,
+    ): List<PositionClusterSnapshot>
+
+    /**
+     * Records on snapshot [snapshotId] the account's currently analysed games (see
+     * `GameRepository.findAnalyzedGameIds`) in one statement; returns how many. Flushes first, so the snapshot row
+     * exists.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(
+        value =
+            "INSERT INTO position_cluster_snapshot_game (snapshot_id, game_id) " +
+                "SELECT CAST(:snapshotId AS uuid), analyzed.id FROM (" + ANALYZED_GAME_IDS + ") analyzed",
+        nativeQuery = true,
+    )
+    fun recordAnalyzedGames(
+        @Param("snapshotId") snapshotId: UUID,
+        @Param("chessAccountId") chessAccountId: UUID,
+        @Param("minOccurrences") minOccurrences: Long,
+    ): Int
 
     /** [findByAccountIdAndClusterTypeAndStatus] for [ClusterType.STRUCTURAL] snapshots. */
     fun findByAccountIdAndStatus(
@@ -87,6 +112,9 @@ interface PositionClusterSnapshotRepository : JpaRepository<PositionClusterSnaps
 interface PositionClusterRepository : JpaRepository<PositionCluster, UUID> {
     /** Clusters of snapshot [snapshotId] in ascending cluster-index order; empty for an unknown or empty snapshot. */
     fun findBySnapshotIdOrderByClusterIndexAsc(snapshotId: UUID): List<PositionCluster>
+
+    /** Clusters of every snapshot in [snapshotIds], in no defined order. */
+    fun findBySnapshotIdIn(snapshotIds: Collection<UUID>): List<PositionCluster>
 }
 
 /** Persistence for [PositionClusterAssignment]s: one clustering outcome per position per snapshot. */
@@ -96,6 +124,12 @@ interface PositionClusterAssignmentRepository : JpaRepository<PositionClusterAss
 
     /** Members of cluster [clusterId], in no defined order; only ASSIGNED rows match, since others have no cluster. */
     fun findByClusterId(clusterId: UUID): List<PositionClusterAssignment>
+
+    /** The clustered (ASSIGNED) members of every snapshot in [snapshotIds], in no defined order. */
+    @Query("SELECT a FROM PositionClusterAssignment a WHERE a.id.snapshotId IN :snapshotIds AND a.clusterId IS NOT NULL")
+    fun findClustered(
+        @Param("snapshotIds") snapshotIds: Collection<UUID>,
+    ): List<PositionClusterAssignment>
 
     /** Assignments in snapshot [snapshotId] whose status is one of [statuses], in no defined order. */
     fun findByIdSnapshotIdAndAssignmentStatusIn(

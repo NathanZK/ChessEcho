@@ -346,6 +346,30 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
         @Param("minTimesReached") minTimesReached: Int,
         @Param("minMistakeCount") minMistakeCount: Long,
     ): List<WeaknessAggregation>
+
+    /**
+     * Account [chessAccountId]'s occurrences of every position clustered in any of [snapshotIds], newest game first
+     * (games without a play date last), then by ply and id; the position is fetched eagerly and the game is not (load
+     * the games first, see `GameRepository.findClusteredGames`). The positions are selected by subquery, so the
+     * statement does not grow with the number of clusters.
+     */
+    @Query(
+        """
+        SELECT po FROM PositionOccurrence po
+        JOIN po.game g
+        JOIN FETCH po.position
+        WHERE po.chessAccount.id = :chessAccountId
+          AND po.position.id IN (
+              SELECT a.id.positionId FROM PositionClusterAssignment a
+              WHERE a.id.snapshotId IN :snapshotIds AND a.clusterId IS NOT NULL
+          )
+        ORDER BY g.playedAt DESC NULLS LAST, po.plyNumber ASC, po.id ASC
+        """,
+    )
+    fun findClusteredOccurrences(
+        @Param("chessAccountId") chessAccountId: UUID,
+        @Param("snapshotIds") snapshotIds: Collection<UUID>,
+    ): List<PositionOccurrence>
 }
 
 /** Number of occurrences of a position for one color in an account. */

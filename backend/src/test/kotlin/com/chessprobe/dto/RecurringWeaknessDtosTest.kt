@@ -1,7 +1,10 @@
 package com.chessprobe.dto
 
+import com.chessprobe.domain.DecisionSeverity
 import com.chessprobe.domain.DiscoveryJobStatus
 import com.chessprobe.domain.DiscoveryStage
+import com.chessprobe.domain.EvaluationLossSeverity
+import com.chessprobe.domain.TimeControl
 import com.chessprobe.domain.clustering.ClusterType
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
@@ -9,7 +12,6 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
 import java.time.Instant
 import java.util.UUID
 
@@ -35,26 +37,6 @@ class RecurringWeaknessDtosTest {
 
         assertFalse(DiscoveryJobStatus.COMPLETED.canTransitionTo(DiscoveryJobStatus.CANCELLED))
         assertFalse(DiscoveryJobStatus.CANCELLED.canTransitionTo(DiscoveryJobStatus.PROCESSING))
-    }
-
-    @Test
-    fun `RecurringDiscoveryRequest validates non-negative minEvalLoss and canonical time controls`() {
-        val valid =
-            RecurringDiscoveryRequest(
-                timeControls = listOf("RAPID", "BLITZ"),
-                minEvalLoss = 0.8,
-            )
-        valid.validate()
-
-        val negativeLoss = RecurringDiscoveryRequest(minEvalLoss = -0.1)
-        assertThrows<IllegalArgumentException> {
-            negativeLoss.validate()
-        }
-
-        val invalidTimeControl = RecurringDiscoveryRequest(timeControls = listOf("INVALID_FORMAT"))
-        assertThrows<IllegalArgumentException> {
-            invalidTimeControl.validate()
-        }
     }
 
     @Test
@@ -89,19 +71,22 @@ class RecurringWeaknessDtosTest {
             RecurringWeaknessResponse(
                 clusterId = clusterId,
                 clusterType = ClusterType.STRUCTURAL,
-                recommendationPriority = 20.0,
                 representativeFen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
                 memberPositionCount = 12,
                 totalOccurrences = 15,
                 distinctGamesCount = 4,
                 mistakeCount = 10,
-                mistakeFrequency = 66.67,
-                blunderRate = 20.0,
+                rates = ErrorRates(inaccuracy = 50.0, mistake = 33.3, blunder = 16.7),
                 evaluatedOccurrences = 12,
                 unevaluatedOccurrences = 3,
                 evalLossDistribution = mapOf("BLUNDER" to 3, "MISTAKE" to 7),
                 evalLossPercentages = mapOf("BLUNDER" to 20.0, "MISTAKE" to 46.67),
-                timingProfile = mapOf("RAPID_DECISION" to 5),
+                meanMistakeLoss = 0.9,
+                criticality = EvaluationLossSeverity.MISTAKE,
+                timeControlDecisionStats =
+                    listOf(TimeControlDecisionStats(TimeControl.RAPID, 5, 125_000, DecisionSeverity.CRITICAL)),
+                playablePositionCount = 10,
+                results = ClusterResults(wins = 4, draws = 1, losses = 5, scoreRate = 45.0),
                 formatBreakdown = mapOf("BLITZ" to 15),
             )
 
@@ -128,19 +113,5 @@ class RecurringWeaknessDtosTest {
         val json = objectMapper.readTree(objectMapper.writeValueAsString(position))
 
         assertEquals("UNEVALUATED", json["mistakeSeverity"].asText())
-    }
-
-    @Test
-    fun `RecurringDiscoveryRequest validates chronological date ranges`() {
-        val validRange = RecurringDiscoveryRequest(fromDate = "2024-01-01", toDate = "2024-06-30")
-        validRange.validate()
-
-        val validMonths = RecurringDiscoveryRequest(fromDate = "2024-01", toDate = "2024-06")
-        validMonths.validate()
-
-        val invertedRange = RecurringDiscoveryRequest(fromDate = "2024-06-30", toDate = "2024-01-01")
-        assertThrows<IllegalArgumentException> {
-            invertedRange.validate()
-        }
     }
 }

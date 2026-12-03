@@ -2,14 +2,12 @@ package com.chessprobe.concurrency
 
 import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.DiscoveryJobStatus
+import com.chessprobe.domain.clustering.ClusterType
+import com.chessprobe.domain.clustering.PositionClusterSnapshot
 import com.chessprobe.dto.RecurringDiscoveryRequest
-import com.chessprobe.repository.EngineAnalysisRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
-import com.chessprobe.repository.clustering.PositionClusterAssignmentRepository
-import com.chessprobe.repository.clustering.PositionClusterRepository
 import com.chessprobe.repository.clustering.PositionClusterSnapshotRepository
-import com.chessprobe.service.clustering.CommunityWeaknessService
-import com.chessprobe.service.similarity.SimilarityConcurrencyManager
+import com.chessprobe.service.clustering.PositionClusteringService
 import com.chessprobe.service.weakness.RecurringWeaknessDiscoveryService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -20,19 +18,16 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class RecurringWeaknessDiscoveryConcurrencyTest {
+    private val clusteringService: PositionClusteringService = mock()
     private val occurrenceRepository = mock<PositionOccurrenceRepository>()
-    private val engineAnalysisRepository = mock<EngineAnalysisRepository>()
     private val snapshotRepository = mock<PositionClusterSnapshotRepository>()
-    private val clusterRepository = mock<PositionClusterRepository>()
-    private val assignmentRepository = mock<PositionClusterAssignmentRepository>()
-    private val communityWeaknessService = mock<CommunityWeaknessService>()
-    private val concurrencyManager = mock<SimilarityConcurrencyManager>()
 
     private lateinit var service: RecurringWeaknessDiscoveryService
     private val testAccount =
@@ -51,16 +46,17 @@ class RecurringWeaknessDiscoveryConcurrencyTest {
                 any(),
             ),
         ).thenReturn(null)
+        whenever(clusteringService.generateClusterSnapshot(any(), any<ClusterType>(), any())).thenAnswer { invocation ->
+            CompletableFuture.completedFuture(
+                PositionClusterSnapshot(accountId = invocation.getArgument(0), snapshotVersion = 1),
+            )
+        }
 
         service =
             RecurringWeaknessDiscoveryService(
                 occurrenceRepository = occurrenceRepository,
-                engineAnalysisRepository = engineAnalysisRepository,
                 snapshotRepository = snapshotRepository,
-                clusterRepository = clusterRepository,
-                assignmentRepository = assignmentRepository,
-                communityWeaknessService = communityWeaknessService,
-                concurrencyManager = concurrencyManager,
+                clusteringService = clusteringService,
             )
     }
 
@@ -118,8 +114,6 @@ class RecurringWeaknessDiscoveryConcurrencyTest {
             if (cancelSucceeded.get()) {
                 cancelledWins.incrementAndGet()
                 assertEquals(DiscoveryJobStatus.CANCELLED, finalStatus)
-                // Cache must not be committed if cancelled
-                assertTrue(service.getLatestRecurringWeaknesses(trialAccount).isEmpty())
             } else {
                 completedWins.incrementAndGet()
                 assertEquals(DiscoveryJobStatus.COMPLETED, finalStatus)

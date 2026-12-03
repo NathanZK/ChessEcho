@@ -2,7 +2,7 @@
 
 # REST API reference (generated)
 
-30 endpoint mappings across 16 `@RestController` classes, extracted from the controller source.
+32 endpoint mappings across 16 `@RestController` classes, extracted from the controller source.
 This lists what the code maps; behaviour and access rules are documented by hand in
 [`API_CONTRACT.md`](../../API_CONTRACT.md) and the [backend architecture guide](../architecture/backend-architecture.md).
 
@@ -43,6 +43,8 @@ CSRF and filter rules are not visible here.
 | GET | `/api/similarity/preparation` | [PreparationController](#preparationcontroller) |
 | GET | `/api/weaknesses/recurring` | [RecurringWeaknessController](#recurringweaknesscontroller) |
 | POST | `/api/weaknesses/recurring/discover` | [RecurringWeaknessController](#recurringweaknesscontroller) |
+| GET | `/api/weaknesses/recurring/freshness` | [RecurringWeaknessController](#recurringweaknesscontroller) |
+| GET | `/api/weaknesses/recurring/jobs/active` | [RecurringWeaknessController](#recurringweaknesscontroller) |
 | GET | `/api/weaknesses/recurring/jobs/{jobId}` | [RecurringWeaknessController](#recurringweaknesscontroller) |
 | POST | `/api/weaknesses/recurring/jobs/{jobId}/cancel` | [RecurringWeaknessController](#recurringweaknesscontroller) |
 | GET | `/api/weaknesses/recurring/{clusterId}/positions` | [RecurringWeaknessController](#recurringweaknesscontroller) |
@@ -175,6 +177,8 @@ Source: [`backend/src/main/kotlin/com/chessprobe/controller/RecurringWeaknessCon
 | GET | `/api/weaknesses/recurring/jobs/{jobId}` | `getJobStatus` | path `jobId` (UUID)<br>header `X-Discovery-Job-Token` (String, optional) |  | ResponseEntity&lt;[RecurringDiscoveryJobResponse](#recurringdiscoveryjobresponse)&gt; | optional |
 | POST | `/api/weaknesses/recurring/jobs/{jobId}/cancel` | `cancelJob` | path `jobId` (UUID)<br>header `X-Discovery-Job-Token` (String, optional) |  | ResponseEntity&lt;[RecurringDiscoveryJobResponse](#recurringdiscoveryjobresponse)&gt; | optional |
 | GET | `/api/weaknesses/recurring` | `getRecurringWeaknesses` | query `accountId` (UUID, optional)<br>query `username` (String, optional)<br>query `clusterType` (ClusterType, optional) |  | ResponseEntity&lt;List&lt;[RecurringWeaknessResponse](#recurringweaknessresponse)&gt;&gt; | optional |
+| GET | `/api/weaknesses/recurring/freshness` | `getFreshness` | query `accountId` (UUID, optional)<br>query `username` (String, optional) |  | ResponseEntity&lt;[ClusterFreshnessResponse](#clusterfreshnessresponse)&gt; | optional |
+| GET | `/api/weaknesses/recurring/jobs/active` | `getActiveJob` | query `accountId` (UUID, optional)<br>query `username` (String, optional)<br>header `X-Discovery-Job-Token` (String, optional) |  | ResponseEntity&lt;[RecurringDiscoveryJobResponse](#recurringdiscoveryjobresponse)&gt; | optional |
 | GET | `/api/weaknesses/recurring/{clusterId}/positions` | `getClusterPositions` | path `clusterId` (UUID)<br>query `page` (Int, optional, default `0`)<br>query `size` (Int, optional, default `20`)<br>query `playableOnly` (Boolean, optional, default `false`)<br>query `accountId` (UUID, optional) |  | ResponseEntity&lt;[ClusterMemberPositionsResponse](#clustermemberpositionsresponse)&gt; | optional |
 
 ### SessionController
@@ -274,6 +278,17 @@ A trailing `?` marks a nullable type; "default" means the property may be omitte
 | `platform` | String | no |  |  |
 | `username` | String | no |  |  |
 
+### ClusterFreshnessResponse
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/RecurringWeaknessDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/RecurringWeaknessDtos.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `types` | Map&lt;[ClusterType](#clustertype), [ClusterTypeFreshness](#clustertypefreshness)&gt; | no |  |  |
+| `built` | Boolean | no |  |  |
+| `completedAt` | Instant? | yes |  |  |
+| `newAnalyzedGames` | Int? | yes |  |  |
+
 ### ClusterMemberPositionDto
 
 `data class` in [`backend/src/main/kotlin/com/chessprobe/dto/RecurringWeaknessDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/RecurringWeaknessDtos.kt)
@@ -295,6 +310,10 @@ A trailing `?` marks a nullable type; "default" means the property may be omitte
 | `platformGameId` | String | no |  |  |
 | `plyNumber` | Int | no |  |  |
 | `moveNumber` | Int | no | yes |  |
+| `occurrenceCount` | Int | no | yes |  |
+| `lastPlayedAt` | Instant? | yes | yes |  |
+| `headlineBand` | [EvaluationLossSeverity](#evaluationlossseverity)? | yes | yes |  |
+| `occurrences` | List&lt;[ClusterOccurrenceDto](#clusteroccurrencedto)&gt; | no | yes |  |
 
 ### ClusterMemberPositionsResponse
 
@@ -309,11 +328,45 @@ A trailing `?` marks a nullable type; "default" means the property may be omitte
 | `hasNext` | Boolean | no |  |  |
 | `positions` | List&lt;[ClusterMemberPositionDto](#clustermemberpositiondto)&gt; | no |  |  |
 
+### ClusterOccurrenceDto
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/RecurringWeaknessDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/RecurringWeaknessDtos.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `gameId` | UUID | no |  |  |
+| `platformGameId` | String | no |  |  |
+| `plyNumber` | Int | no |  |  |
+| `playedAt` | Instant? | yes |  |  |
+| `movePlayed` | String | no |  |  |
+| `evalLoss` | Double? | yes |  |  |
+| `severity` | [EvaluationLossSeverity](#evaluationlossseverity) | no |  |  |
+
+### ClusterResults
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/RecurringWeaknessDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/RecurringWeaknessDtos.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `wins` | Int | no |  |  |
+| `draws` | Int | no |  |  |
+| `losses` | Int | no |  |  |
+| `scoreRate` | Double? | yes |  |  |
+
 ### ClusterType
 
 `enum class` in [`backend/src/main/kotlin/com/chessprobe/domain/clustering/PositionClusterEntities.kt`](../../backend/src/main/kotlin/com/chessprobe/domain/clustering/PositionClusterEntities.kt)
 
 Values: `STRUCTURAL`, `DYNAMIC`
+
+### ClusterTypeFreshness
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/RecurringWeaknessDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/RecurringWeaknessDtos.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `built` | Boolean | no |  |  |
+| `completedAt` | Instant? | yes |  |  |
 
 ### ComparatorMethod
 
@@ -377,6 +430,16 @@ Values: `ENGINE`
 `enum class` in [`backend/src/main/kotlin/com/chessprobe/domain/DecisionSeverity.kt`](../../backend/src/main/kotlin/com/chessprobe/domain/DecisionSeverity.kt)
 
 Values: `NO_CONCERN`, `MINOR`, `SIGNIFICANT`, `CRITICAL`, `UNKNOWN`
+
+### ErrorRates
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/RecurringWeaknessDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/RecurringWeaknessDtos.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `inaccuracy` | Double | no |  |  |
+| `mistake` | Double | no |  |  |
+| `blunder` | Double | no |  |  |
 
 ### EvaluationLossSeverity
 
@@ -828,6 +891,7 @@ Values: `NO_CHECKPOINT`, `OPEN_AWAITING_EVIDENCE`, `MEASURED_OPEN`
 | `warningMessage` | String? | yes | yes |  |
 | `createdAt` | Instant | no |  |  |
 | `updatedAt` | Instant | no |  |  |
+| `failedClusterTypes` | List&lt;[ClusterType](#clustertype)&gt; | no | yes |  |
 | `guestAccessToken` | String? | yes | yes | `@JsonInclude(JsonInclude.Include.NON_NULL)` |
 
 ### RecurringDiscoveryRequest
@@ -839,11 +903,7 @@ Values: `NO_CHECKPOINT`, `OPEN_AWAITING_EVIDENCE`, `MEASURED_OPEN`
 | `accountId` | UUID? | yes | yes |  |
 | `username` | String? | yes | yes |  |
 | `clusterType` | [ClusterType](#clustertype)? | yes | yes |  |
-| `timeControls` | List&lt;String&gt; | no | yes |  |
-| `minMistakeSeverity` | [EvaluationLossSeverity](#evaluationlossseverity)? | yes | yes |  |
-| `minEvalLoss` | Double? | yes | yes |  |
-| `fromDate` | String? | yes | yes |  |
-| `toDate` | String? | yes | yes |  |
+| `rebuild` | Boolean | no | yes |  |
 
 ### RecurringWeaknessResponse
 
@@ -853,19 +913,21 @@ Values: `NO_CHECKPOINT`, `OPEN_AWAITING_EVIDENCE`, `MEASURED_OPEN`
 |---|---|---|---|---|
 | `clusterId` | UUID | no |  |  |
 | `clusterType` | [ClusterType](#clustertype) | no |  |  |
-| `recommendationPriority` | Double | no |  |  |
 | `representativeFen` | String | no |  |  |
 | `memberPositionCount` | Int | no |  |  |
 | `totalOccurrences` | Int | no |  |  |
 | `distinctGamesCount` | Int | no |  |  |
 | `mistakeCount` | Int | no |  |  |
-| `mistakeFrequency` | Double | no |  |  |
-| `blunderRate` | Double | no |  |  |
+| `rates` | [ErrorRates](#errorrates)? | yes |  |  |
 | `evaluatedOccurrences` | Int | no |  |  |
 | `unevaluatedOccurrences` | Int | no |  |  |
 | `evalLossDistribution` | Map&lt;String, Int&gt; | no |  |  |
-| `evalLossPercentages` | Map&lt;String, Double&gt; | no |  |  |
-| `timingProfile` | Map&lt;String, Int&gt; | no |  |  |
+| `evalLossPercentages` | Map&lt;String, Double&gt;? | yes |  |  |
+| `meanMistakeLoss` | Double? | yes |  |  |
+| `criticality` | [EvaluationLossSeverity](#evaluationlossseverity)? | yes |  |  |
+| `timeControlDecisionStats` | List&lt;[TimeControlDecisionStats](#timecontroldecisionstats)&gt; | no |  |  |
+| `playablePositionCount` | Int | no |  |  |
+| `results` | [ClusterResults](#clusterresults) | no |  |  |
 | `formatBreakdown` | Map&lt;String, Int&gt; | no |  |  |
 
 ### RegistrationRequest
@@ -950,6 +1012,17 @@ Values: `QUIET_STOP`, `TERMINAL`, `PV_EXHAUSTED`, `PLY_LIMIT`, `NODE_LIMIT`, `TI
 `enum class` in [`backend/src/main/kotlin/com/chessprobe/domain/TimeControl.kt`](../../backend/src/main/kotlin/com/chessprobe/domain/TimeControl.kt)
 
 Values: `RAPID`, `BLITZ`, `BULLET`, `CLASSICAL`
+
+### TimeControlDecisionStats
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/dto/RecurringWeaknessDtos.kt`](../../backend/src/main/kotlin/com/chessprobe/dto/RecurringWeaknessDtos.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `timeControl` | [TimeControl](#timecontrol) | no |  |  |
+| `occurrences` | Int | no |  |  |
+| `averageDecisionTimeMs` | Long | no |  |  |
+| `decisionSeverity` | [DecisionSeverity](#decisionseverity) | no |  |  |
 
 ### TimeControlStats
 
@@ -1038,6 +1111,7 @@ Exceptions mapped by `@ExceptionHandler` methods to an `ErrorResponse` body (`er
 | `UnauthenticatedException` | UNAUTHORIZED | `UNAUTHENTICATED` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
 | `CsrfException` | FORBIDDEN | `CSRF_FAILED` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
 | `NoSuchElementException` | NOT_FOUND | `NOT_FOUND` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
+| `ClusterSupersededException` | NOT_FOUND | `CLUSTER_SUPERSEDED` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
 | `AccountNotFoundException` | NOT_FOUND | `ACCOUNT_NOT_FOUND` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
 | `PlayerNotFoundException` | NOT_FOUND | `PLAYER_NOT_FOUND` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
 | `ChessComUnavailableException` | SERVICE_UNAVAILABLE | `CHESS_COM_UNAVAILABLE` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |

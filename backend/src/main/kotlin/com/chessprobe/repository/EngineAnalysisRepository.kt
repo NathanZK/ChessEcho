@@ -35,6 +35,18 @@ interface EngineAnalysisRepository : JpaRepository<EngineAnalysis, UUID> {
     ): List<EngineAnalysis>
 
     /**
+     * Analyses, with their move evaluations, of every position clustered in any of [snapshotIds].
+     */
+    @Query(
+        "SELECT DISTINCT e FROM EngineAnalysis e LEFT JOIN FETCH e.moveEvaluations WHERE e.position.id IN " +
+            "(SELECT a.id.positionId FROM PositionClusterAssignment a " +
+            "WHERE a.id.snapshotId IN :snapshotIds AND a.clusterId IS NOT NULL)",
+    )
+    fun findClusteredWithMoveEvaluations(
+        @Param("snapshotIds") snapshotIds: Collection<UUID>,
+    ): List<EngineAnalysis>
+
+    /**
      * Finds all moves that have already been evaluated for a position ID.
      */
     @Query("SELECT me.move FROM MoveEvaluation me WHERE me.engineAnalysis.position.id = :positionId")

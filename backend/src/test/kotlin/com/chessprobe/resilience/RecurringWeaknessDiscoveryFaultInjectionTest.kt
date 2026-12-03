@@ -4,17 +4,11 @@ import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.DiscoveryJobStatus
 import com.chessprobe.domain.DiscoveryStage
 import com.chessprobe.domain.clustering.ClusterType
-import com.chessprobe.domain.clustering.PositionClusterSnapshot
 import com.chessprobe.domain.clustering.PositionClusterSnapshotStatus
 import com.chessprobe.dto.RecurringDiscoveryRequest
-import com.chessprobe.repository.EngineAnalysisRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
-import com.chessprobe.repository.clustering.PositionClusterAssignmentRepository
-import com.chessprobe.repository.clustering.PositionClusterRepository
 import com.chessprobe.repository.clustering.PositionClusterSnapshotRepository
-import com.chessprobe.service.clustering.CommunityWeaknessService
 import com.chessprobe.service.clustering.PositionClusteringService
-import com.chessprobe.service.similarity.SimilarityConcurrencyManager
 import com.chessprobe.service.weakness.RecurringWeaknessDiscoveryService
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -30,12 +24,7 @@ import java.util.UUID
 
 class RecurringWeaknessDiscoveryFaultInjectionTest {
     private val occurrenceRepository: PositionOccurrenceRepository = mock()
-    private val engineAnalysisRepository: EngineAnalysisRepository = mock()
     private val snapshotRepository: PositionClusterSnapshotRepository = mock()
-    private val clusterRepository: PositionClusterRepository = mock()
-    private val assignmentRepository: PositionClusterAssignmentRepository = mock()
-    private val communityWeaknessService: CommunityWeaknessService = mock()
-    private val concurrencyManager: SimilarityConcurrencyManager = mock()
     private val clusteringService: PositionClusteringService = mock()
 
     private lateinit var service: RecurringWeaknessDiscoveryService
@@ -52,12 +41,7 @@ class RecurringWeaknessDiscoveryFaultInjectionTest {
         service =
             RecurringWeaknessDiscoveryService(
                 occurrenceRepository = occurrenceRepository,
-                engineAnalysisRepository = engineAnalysisRepository,
                 snapshotRepository = snapshotRepository,
-                clusterRepository = clusterRepository,
-                assignmentRepository = assignmentRepository,
-                communityWeaknessService = communityWeaknessService,
-                concurrencyManager = concurrencyManager,
                 clusteringService = clusteringService,
             )
     }
@@ -72,7 +56,7 @@ class RecurringWeaknessDiscoveryFaultInjectionTest {
             ),
         ).thenThrow(RuntimeException("Simulated cluster failure during snapshot lookup"))
 
-        val request = RecurringDiscoveryRequest(timeControls = listOf("RAPID"))
+        val request = RecurringDiscoveryRequest()
         val response = service.triggerDiscovery(testAccount, request)
 
         val completed = service.awaitJobCompletion(response.jobId, timeoutMs = 5000)
@@ -96,14 +80,10 @@ class RecurringWeaknessDiscoveryFaultInjectionTest {
             ),
         ).thenReturn(null)
 
-        whenever(
-            clusteringService.getOrGenerateActiveSnapshot(
-                eq(testAccount.id),
-                any(),
-            ),
-        ).thenThrow(IllegalStateException("Clustering pipeline convergence failed"))
+        whenever(clusteringService.generateClusterSnapshot(eq(testAccount.id), any<ClusterType>(), eq(false)))
+            .thenThrow(IllegalStateException("Clustering pipeline convergence failed"))
 
-        val request = RecurringDiscoveryRequest(timeControls = listOf("RAPID"))
+        val request = RecurringDiscoveryRequest()
         val response = service.triggerDiscovery(testAccount, request)
 
         val completed = service.awaitJobCompletion(response.jobId, timeoutMs = 5000)
@@ -116,42 +96,5 @@ class RecurringWeaknessDiscoveryFaultInjectionTest {
         assertNotEquals(DiscoveryJobStatus.COMPLETED.name, terminalJob?.status)
         assertTrue(terminalJob?.errorMessage?.contains("Clustering generation failed") == true)
         assertTrue(terminalJob?.errorMessage?.contains("Clustering pipeline convergence failed") == true)
-    }
-
-    @Test
-    fun `injected cluster load exception transitions job to FAILED without leaking partial state`() {
-        val snapshot =
-            PositionClusterSnapshot(
-                id = UUID.randomUUID(),
-                accountId = testAccount.id,
-                snapshotVersion = 1,
-                clusterType = ClusterType.STRUCTURAL,
-                status = PositionClusterSnapshotStatus.ACTIVE,
-            )
-
-        whenever(
-            snapshotRepository.findByAccountIdAndClusterTypeAndStatus(
-                eq(testAccount.id),
-                eq(ClusterType.STRUCTURAL),
-                eq(PositionClusterSnapshotStatus.ACTIVE),
-            ),
-        ).thenReturn(snapshot)
-
-        whenever(
-            clusterRepository.findBySnapshotIdOrderByClusterIndexAsc(eq(snapshot.id)),
-        ).thenThrow(RuntimeException("Disk corruption reading candidate clusters"))
-
-        val request = RecurringDiscoveryRequest(clusterType = ClusterType.STRUCTURAL, timeControls = listOf("RAPID"))
-        val response = service.triggerDiscovery(testAccount, request)
-
-        val completed = service.awaitJobCompletion(response.jobId, timeoutMs = 5000)
-        assertTrue(completed, "Job should reach terminal state within timeout")
-
-        val terminalJob = service.getJob(response.jobId)
-        assertNotNull(terminalJob)
-        assertEquals(DiscoveryJobStatus.FAILED.name, terminalJob?.status)
-        assertEquals(DiscoveryStage.FAILED.name, terminalJob?.stage)
-        assertNotEquals(DiscoveryJobStatus.COMPLETED.name, terminalJob?.status)
-        assertTrue(terminalJob?.errorMessage?.contains("Disk corruption reading candidate clusters") == true)
     }
 }

@@ -35,10 +35,7 @@ enum class DiscoveryJobStatus {
  */
 enum class DiscoveryStage {
     INITIALIZING,
-    INGESTION,
-    EVALUATION,
     CLUSTERING,
-    PROFILING,
     COMPLETE,
     FAILED,
     CANCELLED,
