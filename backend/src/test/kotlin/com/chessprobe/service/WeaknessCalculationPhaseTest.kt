@@ -12,7 +12,6 @@ import com.chessprobe.dto.PhaseStats
 import com.chessprobe.repository.ChessAccountRepository
 import com.chessprobe.repository.EngineAnalysisRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
-import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.repository.WeaknessAggregation
 import com.chessprobe.testsupport.WeaknessCalculationTestUtils.createAgg
 import com.chessprobe.testsupport.WeaknessCalculationTestUtils.createAnalysisWithLoss
@@ -31,7 +30,6 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
-import org.springframework.test.util.ReflectionTestUtils
 import java.util.UUID
 
 @ExtendWith(MockitoExtension::class)
@@ -52,13 +50,7 @@ class WeaknessCalculationPhaseTest {
     private lateinit var weaknessPriorityPolicy: WeaknessPriorityPolicy
 
     @Mock
-    private lateinit var puzzleSchedulingEventRepository: PuzzleSchedulingEventRepository
-
-    @Mock
     private lateinit var accountOwnershipService: AccountOwnershipService
-
-    @Mock
-    private lateinit var adaptivePuzzleSchedulingPolicy: AdaptivePuzzleSchedulingPolicy
 
     @InjectMocks
     private lateinit var weaknessCalculationService: WeaknessCalculationService
@@ -81,27 +73,6 @@ class WeaknessCalculationPhaseTest {
                     invocation.getArgument(2),
                 )
             }
-
-        lenient()
-            .`when`(
-                puzzleSchedulingEventRepository.findHistory(any(), any(), any(), any()),
-            ).thenReturn(emptyList())
-
-        lenient()
-            .`when`(
-                adaptivePuzzleSchedulingPolicy.schedule(any(), any(), any(), any()),
-            ).thenAnswer { invocation -> invocation.getArgument<Double>(0) }
-
-        ReflectionTestUtils.setField(
-            weaknessCalculationService,
-            "puzzleSchedulingEventRepository",
-            puzzleSchedulingEventRepository,
-        )
-        ReflectionTestUtils.setField(
-            weaknessCalculationService,
-            "adaptivePuzzleSchedulingPolicy",
-            adaptivePuzzleSchedulingPolicy,
-        )
     }
 
     @Test

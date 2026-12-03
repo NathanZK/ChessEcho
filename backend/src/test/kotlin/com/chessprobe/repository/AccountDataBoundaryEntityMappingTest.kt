@@ -131,6 +131,9 @@ class AccountDataBoundaryEntityMappingTest {
                 TrainingAttempt(
                     appUser = user,
                     puzzleId = "puzzle-1",
+                    positionHash = "hash",
+                    playerColor = "WHITE",
+                    solved = false,
                     mode = TrainingAttemptMode.STOPWATCH,
                     elapsedMs = 1_000,
                     outcome = TrainingAttemptOutcome.SUBMITTED,
@@ -140,6 +143,9 @@ class AccountDataBoundaryEntityMappingTest {
             trainingAttemptRepository.save(
                 TrainingAttempt(
                     puzzleId = "puzzle-2",
+                    positionHash = "hash",
+                    playerColor = "WHITE",
+                    solved = false,
                     mode = TrainingAttemptMode.STOPWATCH,
                     elapsedMs = 2_000,
                     outcome = TrainingAttemptOutcome.SUBMITTED,

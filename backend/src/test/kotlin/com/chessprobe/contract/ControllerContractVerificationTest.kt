@@ -282,7 +282,6 @@ class ControllerContractVerificationTest {
                 principal = anyOrNull(),
                 accountId = anyOrNull(),
                 filter = any(),
-                order = any(),
             ),
         ).thenReturn(
             listOf(

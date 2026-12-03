@@ -1,27 +1,33 @@
 package com.chessprobe.service
 
+import com.chessprobe.domain.PositionOccurrence
 import com.chessprobe.domain.PuzzleSchedulingEvent
 import com.chessprobe.domain.SchedulingEventType
+import com.chessprobe.domain.TrainingAttemptOutcome
 import com.chessprobe.dto.PuzzleAttemptCountResponse
 import com.chessprobe.dto.PuzzleEventRequest
 import com.chessprobe.dto.PuzzleSubmissionReceipt
 import com.chessprobe.repository.AppUserRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.repository.PuzzleSchedulingEventRepository
+import com.chessprobe.repository.TrainingAttemptRepository
 import com.chessprobe.service.auth.AuthenticatedPrincipal
+import com.chessprobe.service.similarity.FenPositionValidator
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import java.util.UUID
 
-/** Persists a signed-in user's puzzle answers and scheduling events, and counts their submitted answers. */
+/** Persists a signed-in user's puzzle answers and scheduling events, and counts their recorded attempts. */
 @Service
 class PuzzleSubmissionService(
     private val accounts: AccountOwnershipService,
     private val occurrences: PositionOccurrenceRepository,
     private val events: PuzzleSchedulingEventRepository,
     private val appUsers: AppUserRepository,
+    private val attempts: TrainingAttemptRepository,
+    private val fenValidator: FenPositionValidator,
 ) {
     /**
      * Idempotently stores a SOLVED/FAILED answer keyed by the principal and `submissionId`.
@@ -113,7 +119,8 @@ class PuzzleSubmissionService(
             stored.submittedMove == move
 
     /**
-     * Counts the principal's submitted SOLVED and FAILED answers for the position, account and colour.
+     * Counts the principal's attempts at the position as [playerColor], on any account; [accountId] only has to have
+     * reached it.
      *
      * @throws IllegalArgumentException when [playerColor] is not `WHITE` or `BLACK`.
      * @throws NoSuchElementException when the position does not occur in the account's games for that colour.
@@ -125,15 +132,46 @@ class PuzzleSubmissionService(
         playerColor: String,
         principal: AuthenticatedPrincipal,
     ): PuzzleAttemptCountResponse {
-        validateContext(accountId, positionId, playerColor, principal)
-        val counts =
-            events
-                .countSubmittedAnswers(principal.appUserId, accountId, positionId, playerColor)
-                .associate { it.outcome to it.submissionCount }
+        val occurrence = validateContext(accountId, positionId, playerColor, principal)
+        return attemptCounts(principal, occurrence.position.hash, playerColor)
+    }
+
+    /**
+     * Counts the principal's attempts at any position given as [fen], including one that occurs in no game.
+     *
+     * @throws IllegalArgumentException when [fen] is not a valid position or [playerColor] is not `WHITE` or `BLACK`.
+     */
+    @Transactional(readOnly = true)
+    fun countByFen(
+        fen: String,
+        playerColor: String,
+        principal: AuthenticatedPrincipal,
+    ): PuzzleAttemptCountResponse {
+        requireColor(playerColor)
+        return attemptCounts(principal, fenValidator.positionHash(fen), playerColor)
+    }
+
+    // One read, so the four numbers cannot disagree while attempts are being recorded.
+    // shortcut: loads every attempt of one user at one position; aggregate in SQL if that grows past hundreds.
+    private fun attemptCounts(
+        principal: AuthenticatedPrincipal,
+        positionHash: String,
+        playerColor: String,
+    ): PuzzleAttemptCountResponse {
+        val recorded =
+            attempts.findByAppUserIdAndPositionHashAndPlayerColorOrderByCreatedAtAsc(principal.appUserId, positionHash, playerColor)
+        val solved = recorded.filter { it.solved }
+        val times = solved.mapNotNull { it.elapsedMs }
         return PuzzleAttemptCountResponse(
-            solvedCount = counts[SchedulingEventType.SOLVED] ?: 0,
-            failedCount = counts[SchedulingEventType.FAILED] ?: 0,
+            solvedCount = solved.size.toLong(),
+            failedCount = recorded.count { !it.solved && it.outcome != TrainingAttemptOutcome.CANCELLED }.toLong(),
+            bestSolvedMs = times.minOrNull(),
+            lastSolvedMs = times.lastOrNull(),
         )
+    }
+
+    private fun requireColor(playerColor: String) {
+        require(playerColor == "WHITE" || playerColor == "BLACK") { "playerColor must be WHITE or BLACK" }
     }
 
     private fun validateContext(
@@ -141,12 +179,11 @@ class PuzzleSubmissionService(
         positionId: UUID,
         playerColor: String,
         principal: AuthenticatedPrincipal,
-    ) {
-        require(playerColor == "WHITE" || playerColor == "BLACK") { "playerColor must be WHITE or BLACK" }
+    ): PositionOccurrence {
+        requireColor(playerColor)
         accounts.resolveSharedAccount(accountId, principal)
-        if (occurrences.findByChessAccountIdAndPlayerColorAndPositionIdIn(accountId, playerColor, listOf(positionId)).isEmpty()) {
-            throw NoSuchElementException("Puzzle position is not present in the selected account/color")
-        }
+        return occurrences.findByChessAccountIdAndPlayerColorAndPositionIdIn(accountId, playerColor, listOf(positionId)).firstOrNull()
+            ?: throw NoSuchElementException("Puzzle position is not present in the selected account/color")
     }
 }
 

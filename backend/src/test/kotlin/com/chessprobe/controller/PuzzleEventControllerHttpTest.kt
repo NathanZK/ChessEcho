@@ -125,7 +125,9 @@ class PuzzleEventControllerHttpTest {
 
     @org.junit.jupiter.api.Test
     fun `attempt count endpoint returns exactly the authenticated scoped outcome counts`() {
-        whenever(submissionService.count(account.id, position.id, "WHITE", principal)).thenReturn(PuzzleAttemptCountResponse(2, 3))
+        whenever(
+            submissionService.count(account.id, position.id, "WHITE", principal),
+        ).thenReturn(PuzzleAttemptCountResponse(2, 3, 12_000, null))
         whenever(identitySessionService.resolveSession("valid-session")).thenReturn(principal)
 
         mockMvc
@@ -138,8 +140,9 @@ class PuzzleEventControllerHttpTest {
                 status { isOk() }
                 jsonPath("$.solvedCount") { value(2) }
                 jsonPath("$.failedCount") { value(3) }
-                jsonPath("$.attemptCount") { doesNotExist() }
-                jsonPath("$.*") { value(org.hamcrest.Matchers.hasSize<Int>(2)) }
+                jsonPath("$.bestSolvedMs") { value(12_000) }
+                jsonPath("$.lastSolvedMs") { value(org.hamcrest.Matchers.nullValue()) }
+                jsonPath("$.*") { value(org.hamcrest.Matchers.hasSize<Int>(4)) }
             }
     }
 

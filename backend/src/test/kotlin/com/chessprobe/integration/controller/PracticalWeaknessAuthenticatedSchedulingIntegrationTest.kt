@@ -37,7 +37,6 @@ import org.springframework.test.context.TestPropertySource
 import java.time.Instant
 import java.util.UUID
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 abstract class PracticalWeaknessAuthenticatedSchedulingContract {
     @Autowired
@@ -129,16 +128,8 @@ abstract class PracticalWeaknessAuthenticatedSchedulingContract {
     }
 
     @Test
-    fun `puzzles follow ranking and scheduling while weaknesses stay in cost order`() {
-        val initialExpected =
-            if (rankingEnabled) {
-                listOf(poorPosition.id.toString(), successfulPosition.id.toString())
-            } else {
-                listOf(successfulPosition.id.toString(), poorPosition.id.toString())
-            }
-        val initialWeaknesses = weaknesses()
-        val initialPuzzles = puzzles()
-        assertInitialRankingResults(initialWeaknesses, initialPuzzles, initialExpected)
+    fun `weaknesses stay in cost order whatever the ranking and scheduling history`() {
+        assertInitialRankingResults(weaknesses())
 
         val scheduledPosition = candidate("scheduled", evalLoss = 1.4, outcome = "resigned")
         val appUser = appUserRepository.findById(schedulingUserId).orElseThrow()
@@ -156,39 +147,18 @@ abstract class PracticalWeaknessAuthenticatedSchedulingContract {
         }
 
         val finalWeaknesses = weaknesses()
-        val finalPuzzles = puzzles()
-        val expectedAfterScheduling =
-            if (rankingEnabled) {
-                listOf(scheduledPosition.id.toString(), poorPosition.id.toString(), successfulPosition.id.toString())
-            } else {
-                listOf(scheduledPosition.id.toString(), successfulPosition.id.toString(), poorPosition.id.toString())
-            }
         val costOrder = listOf(successfulPosition, poorPosition, scheduledPosition).map { it.id.toString() }
         assertEquals(costOrder, finalWeaknesses.map { it["positionId"].asText() })
-        assertEquals(expectedAfterScheduling, finalPuzzles.map { it["puzzleId"].asText() })
-        assertTrue(
-            finalPuzzles.first()["recommendationPriority"].asDouble() <
-                finalPuzzles[1]["recommendationPriority"].asDouble(),
-        )
-        expectedAfterScheduling.indices.forEach { page ->
+        costOrder.indices.forEach { page ->
             assertEquals(costOrder[page], weaknesses(page = page).single()["positionId"].asText())
-            assertEquals(expectedAfterScheduling[page], puzzles(page = page).single()["puzzleId"].asText())
         }
     }
 
-    private fun assertInitialRankingResults(
-        initialWeaknesses: List<JsonNode>,
-        initialPuzzles: List<JsonNode>,
-        initialExpected: List<String>,
-    ) {
+    private fun assertInitialRankingResults(initialWeaknesses: List<JsonNode>) {
         val costOrder = listOf(successfulPosition, poorPosition).map { it.id.toString() }
         assertEquals(costOrder, initialWeaknesses.map { it["positionId"].asText() })
-        assertEquals(initialExpected, initialPuzzles.map { it["puzzleId"].asText() })
         assertEquals(costOrder.first(), weaknesses(page = 0).single()["positionId"].asText())
-        assertEquals(initialExpected.first(), puzzles(page = 0).single()["puzzleId"].asText())
         assertEquals(costOrder.last(), weaknesses(page = 1).single()["positionId"].asText())
-        assertEquals(initialExpected.last(), puzzles(page = 1).single()["puzzleId"].asText())
-
         val byPosition = initialWeaknesses.associateBy { it["positionId"].asText() }
         assertEquals(8.0, byPosition.getValue(poorPosition.id.toString())["priority"].asDouble(), 0.01)
         assertEquals(9.0, byPosition.getValue(successfulPosition.id.toString())["priority"].asDouble(), 0.01)
@@ -269,12 +239,6 @@ abstract class PracticalWeaknessAuthenticatedSchedulingContract {
         get(
             "/api/positions/weaknesses?accountId=${account.id}&playerColor=WHITE&minEvalLoss=0.8" +
                 (page?.let { "&page=$it&size=1" } ?: ""),
-        )
-
-    private fun puzzles(page: Int? = null): List<JsonNode> =
-        get(
-            "/api/puzzles?accountId=${account.id}&playerColor=WHITE&minEvalLoss=0.8" +
-                (page?.let { "&page=$it&limit=1" } ?: ""),
         )
 
     private fun get(path: String): List<JsonNode> {

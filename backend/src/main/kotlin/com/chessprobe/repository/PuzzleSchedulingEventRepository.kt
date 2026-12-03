@@ -14,29 +14,6 @@ import java.util.UUID
  */
 interface PuzzleSchedulingEventRepository : JpaRepository<PuzzleSchedulingEvent, UUID> {
     /**
-     * Per-outcome counts of the `SOLVED`/`FAILED` answers user [userId] submitted for one position, account and
-     * [playerColor]; game-derived events (those with a source occurrence) are excluded.
-     *
-     * Outcomes with no submissions are absent from the list rather than reported as zero.
-     */
-    @Query(
-        """
-        SELECT e.eventType AS outcome, COUNT(e) AS submissionCount FROM PuzzleSchedulingEvent e
-        WHERE e.appUser.id = :userId AND e.chessAccount.id = :accountId
-          AND e.position.id = :positionId AND e.playerColor = :playerColor
-          AND e.eventType IN (com.chessprobe.domain.SchedulingEventType.SOLVED, com.chessprobe.domain.SchedulingEventType.FAILED)
-          AND e.sourceOccurrence IS NULL
-        GROUP BY e.eventType
-        """,
-    )
-    fun countSubmittedAnswers(
-        userId: UUID,
-        accountId: UUID,
-        positionId: UUID,
-        playerColor: String,
-    ): List<PuzzleOutcomeCount>
-
-    /**
      * The submission event user [appUserId] stored under the client-generated [submissionId] (unique per user by
      * schema), or `null`. Used after [insertSubmission] to read back the stored row, whether new or a replay.
      */
@@ -128,12 +105,6 @@ interface PuzzleSchedulingEventRepository : JpaRepository<PuzzleSchedulingEvent,
         @Param("sourceOccurrenceId") sourceOccurrenceId: UUID,
         @Param("eventType") eventType: SchedulingEventType,
     ): PuzzleSchedulingEvent?
-}
-
-/** Count of puzzle submissions with one outcome, projected by `countSubmittedAnswers`. */
-interface PuzzleOutcomeCount {
-    val outcome: SchedulingEventType
-    val submissionCount: Long
 }
 
 /** One `SOLVED` event, projected by `findSolved`. */

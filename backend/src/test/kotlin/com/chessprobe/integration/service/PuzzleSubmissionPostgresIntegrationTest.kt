@@ -5,12 +5,7 @@ import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.Game
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.PositionOccurrence
-import com.chessprobe.domain.PuzzleSchedulingEvent
 import com.chessprobe.domain.SchedulingEventType
-import com.chessprobe.domain.TrainingAttempt
-import com.chessprobe.domain.TrainingAttemptMode
-import com.chessprobe.domain.TrainingAttemptOutcome
-import com.chessprobe.dto.PuzzleAttemptCountResponse
 import com.chessprobe.dto.PuzzleEventRequest
 import com.chessprobe.repository.AppUserRepository
 import com.chessprobe.repository.ChessAccountRepository
@@ -18,12 +13,9 @@ import com.chessprobe.repository.GameRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.repository.PositionRepository
 import com.chessprobe.repository.PuzzleSchedulingEventRepository
-import com.chessprobe.repository.TrainingAttemptRepository
 import com.chessprobe.service.PuzzleSubmissionConflictException
 import com.chessprobe.service.PuzzleSubmissionService
 import com.chessprobe.service.auth.AuthenticatedPrincipal
-import jakarta.persistence.EntityManagerFactory
-import org.hibernate.SessionFactory
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
@@ -61,10 +53,6 @@ class PuzzleSubmissionPostgresIntegrationTest {
 
     @Autowired private lateinit var events: PuzzleSchedulingEventRepository
 
-    @Autowired private lateinit var timing: TrainingAttemptRepository
-
-    @Autowired private lateinit var entityManagerFactory: EntityManagerFactory
-
     private fun fixture(): Triple<AppUser, ChessAccount, Position> {
         val user = users.saveAndFlush(AppUser(email = "${UUID.randomUUID()}@example.test"))
         val account = accounts.saveAndFlush(ChessAccount(platform = "CHESS_COM", username = UUID.randomUUID().toString()))
@@ -83,67 +71,28 @@ class PuzzleSubmissionPostgresIntegrationTest {
         return Triple(user, account, position)
     }
 
-    @Test
-    fun `legacy outcome counts are two and three excluding foreign contexts and telemetry`() {
-        val (user, account, position) = fixture()
-        val otherUser = users.saveAndFlush(AppUser(email = "${UUID.randomUUID()}@example.test"))
-        val (_, otherAccount, otherPosition) = fixture()
+    /** The submitted answers stored as scheduling events. */
+    private data class Answers(
+        val solved: Int,
+        val failed: Int,
+    )
 
-        fun event(
-            owner: AppUser?,
-            selectedAccount: ChessAccount,
-            selectedPosition: Position,
-            color: String,
-            type: SchedulingEventType,
-        ) {
-            events.saveAndFlush(
-                PuzzleSchedulingEvent(
-                    appUser = owner,
-                    chessAccount = selectedAccount,
-                    position = selectedPosition,
-                    playerColor = color,
-                    eventType = type,
-                ),
-            )
-        }
-        repeat(2) { event(user, account, position, "WHITE", SchedulingEventType.SOLVED) }
-        repeat(3) { event(user, account, position, "WHITE", SchedulingEventType.FAILED) }
-        event(otherUser, account, position, "WHITE", SchedulingEventType.SOLVED)
-        event(null, account, position, "WHITE", SchedulingEventType.FAILED)
-        event(user, otherAccount, position, "WHITE", SchedulingEventType.SOLVED)
-        event(user, account, otherPosition, "WHITE", SchedulingEventType.SOLVED)
-        event(user, account, position, "BLACK", SchedulingEventType.FAILED)
-        event(user, account, position, "WHITE", SchedulingEventType.GAME_MISTAKE)
-        val source = occurrences.findByChessAccountIdAndPlayerColorAndPositionIdIn(account.id, "WHITE", listOf(position.id)).first()
-        events.saveAndFlush(
-            PuzzleSchedulingEvent(
-                appUser = user,
-                chessAccount = account,
-                position = position,
-                playerColor = "WHITE",
-                eventType = SchedulingEventType.SOLVED,
-                sourceOccurrence = source,
-            ),
-        )
-        listOf(TrainingAttemptOutcome.SUBMITTED, TrainingAttemptOutcome.EXPIRED).forEach { outcome ->
-            timing.saveAndFlush(
-                TrainingAttempt(
-                    puzzleId = position.id.toString(),
-                    mode = TrainingAttemptMode.COUNTDOWN,
-                    elapsedMs = 30000,
-                    allowedMs = 30000,
-                    outcome = outcome,
-                    chessAccount = account,
-                    appUser = user,
-                ),
-            )
-        }
-        val principal = AuthenticatedPrincipal(user.id, devPrincipal = false)
-        repeat(2) { assertEquals(PuzzleAttemptCountResponse(2, 3), service.count(account.id, position.id, "WHITE", principal)) }
-        assertEquals(
-            PuzzleAttemptCountResponse(1, 0),
-            service.count(account.id, position.id, "WHITE", AuthenticatedPrincipal(otherUser.id, false)),
-        )
+    private fun answers(
+        principal: AuthenticatedPrincipal,
+        account: ChessAccount,
+        position: Position,
+    ): Answers {
+        fun stored(type: SchedulingEventType) =
+            jdbc.queryForObject(
+                "SELECT count(*) FROM puzzle_scheduling_event " +
+                    "WHERE app_user_id = ? AND chess_account_id = ? AND position_id = ? AND event_type = ?",
+                Int::class.java,
+                principal.appUserId,
+                account.id,
+                position.id,
+                type.name,
+            )!!
+        return Answers(stored(SchedulingEventType.SOLVED), stored(SchedulingEventType.FAILED))
     }
 
     @Test
@@ -153,14 +102,14 @@ class PuzzleSubmissionPostgresIntegrationTest {
         val request = PuzzleEventRequest(position.id, "WHITE", SchedulingEventType.FAILED, account.id, UUID.randomUUID(), "d4")
         service.record(request, principal)
         service.record(request, principal)
-        assertEquals(PuzzleAttemptCountResponse(0, 1), service.count(account.id, position.id, "WHITE", principal))
+        assertEquals(Answers(0, 1), answers(principal, account, position))
         val solved = request.copy(submissionId = UUID.randomUUID(), eventType = SchedulingEventType.SOLVED, submittedMove = "e4")
         service.record(solved, principal)
         service.record(solved, principal)
-        assertEquals(PuzzleAttemptCountResponse(1, 1), service.count(account.id, position.id, "WHITE", principal))
+        assertEquals(Answers(1, 1), answers(principal, account, position))
         assertThrows<PuzzleSubmissionConflictException> { service.record(request.copy(submittedMove = "Nf3"), principal) }
         assertThrows<PuzzleSubmissionConflictException> { service.record(request.copy(eventType = SchedulingEventType.SOLVED), principal) }
-        assertEquals(PuzzleAttemptCountResponse(1, 1), service.count(account.id, position.id, "WHITE", principal))
+        assertEquals(Answers(1, 1), answers(principal, account, position))
     }
 
     @ParameterizedTest
@@ -177,8 +126,8 @@ class PuzzleSubmissionPostgresIntegrationTest {
             executor.shutdownNow()
         }
 
-        val expected = if (outcome == SchedulingEventType.SOLVED) PuzzleAttemptCountResponse(1, 0) else PuzzleAttemptCountResponse(0, 1)
-        assertEquals(expected, service.count(account.id, position.id, "WHITE", principal))
+        val expected = if (outcome == SchedulingEventType.SOLVED) Answers(1, 0) else Answers(0, 1)
+        assertEquals(expected, answers(principal, account, position))
     }
 
     @Test
@@ -187,56 +136,15 @@ class PuzzleSubmissionPostgresIntegrationTest {
         val (_, secondAccount, secondPosition) = fixture()
         val principal = AuthenticatedPrincipal(user.id, false)
         val request = PuzzleEventRequest(position.id, "WHITE", SchedulingEventType.SOLVED, account.id, UUID.randomUUID(), "e4")
-        assertEquals(PuzzleAttemptCountResponse(0, 0), service.count(account.id, position.id, "WHITE", principal))
+        assertEquals(Answers(0, 0), answers(principal, account, position))
         service.record(request, principal)
         service.record(request.copy(submissionId = UUID.randomUUID()), principal)
         service.record(
             request.copy(submissionId = UUID.randomUUID(), accountId = secondAccount.id, positionId = secondPosition.id),
             principal,
         )
-        assertEquals(PuzzleAttemptCountResponse(2, 0), service.count(account.id, position.id, "WHITE", principal))
-        assertEquals(PuzzleAttemptCountResponse(1, 0), service.count(secondAccount.id, secondPosition.id, "WHITE", principal))
-    }
-
-    @Test
-    fun `one grouped aggregate supplies both outcomes during concurrent identified writes`() {
-        val (user, account, position) = fixture()
-        val principal = AuthenticatedPrincipal(user.id, false)
-        val statistics = entityManagerFactory.unwrap(SessionFactory::class.java).statistics
-        statistics.clear()
-        service.count(account.id, position.id, "WHITE", principal)
-        val aggregate = statistics.queries.single { it.contains("GROUP BY", ignoreCase = true) }
-        assertEquals(1, statistics.getQueryStatistics(aggregate).executionCount)
-        val executor = Executors.newFixedThreadPool(4)
-        try {
-            val deliveries =
-                (0 until 8).map { index ->
-                    executor.submit(
-                        Callable {
-                            service.record(
-                                PuzzleEventRequest(
-                                    position.id,
-                                    "WHITE",
-                                    if (index % 2 == 0) SchedulingEventType.SOLVED else SchedulingEventType.FAILED,
-                                    account.id,
-                                    UUID.randomUUID(),
-                                    "e4",
-                                ),
-                                principal,
-                            )
-                        },
-                    )
-                }
-            repeat(8) {
-                val counts = service.count(account.id, position.id, "WHITE", principal)
-                kotlin.test.assertTrue(counts.solvedCount in 0..4 && counts.failedCount in 0..4)
-            }
-            deliveries.forEach { it.get() }
-            assertEquals(PuzzleAttemptCountResponse(4, 4), service.count(account.id, position.id, "WHITE", principal))
-            assertEquals(10, statistics.getQueryStatistics(aggregate).executionCount)
-        } finally {
-            executor.shutdownNow()
-        }
+        assertEquals(Answers(2, 0), answers(principal, account, position))
+        assertEquals(Answers(1, 0), answers(principal, secondAccount, secondPosition))
     }
 
     @Test
@@ -286,7 +194,7 @@ class PuzzleSubmissionPostgresIntegrationTest {
             valid.copy(playerColor = "BOTH"),
         ).forEach { request -> assertThrows<IllegalArgumentException> { service.record(request, principal) } }
         assertThrows<NoSuchElementException> { service.record(valid.copy(positionId = UUID.randomUUID()), principal) }
-        assertEquals(PuzzleAttemptCountResponse(0, 0), service.count(account.id, position.id, "WHITE", principal))
+        assertEquals(Answers(0, 0), answers(principal, account, position))
     }
 
     companion object {
@@ -300,7 +208,6 @@ class PuzzleSubmissionPostgresIntegrationTest {
             registry.add("spring.datasource.password", postgres::getPassword)
             registry.add("spring.jpa.hibernate.ddl-auto") { "validate" }
             registry.add("spring.flyway.enabled") { true }
-            registry.add("spring.jpa.properties.hibernate.generate_statistics") { true }
         }
     }
 }

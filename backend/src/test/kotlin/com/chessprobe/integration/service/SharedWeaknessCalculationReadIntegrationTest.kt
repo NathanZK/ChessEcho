@@ -9,8 +9,6 @@ import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.PositionOccurrence
-import com.chessprobe.domain.PuzzleSchedulingEvent
-import com.chessprobe.domain.SchedulingEventType
 import com.chessprobe.domain.UserPositionStats
 import com.chessprobe.repository.AppUserRepository
 import com.chessprobe.repository.ChessAccountRepository
@@ -18,7 +16,6 @@ import com.chessprobe.repository.EngineAnalysisRepository
 import com.chessprobe.repository.GameRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.repository.PositionRepository
-import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.repository.UserPositionStatsRepository
 import com.chessprobe.service.StockfishService
 import com.chessprobe.service.WeaknessCalculationService
@@ -38,13 +35,9 @@ import java.util.UUID
 import kotlin.test.assertFailsWith
 
 /**
- * Issue #457, tasks T6 and T7. These must ship together (plan Section 2.4): opening shared reads to
- * every authenticated principal turns `findHistory` into a live cross-user leakage path unless
- * personal scheduling history is filtered by `app_user_id` in the same change.
- *
- * The two halves of the boundary asserted here are:
- *  - shared account-derived weaknesses are readable by any authenticated principal (Decision 1);
- *  - personal scheduling history is never visible to a principal who did not record it.
+ * Issue #457: shared account-derived weaknesses are readable by any authenticated principal. The other half of that
+ * boundary, that one user's practice history never schedules another's queue, is checked where the history is read
+ * (`ClusterPuzzleQueueIntegrationTest`).
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -72,9 +65,6 @@ class SharedWeaknessCalculationReadIntegrationTest {
 
     @Autowired
     private lateinit var engineAnalysisRepository: EngineAnalysisRepository
-
-    @Autowired
-    private lateinit var puzzleSchedulingEventRepository: PuzzleSchedulingEventRepository
 
     @MockBean
     private lateinit var stockfishService: StockfishService
@@ -106,7 +96,6 @@ class SharedWeaknessCalculationReadIntegrationTest {
 
     @AfterEach
     fun clearSeededData() {
-        puzzleSchedulingEventRepository.deleteAll()
         engineAnalysisRepository.deleteAll()
         userPositionStatsRepository.deleteAll()
         positionOccurrenceRepository.deleteAll()
@@ -179,48 +168,6 @@ class SharedWeaknessCalculationReadIntegrationTest {
     @Test
     fun `an unauthenticated caller is still rejected for an accountId read`() {
         assertFailsWith<UnauthenticatedException> { weaknessesFor(null) }
-    }
-
-    private fun failRepeatedly(
-        user: AppUser,
-        position: Position,
-        times: Int = 6,
-    ) {
-        repeat(times) {
-            puzzleSchedulingEventRepository.save(
-                PuzzleSchedulingEvent(
-                    appUser = user,
-                    chessAccount = account,
-                    position = position,
-                    playerColor = "WHITE",
-                    eventType = SchedulingEventType.FAILED,
-                ),
-            )
-        }
-    }
-
-    @Test
-    fun `each principal is ranked by their own scheduling history, not by each other's`() {
-        // Both positions are seeded identically, so ranking order is decided purely by the
-        // FAILED-event boost. Each principal fails a different position; if personal history leaked
-        // across principals, or were keyed off `account.user`, both would be ranked identically.
-        failRepeatedly(connector, positionA)
-        failRepeatedly(stranger, positionB)
-
-        assertEquals(positionA.id, weaknessesFor(connector).first().positionId)
-        assertEquals(positionB.id, weaknessesFor(stranger).first().positionId)
-    }
-
-    @Test
-    fun `a principal's own weaker history outranks a louder history belonging to someone else`() {
-        // The connector fails positionA far more often than the stranger fails positionB. For the
-        // stranger, only their own two failures may count, so positionB must still rank first. If
-        // history were keyed off `account.user` (the connector), positionA's larger boost would win.
-        failRepeatedly(connector, positionA, times = 6)
-        failRepeatedly(stranger, positionB, times = 2)
-
-        assertEquals(positionB.id, weaknessesFor(stranger).first().positionId)
-        assertEquals(positionA.id, weaknessesFor(connector).first().positionId)
     }
 
     @Test

@@ -22,8 +22,7 @@ enum class PracticalEvidenceCohort {
 }
 
 /**
- * Game-result evidence for a weakness and the priority policy's verdict on it, as embedded in weakness and puzzle
- * responses.
+ * Game-result evidence for a weakness and the priority policy's verdict on it, as embedded in weakness responses.
  *
  * Counts follow `PracticalEvidenceSummary`, each game counted once. The comparator, confidence and assessment fields
  * come from the weakness priority policy and are `null` when it could not compute them.

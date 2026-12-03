@@ -9,9 +9,7 @@ import com.chessprobe.domain.Game
 import com.chessprobe.domain.MoveEvaluation
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.PositionOccurrence
-import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.repository.WeaknessAggregation
-import com.chessprobe.service.AdaptivePuzzleSchedulingPolicy
 import com.chessprobe.service.PracticalEvidenceScope
 import com.chessprobe.service.PracticalEvidenceService
 import com.chessprobe.service.PracticalEvidenceSummary
@@ -277,8 +275,6 @@ object WeaknessCalculationTestUtils {
         service: WeaknessCalculationService,
         practicalEvidenceService: PracticalEvidenceService,
         weaknessPriorityPolicy: WeaknessPriorityPolicy,
-        puzzleSchedulingEventRepository: PuzzleSchedulingEventRepository,
-        adaptivePuzzleSchedulingPolicy: AdaptivePuzzleSchedulingPolicy,
     ) {
         lenient()
             .`when`(
@@ -296,16 +292,6 @@ object WeaknessCalculationTestUtils {
                     invocation.getArgument(2),
                 )
             }
-
-        lenient()
-            .`when`(
-                puzzleSchedulingEventRepository.findHistory(any(), any(), any(), any()),
-            ).thenReturn(emptyList())
-
-        lenient()
-            .`when`(
-                adaptivePuzzleSchedulingPolicy.schedule(any(), any(), any(), any()),
-            ).thenAnswer { invocation -> invocation.getArgument<Double>(0) }
     }
 
     fun setupPracticalRanking(

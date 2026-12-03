@@ -303,6 +303,9 @@ class AccountOwnershipServiceTest {
             trainingAttemptRepository.save(
                 TrainingAttempt(
                     puzzleId = "puzzle-${UUID.randomUUID()}",
+                    positionHash = "hash",
+                    playerColor = "WHITE",
+                    solved = false,
                     mode = TrainingAttemptMode.STOPWATCH,
                     elapsedMs = 1_000,
                     outcome = TrainingAttemptOutcome.SUBMITTED,

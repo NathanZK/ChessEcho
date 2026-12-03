@@ -15,8 +15,8 @@ import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
 /**
- * Records and counts the user's puzzle answers and scheduling events. Requires a session (401 for guests).
- * Any signed-in user may use any existing account (404 if unknown); counts and events are per user.
+ * Records the user's puzzle answers and scheduling events and counts their attempts. Requires a session (401 for
+ * guests). Any signed-in user may use any existing account (404 if unknown); counts and events are per user.
  */
 @RestController
 @RequestMapping("/api/puzzles")
@@ -24,9 +24,9 @@ class PuzzleEventController(
     private val submissionService: PuzzleSubmissionService,
 ) {
     /**
-     * Returns how many SOLVED and FAILED answers the user has submitted for [positionId] as [playerColor]
-     * (`WHITE` or `BLACK`, else 400) on [accountId]. 404 when the position never occurs in that account's
-     * games for that colour.
+     * Returns the user's solved and failed attempts and solve times for [positionId] as [playerColor]
+     * (`WHITE` or `BLACK`, else 400), across their accounts. 404 when the position never occurs in
+     * [accountId]'s games for that colour.
      */
     @GetMapping("/{positionId}/attempt-count")
     fun count(
@@ -35,6 +35,17 @@ class PuzzleEventController(
         @RequestParam playerColor: String,
         principal: AuthenticatedPrincipal,
     ): PuzzleAttemptCountResponse = submissionService.count(accountId, positionId, playerColor, principal)
+
+    /**
+     * The same counts for any position given as [fen], including one typed in that occurs in no game; move counters
+     * are ignored. 400 for an invalid position or a [playerColor] other than `WHITE` or `BLACK`.
+     */
+    @GetMapping("/attempt-count")
+    fun countByFen(
+        @RequestParam fen: String,
+        @RequestParam playerColor: String,
+        principal: AuthenticatedPrincipal,
+    ): PuzzleAttemptCountResponse = submissionService.countByFen(fen, playerColor, principal)
 
     /**
      * Stores a puzzle event and returns 202; requires the CSRF header.

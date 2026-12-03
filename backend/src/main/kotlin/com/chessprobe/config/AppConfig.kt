@@ -1,5 +1,6 @@
 package com.chessprobe.config
 
+import com.chessprobe.controller.PuzzleController
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -14,7 +15,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
  *
  * CORS allows credentialed requests only from `http://localhost:3000` and `http://127.0.0.1:3000`
  * (the Next.js dev origins) and only the `Content-Type`, `X-XSRF-TOKEN` and `X-Discovery-Job-Token`
- * request headers. The configurer also registers the case-insensitive request-parameter converters
+ * request headers, and lets them read the `X-Queue-Started-At` response header. The configurer also registers the case-insensitive request-parameter converters
  * for `PlayerColor`, `Platform` and `TimeControl`.
  */
 @Configuration
@@ -46,6 +47,7 @@ class AppConfig {
                     .allowedOrigins("http://localhost:3000", "http://127.0.0.1:3000")
                     .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                     .allowedHeaders("Content-Type", "X-XSRF-TOKEN", "X-Discovery-Job-Token")
+                    .exposedHeaders(PuzzleController.QUEUE_STARTED_AT_HEADER)
                     .allowCredentials(true)
             }
 

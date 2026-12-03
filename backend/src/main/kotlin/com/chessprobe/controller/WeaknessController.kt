@@ -10,7 +10,6 @@ import com.chessprobe.service.AccountOwnershipService
 import com.chessprobe.service.OccurrenceFilter
 import com.chessprobe.service.PositionOccurrenceService
 import com.chessprobe.service.WeaknessCalculationService
-import com.chessprobe.service.WeaknessOrder
 import com.chessprobe.service.auth.AuthenticatedPrincipal
 import com.chessprobe.web.OptionalAuthenticatedPrincipal
 import com.chessprobe.web.SessionAuthenticationFilter
@@ -88,7 +87,6 @@ class WeaknessController(
                 principal = principal.takeIf { accountOwnershipService != null },
                 accountId = accountId,
                 filter = OccurrenceFilter(phase, timeControl),
-                order = WeaknessOrder.COST,
             )
 
         val pageSize = maxOf(1, size)
