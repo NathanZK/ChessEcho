@@ -112,6 +112,8 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
   // Guest jobs are authorized by a token returned only when the job starts; status polls omit it.
   const discoveryTokenRef = useRef<string | null>(null);
   const pollFailuresRef = useRef(0);
+  // Set as soon as a cancel is answered: the poll effect's own cleanup only runs after the next render.
+  const cancelledJobIdRef = useRef<string | null>(null);
 
   const clearPollTimer = useCallback(() => {
     if (pollTimerRef.current) {
@@ -125,6 +127,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
   }, [clearPollTimer]);
 
   const trackDiscoveryJob = (job: RecurringDiscoveryJobResponse) => {
+    cancelledJobIdRef.current = null;
     discoveryTokenRef.current = job.guestAccessToken ?? null;
     pollFailuresRef.current = 0;
     setActiveDiscoveryJob(job);
@@ -291,6 +294,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
         activeDiscoveryJob.jobId,
         discoveryTokenRef.current
       );
+      cancelledJobIdRef.current = cancelled.jobId;
       setActiveDiscoveryJob(cancelled);
       clearPollTimer();
       // A cancel that lost the race to completion reports COMPLETED; show its results.
@@ -314,6 +318,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
     // A poll already awaiting its response when this effect is cleaned up (cancel, new job,
     // unmount) must not write its stale result back.
     let isStale = false;
+    const isSuperseded = () => isStale || cancelledJobIdRef.current === activeDiscoveryJob.jobId;
     if (activeDiscoveryJob.status === 'QUEUED' || activeDiscoveryJob.status === 'PROCESSING') {
       pollTimerRef.current = setTimeout(async () => {
         try {
@@ -321,7 +326,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
             activeDiscoveryJob.jobId,
             discoveryTokenRef.current
           );
-          if (isStale) return;
+          if (isSuperseded()) return;
           pollFailuresRef.current = 0;
           setActiveDiscoveryJob(updated);
           if (updated.status === 'COMPLETED') {
@@ -332,7 +337,7 @@ export const WeaknessLibraryView: React.FC<WeaknessLibraryViewProps> = ({
             setClusterError(updated.errorMessage || 'Discovery job failed');
           }
         } catch (err) {
-          if (isStale) return;
+          if (isSuperseded()) return;
           console.error('Failed polling discovery job:', err);
           pollFailuresRef.current += 1;
           if (isTerminalPollError(err) || pollFailuresRef.current >= MAX_DISCOVERY_POLL_FAILURES) {
