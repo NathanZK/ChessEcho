@@ -505,12 +505,14 @@ describe('Recurring Weakness Discovery & Polling (#735)', () => {
       });
       expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledTimes(1);
 
-      fireEvent.click(cancelBtn);
-      await waitFor(() => expect(screen.queryByText(/Discovering Recurring Weaknesses/i)).not.toBeInTheDocument());
-
-      // The stale PROCESSING response lands after the cancel.
+      // The stale PROCESSING response lands after the cancel, before React has re-rendered: act holds the render
+      // (and so the poll effect's cleanup) back until it returns.
       await act(async () => {
+        fireEvent.click(cancelBtn);
+        await Promise.resolve();
         resolveInFlightPoll({ ...job, progressPercent: 60 });
+      });
+      await act(async () => {
         await vi.advanceTimersByTimeAsync(3200);
       });
 
