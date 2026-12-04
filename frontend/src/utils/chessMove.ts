@@ -122,3 +122,13 @@ export function resolveCanonicalPuzzleMove(fen: string, rawMove?: string | null)
   const canonical = toCanonicalMove(fen, rawMove);
   return canonical ? canonical.san : rawMove;
 }
+
+/** The position after `san` is played in `fen`, with the squares it left and reached; null when it cannot be played. */
+export function applyMove(fen: string, san: string): { fen: string; from: string; to: string } | null {
+  try {
+    const move = new Chess(fen).move(san);
+    return { fen: move.after, from: move.from, to: move.to };
+  } catch {
+    return null;
+  }
+}

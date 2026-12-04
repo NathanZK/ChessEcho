@@ -56,7 +56,6 @@ vi.mock('../components/ImportGamesView', () => ({
           gamesImported: 1,
           gamesSkipped: 0,
           gamesProcessed: 1,
-          analysisStatus: 'ANALYZING',
         })
       }
     >
@@ -64,25 +63,6 @@ vi.mock('../components/ImportGamesView', () => ({
     </button>
   ),
 }));
-
-vi.mock('../components/WeaknessesList', async () => {
-  const actual =
-    await vi.importActual<typeof import('../components/WeaknessesList')>(
-      '../components/WeaknessesList'
-    );
-  const ActualWeaknessesList = actual.WeaknessesList;
-  return {
-    ...actual,
-    WeaknessesList: (props: React.ComponentProps<typeof ActualWeaknessesList>) => (
-      <>
-        <span data-testid="analysis-active">
-          {props.isAnalysisActive ? 'active' : 'inactive'}
-        </span>
-        <ActualWeaknessesList {...props} />
-      </>
-    ),
-  };
-});
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -209,7 +189,6 @@ describe('Session bootstrap gating (Issue #113)', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
       await Promise.resolve();
     });
-    expect(screen.getByTestId('analysis-active')).toHaveTextContent('active');
 
     await act(async () => {
       session.resolve({ status: 'authenticated', userId: 'user-2', devPrincipal: false });
@@ -220,7 +199,6 @@ describe('Session bootstrap gating (Issue #113)', () => {
     expect(localStorage.getItem('chessecho_username')).toBeNull();
     expect(localStorage.getItem('chessecho_active_account')).toBeNull();
     expect(localStorage.getItem('chessecho_active_job')).toBeNull();
-    expect(screen.getByTestId('analysis-active')).toHaveTextContent('inactive');
     expect(api.fetchPuzzles).not.toHaveBeenCalledWith(
       'old-player',
       expect.anything(),

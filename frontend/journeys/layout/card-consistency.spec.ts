@@ -59,7 +59,6 @@ test.describe('Board cards are the same on every page', () => {
   test.use({ viewport: VIEWPORT });
 
   test('each page renders its items as shared board cards', async ({ page }) => {
-    test.fail(true, 'Not built: one shared board card on every page (F85, F109)');
     await setupJourneyApiMocks(page, MOCKS);
     for (const { name, items, open } of PAGES) {
       await open(page);
@@ -68,7 +67,6 @@ test.describe('Board cards are the same on every page', () => {
   });
 
   test('cards look the same across pages: corners, padding and a square board', async ({ page }) => {
-    test.fail(true, 'Not built: one shared board card on every page (F85, F109)');
     await setupJourneyApiMocks(page, MOCKS);
     const looks: Record<string, { radius: number; padding: number; boardRatio: number }> = {};
     for (const { name, open } of PAGES) {

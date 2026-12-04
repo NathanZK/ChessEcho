@@ -422,7 +422,6 @@ class GameImportControllerTest {
                 gamesImported = 142,
                 gamesSkipped = 30,
                 gamesProcessed = 200,
-                analysisStatus = "FAILED",
             )
         whenever(asyncJobRepository.findById(eq(jobId))).thenReturn(Optional.of(job))
 
@@ -436,7 +435,6 @@ class GameImportControllerTest {
                     jsonPath("$.gamesImported") { value(142) }
                     jsonPath("$.gamesSkipped") { value(30) }
                     jsonPath("$.gamesProcessed") { value(200) }
-                    jsonPath("$.analysisStatus") { value("FAILED") }
                 }.andReturn()
 
         val response = objectMapper.readTree(result.response.contentAsString)
@@ -451,7 +449,6 @@ class GameImportControllerTest {
                 "gamesProcessed",
                 "gamesFound",
                 "errorMessage",
-                "analysisStatus",
             ),
             responseFields,
         )

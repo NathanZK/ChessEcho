@@ -62,7 +62,6 @@ data class JobStatusResponse(
     val errorMessage: String? = null,
     /** Why the job failed; absent unless it failed. */
     val failureReason: ImportFailureReason? = null,
-    val analysisStatus: String,
     val accountId: UUID? = null,
     val platform: String? = null,
     val username: String? = null,

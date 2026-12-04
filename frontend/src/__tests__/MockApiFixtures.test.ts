@@ -34,16 +34,8 @@ function dtoProperties(name: string): Set<string> {
 
 /** Fields the fixtures carry that the backend does not send yet, each with the issue expected to add it. */
 const PROVISIONAL: Record<string, Record<string, string>> = {
-  AnalyzedPlyDto: {
-    postMoveFen: '#889',
-    hasEvaluation: '#889',
-    hasTiming: '#889',
-    mistakeSeverity: '#889',
-  },
-  GameAnalysisResponseDto: {
-    analyzedMoves: '#889',
-    totalMoves: '#889',
-  },
+  AnalyzedPlyDto: {},
+  GameAnalysisResponseDto: {},
   RecurringWeaknessResponse: {},
   GameDto: {},
 };

@@ -181,7 +181,7 @@ describe('practice session regressions', () => {
   it('asks for a best move on a My Games similar position', () => {
     const similar = buildSimilarPositionPracticePuzzle(
       { rank: 1, score: 1, staticScore: 1, dynamicScore: 1, positionId: 'pos-s', fen: START, canonicalFen: START, searchStatus: null, achievedDepth: 0, principalVariations: [], occurrences: [] },
-      { gameId: 'g', whiteUsername: 'a', blackUsername: 'b', analysisStatus: 'COMPLETE', plies: [] }
+      { gameId: 'g', whiteUsername: 'a', blackUsername: 'b', analysisStatus: 'ANALYZED', plies: [] }
     );
     expect(similar.prompt).toBe('best move or an acceptable alternative from this matching pawn structure.');
   });

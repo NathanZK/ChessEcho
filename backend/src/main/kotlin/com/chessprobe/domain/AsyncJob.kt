@@ -1,9 +1,6 @@
 package com.chessprobe.domain
 
-import jakarta.persistence.AttributeConverter
 import jakarta.persistence.Column
-import jakarta.persistence.Convert
-import jakarta.persistence.Converter
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
@@ -52,16 +49,11 @@ class AsyncJob(
     var gamesSkipped: Int = 0,
     @Column(name = "games_processed", nullable = false)
     var gamesProcessed: Int = 0,
-    @Column(name = "analysis_status", nullable = false)
-    var analysisStatus: String = "NOT_STARTED",
     @Column(name = "games_found", nullable = false)
     var gamesFound: Int = 0,
     @Enumerated(EnumType.STRING)
     @Column(name = "failure_reason")
     var failureReason: ImportFailureReason? = null,
-    @Convert(converter = FailedPositionIdsConverter::class)
-    @Column(name = "failed_position_ids", columnDefinition = "TEXT")
-    var failedPositionIds: Set<UUID> = emptySet(),
     @Column(name = "from_date")
     var fromDate: String? = null,
     @Column(name = "to_date")
@@ -100,23 +92,6 @@ class AsyncJob(
     fun validateBeforeInsert() {
         validateConfiguration()
         persistedConfiguration = currentConfiguration()
-    }
-
-    /**
-     * Stores [failedPositionIds] as a comma-separated UUID list in a `TEXT` column; a `null` or blank
-     * column reads as an empty set.
-     */
-    @Converter
-    class FailedPositionIdsConverter : AttributeConverter<Set<UUID>, String> {
-        override fun convertToDatabaseColumn(attribute: Set<UUID>?): String = attribute.orEmpty().joinToString(",") { it.toString() }
-
-        override fun convertToEntityAttribute(dbData: String?): Set<UUID> =
-            dbData
-                ?.split(',')
-                ?.filter { it.isNotBlank() }
-                ?.map(UUID::fromString)
-                ?.toSet()
-                ?: emptySet()
     }
 
     /**

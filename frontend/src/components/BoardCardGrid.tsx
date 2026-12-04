@@ -25,10 +25,16 @@ function PanelButton({ label, onClick }: { label: string; onClick?: () => void }
 }
 
 /** The state of a page that needs an account: signed out (with Sign in) or signed in with nothing connected. */
-export function AccountNeeded({ signedOut, tab, onGoToImport }: { signedOut: boolean; tab: string; onGoToImport?: () => void }) {
+export function AccountNeeded({ signedOut, tab, onGoToImport, signInOffered }: {
+  signedOut: boolean;
+  tab: string;
+  onGoToImport?: () => void;
+  /** The page already says "Sign in" (an expired session's banner), so it is not said twice. */
+  signInOffered?: boolean;
+}) {
   return (
     <Panel message={signedOut ? 'Sign in to see your positions.' : 'Connect your Chess.com account on the Import page to see your positions.'}>
-      {signedOut && (
+      {signedOut && !signInOffered && (
         <a className={PANEL_BUTTON} href={authPageHref('/login', `/#${tab}`)}>
           Sign in
         </a>
@@ -53,19 +59,25 @@ export interface BoardCardGridProps {
   loadMoreFailed: boolean;
   onLoadMore: () => void;
   testId?: string;
+  /** What the list holds, for its paging words ("Load more games"). */
+  noun?: string;
+  /** `false` loads only on the button, not as you scroll. */
+  autoLoad?: boolean;
+  /** The one action of the empty state, when it is not "Clear filters". */
+  emptyAction?: { label: string; onClick?: () => void };
   children: React.ReactNode;
 }
 
 export const AUTO_LOAD_DELAY_MS = 600;
 
-function LoadMore({ hasMore, isLoadingMore, loadMoreFailed, onLoadMore }: Pick<BoardCardGridProps, 'hasMore' | 'isLoadingMore' | 'loadMoreFailed' | 'onLoadMore'>) {
+function LoadMore({ hasMore, isLoadingMore, loadMoreFailed, onLoadMore, noun = 'positions', autoLoad = true }: Pick<BoardCardGridProps, 'hasMore' | 'isLoadingMore' | 'loadMoreFailed' | 'onLoadMore' | 'noun' | 'autoLoad'>) {
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const idle = hasMore && !isLoadingMore && !loadMoreFailed;
 
   // Positions load as you scroll. The pause lets someone aiming at the button press it before it goes away.
   useEffect(() => {
     const target = sentinelRef.current;
-    if (!target || !idle || !('IntersectionObserver' in window)) return;
+    if (!target || !idle || !autoLoad || !('IntersectionObserver' in window)) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const observer = new IntersectionObserver((entries) => {
       clearTimeout(timer);
@@ -76,18 +88,18 @@ function LoadMore({ hasMore, isLoadingMore, loadMoreFailed, onLoadMore }: Pick<B
       clearTimeout(timer);
       observer.disconnect();
     };
-  }, [idle, onLoadMore]);
+  }, [idle, autoLoad, onLoadMore]);
 
   return (
     <div ref={sentinelRef} data-testid="board-grid-sentinel" className="flex min-h-[50px] justify-center py-3">
-      {isLoadingMore && <p role="status" className="text-caption text-on-surface-variant">Loading more positions…</p>}
+      {isLoadingMore && <p role="status" className="text-caption text-on-surface-variant">Loading more {noun}…</p>}
       {loadMoreFailed && (
         <div role="alert" className="flex items-center gap-3 text-caption text-error">
-          <span>We couldn&apos;t load more positions.</span>
+          <span>We couldn&apos;t load more {noun}.</span>
           <PanelButton label="Retry" onClick={onLoadMore} />
         </div>
       )}
-      {idle && <PanelButton label="Load more positions" onClick={onLoadMore} />}
+      {idle && <PanelButton label={`Load more ${noun}`} onClick={onLoadMore} />}
     </div>
   );
 }
@@ -104,9 +116,14 @@ export function BoardCardGrid(props: BoardCardGridProps) {
   }
   if (props.isEmpty) {
     return (
-      <Panel testId="board-grid-empty" message={props.emptyMessage}>
-        {props.onClearFilters && <PanelButton label="Clear filters" onClick={props.onClearFilters} />}
-      </Panel>
+      <>
+        <Panel testId="board-grid-empty" message={props.emptyMessage}>
+          {props.onClearFilters && <PanelButton label="Clear filters" onClick={props.onClearFilters} />}
+          {props.emptyAction && <PanelButton label={props.emptyAction.label} onClick={props.emptyAction.onClick} />}
+        </Panel>
+        {/* A filtered view of the loaded rows can be empty while later pages are not. */}
+        {props.hasMore && <LoadMore {...props} autoLoad={false} />}
+      </>
     );
   }
   return (

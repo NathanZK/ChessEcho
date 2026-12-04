@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { HistoricalGamesModal, type HistoricalGame } from './HistoricalGamesModal';
 import { fetchPositionOccurrences, type OccurrenceFilters, type PositionOccurrence, type WeaknessResponse } from '@/services/api';
+import { gameLink } from '@/utils/gameAnalysisFilters';
 import { buildExactPlyChessComUrl } from '@/utils/urlUtils';
 import { sideOf } from '@/utils/weaknessPuzzle';
 
@@ -17,7 +18,7 @@ function gamesFrom(rows: PositionOccurrence[]): HistoricalGame[] {
     byGame.set(row.gameId, {
       url: buildExactPlyChessComUrl(row.platformGameId, row.plyNumber, row.timeControl),
       playedAt: row.playedAt,
-      analyzeHref: `#game-analysis?gameId=${encodeURIComponent(row.gameId)}&ply=${row.plyNumber}`,
+      analyzeHref: gameLink(row.gameId, row.plyNumber),
       analysed: row.gameAnalysed,
     });
   }

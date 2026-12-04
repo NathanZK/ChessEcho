@@ -1,5 +1,5 @@
 import { AccountSummary, JobStatusResponse } from '../services/api';
-import type { DecisionSeverityCategory } from './severityNames';
+import type { DecisionSeverityCategory, SimilarLevel } from './severityNames';
 import { parseFenInput } from './positionImport';
 
 type Listener = () => void;
@@ -118,6 +118,29 @@ export function storeDiscoveryToken(username: string | undefined, token: string 
     // Storage unavailable: the job is followed until the page is left.
   }
 }
+/**
+ * `{username, token}` of a guest's analyses (account and games share one token), kept for the tab so a reload can
+ * still read their progress. Only a sign-out or a change of account removes it.
+ */
+const ANALYSIS_TOKEN_KEY = 'chessecho_analysis_token';
+
+export function readAnalysisToken(username?: string): string | null {
+  try {
+    const stored = JSON.parse(window.sessionStorage.getItem(ANALYSIS_TOKEN_KEY) ?? 'null') as { username?: string; token?: string } | null;
+    return stored && stored.username === username ? stored.token ?? null : null;
+  } catch {
+    return null;
+  }
+}
+
+export function storeAnalysisToken(username: string, token: string): void {
+  try {
+    window.sessionStorage.setItem(ANALYSIS_TOKEN_KEY, JSON.stringify({ username, token }));
+  } catch {
+    // Storage unavailable: the analysis is followed until the page is reloaded.
+  }
+}
+
 /**
  * Keys earlier versions wrote for filters, thresholds and the last tab. Nothing writes them any more; they are
  * removed with the personal data so an old browser profile does not carry them across a sign-out.
@@ -284,10 +307,10 @@ export const keepRunningImport = () => {
 
 const clearAccountScopedState = (clearUsername: boolean) => {
   activeAccountStore.set(undefined);
-  gameAnalysisReturnStore.set(null);
   try {
     [PUZZLE_ID_KEY, ...RETIRED_KEYS].forEach((key) => window.localStorage.removeItem(key));
     window.sessionStorage.removeItem(DISCOVERY_JOB_KEY);
+    window.sessionStorage.removeItem(ANALYSIS_TOKEN_KEY);
   } catch {
     // Storage unavailable: nothing was written either.
   }
@@ -336,37 +359,19 @@ export const clearAuthenticatedAccountState = () => {
 };
 
 export interface GameAnalysisReturnSnapshot {
+  /** The account id or guest username that had the game open: no other may reopen it. */
+  owner?: string;
   gameId: string;
-  plyNumber: number;
+  plyNumber: number | null;
   evalLossThreshold: number;
   timingFilters: DecisionSeverityCategory[];
+  sidebarTab?: 'moves' | 'similar';
+  wholeGame?: boolean;
   expandedSections?: {
     structural?: boolean;
     dynamic?: boolean;
   };
 }
-
-const GAME_ANALYSIS_RETURN_KEY = 'chessecho_game_analysis_return';
-
-export const gameAnalysisReturnStore = createStore<GameAnalysisReturnSnapshot | null>({
-  read: () => {
-    const raw = window.sessionStorage.getItem(GAME_ANALYSIS_RETURN_KEY);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw);
-    } catch {
-      return null;
-    }
-  },
-  fallback: () => null,
-  persist: (value) => {
-    if (value) {
-      window.sessionStorage.setItem(GAME_ANALYSIS_RETURN_KEY, JSON.stringify(value));
-    } else {
-      window.sessionStorage.removeItem(GAME_ANALYSIS_RETURN_KEY);
-    }
-  },
-});
 
 export const DEFAULT_SIMILARITY_ALPHA = 0.6;
 
@@ -378,4 +383,31 @@ export const similarCountStore = createStore<number>({
   read: () => SIMILAR_COUNTS.find((count) => String(count) === window.localStorage.getItem(SIMILAR_COUNT_KEY)) ?? SIMILAR_COUNTS[0],
   fallback: () => SIMILAR_COUNTS[0],
   persist: (value) => window.localStorage.setItem(SIMILAR_COUNT_KEY, String(value)),
+});
+
+/** The counts a similar-positions search of My Games offers (F101). */
+export const ANALYSIS_SIMILAR_COUNTS = [5, 10, 20];
+
+export interface SimilarPrefs {
+  level: SimilarLevel;
+  structural: number;
+  dynamic: number;
+}
+
+const SIMILAR_PREFS_KEY = 'chessecho_analysis_similar';
+const DEFAULT_SIMILAR_PREFS: SimilarPrefs = { level: 'MISTAKE', structural: 5, dynamic: 5 };
+const countOf = (value: unknown) => ANALYSIS_SIMILAR_COUNTS.find((count) => count === value) ?? 5;
+
+/** For which moves "Analyze" finds similar positions, and how many; remembered, also across sign-out (PO-DEC-17). */
+export const similarPrefsStore = createStore<SimilarPrefs>({
+  read: () => {
+    const saved = JSON.parse(window.localStorage.getItem(SIMILAR_PREFS_KEY) ?? '{}') as Partial<SimilarPrefs>;
+    return {
+      level: saved.level === 'INACCURACY' || saved.level === 'BLUNDER' ? saved.level : 'MISTAKE',
+      structural: countOf(saved.structural),
+      dynamic: countOf(saved.dynamic),
+    };
+  },
+  fallback: () => DEFAULT_SIMILAR_PREFS,
+  persist: (value) => window.localStorage.setItem(SIMILAR_PREFS_KEY, JSON.stringify(value)),
 });

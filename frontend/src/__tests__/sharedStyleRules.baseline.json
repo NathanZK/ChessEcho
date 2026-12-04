@@ -5,12 +5,6 @@
   "components/ChessBoardArea.tsx": {
     "source branch": 1
   },
-  "components/GameAnalysisMoveDetail.tsx": {
-    "own board import": 1
-  },
-  "components/GameCard.tsx": {
-    "own board import": 1
-  },
   "components/ImportGamesView.tsx": {
     "own card markup": 2
   },

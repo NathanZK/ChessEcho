@@ -23,7 +23,6 @@ vi.mock('../services/api', async () => {
     fetchWeaknesses: vi.fn(),
     fetchAccounts: vi.fn(),
     fetchGames: vi.fn(),
-    analyzeGame: vi.fn(),
   };
 });
 
@@ -32,13 +31,11 @@ vi.mock('../components/WeaknessesList', () => ({
     accountId,
     username,
     sessionStatus,
-    isAnalysisActive,
     refreshKey,
   }: {
     accountId?: string;
     username?: string;
     sessionStatus?: string;
-    isAnalysisActive?: boolean;
     refreshKey?: number;
   }) => (
     <div>
@@ -47,11 +44,6 @@ vi.mock('../components/WeaknessesList', () => ({
       <span data-testid="weakness-username">{username ?? 'none'}</span>
       <span data-testid="weakness-session-status">{sessionStatus ?? 'none'}</span>
       <span data-testid="weakness-refresh-key">{refreshKey ?? 0}</span>
-      {isAnalysisActive && (
-        <div>
-          Analysis active: evaluating positions for <strong>{username}</strong>.
-        </div>
-      )}
     </div>
   ),
 }));
@@ -73,16 +65,6 @@ describe('Account Context and Import Games MVP Behavior', () => {
       totalPages: 0,
       number: 0,
       size: 50,
-    });
-    vi.mocked(api.analyzeGame).mockResolvedValue({
-      gameId: 'game-123',
-      whiteUsername: 'HeroPlayer',
-      blackUsername: 'RivalPlayer',
-      timeControl: 'blitz',
-      playedAt: '2026-11-09T18:00:00Z',
-      result: 'win',
-      analysisStatus: 'COMPLETE',
-      plies: [],
     });
   });
 
@@ -551,91 +533,7 @@ describe('Account Context and Import Games MVP Behavior', () => {
       vi.useRealTimers();
     });
 
-    it('continues polling completed import through analysis and stops at analysis terminality through Home', async () => {
-      vi.useFakeTimers();
-      const processingJob = {
-        jobId: 'job-home-analysis',
-        status: 'PROCESSING' as const,
-        gamesImported: 10,
-        gamesSkipped: 0,
-      };
-      localStorage.setItem('chessecho_username', 'analysisplayer');
-      localStorage.setItem('chessecho_active_job', JSON.stringify(processingJob));
-      vi.mocked(api.pollJobStatus)
-        .mockResolvedValueOnce({
-          ...processingJob,
-          status: 'COMPLETED',
-          gamesImported: 20,
-          analysisStatus: 'ANALYZING',
-        })
-        .mockResolvedValueOnce({
-          ...processingJob,
-          status: 'COMPLETED',
-          gamesImported: 20,
-          analysisStatus: 'COMPLETED',
-        });
-
-      render(<Home />);
-      fireEvent.click(screen.getByRole('button', { name: /^import games$/i }));
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2000);
-      });
-      expect(api.pollJobStatus).toHaveBeenCalledTimes(1);
-      expect(screen.getByText(/Import finished/i)).toBeInTheDocument();
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2000);
-      });
-      expect(api.pollJobStatus).toHaveBeenCalledTimes(2);
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(4000);
-      });
-      expect(api.pollJobStatus).toHaveBeenCalledTimes(2);
-    });
-
-    it('shows analysis activity from analysisStatus rather than import status', async () => {
-      vi.useFakeTimers();
-      const processingJob = {
-        jobId: 'job-analysis-banner',
-        status: 'PROCESSING' as const,
-        gamesImported: 10,
-        gamesSkipped: 0,
-      };
-      localStorage.setItem('chessecho_username', 'bannerplayer');
-      localStorage.setItem('chessecho_active_job', JSON.stringify(processingJob));
-      vi.mocked(api.pollJobStatus)
-        .mockResolvedValueOnce({
-          ...processingJob,
-          analysisStatus: 'NOT_STARTED',
-        })
-        .mockResolvedValueOnce({
-          ...processingJob,
-          status: 'COMPLETED',
-          gamesImported: 20,
-          analysisStatus: 'ANALYZING',
-        });
-
-      render(<Home />);
-      fireEvent.click(screen.getByRole('button', { name: /^import games$/i }));
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2000);
-      });
-      fireEvent.click(screen.getByRole('button', { name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i }));
-      expect(screen.queryByText(/Analysis active/i)).not.toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole('button', { name: /^import games$/i }));
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2000);
-      });
-      fireEvent.click(screen.getByRole('button', { name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i }));
-      expect(screen.getByText(/Analysis active/i)).toBeInTheDocument();
-      expect(screen.getByText(/Analysis active/i)).toHaveTextContent('bannerplayer');
-    });
-
-    it('refreshes weaknesses once per import and analysis terminal transition without repeats', async () => {
+    it('refreshes weaknesses once when an import completes', async () => {
       vi.useFakeTimers();
       const processingJob = {
         jobId: 'job-refresh-transitions',
@@ -645,25 +543,7 @@ describe('Account Context and Import Games MVP Behavior', () => {
       };
       localStorage.setItem('chessecho_username', 'refreshplayer');
       localStorage.setItem('chessecho_active_job', JSON.stringify(processingJob));
-      vi.mocked(api.pollJobStatus)
-        .mockResolvedValueOnce({
-          ...processingJob,
-          status: 'COMPLETED',
-          gamesImported: 20,
-          analysisStatus: 'ANALYZING',
-        })
-        .mockResolvedValueOnce({
-          ...processingJob,
-          status: 'COMPLETED',
-          gamesImported: 20,
-          analysisStatus: 'ANALYZING',
-        })
-        .mockResolvedValueOnce({
-          ...processingJob,
-          status: 'COMPLETED',
-          gamesImported: 20,
-          analysisStatus: 'COMPLETED',
-        });
+      vi.mocked(api.pollJobStatus).mockResolvedValue({ ...processingJob, status: 'COMPLETED', gamesImported: 20 });
 
       render(<Home />);
       fireEvent.click(screen.getByRole('button', { name: /^import games$/i }));
@@ -679,7 +559,7 @@ describe('Account Context and Import Games MVP Behavior', () => {
       });
 
       fireEvent.click(screen.getByRole('button', { name: /^(Recurring Weaknesses|Position Weaknesses|Weaknesses Library|Weakness Library|Weakness)$/i }));
-      expect(screen.getByTestId('weakness-refresh-key')).toHaveTextContent('2');
+      expect(screen.getByTestId('weakness-refresh-key')).toHaveTextContent('1');
     });
 
     it('clears stale activeJob from localStorage, stops polling, and displays a message when pollJobStatus returns 404', async () => {
@@ -793,7 +673,7 @@ describe('Account Context and Import Games MVP Behavior', () => {
       });
     });
 
-    it('prevents guest sessions from issuing game-list requests and guards unauthenticated game analysis', async () => {
+    it('asks for no games for a guest who has imported no username', async () => {
       vi.mocked(api.fetchCurrentSession).mockResolvedValue({ status: 'unauthenticated' });
       act(() => {
         activeAccountStore.set(undefined);
@@ -802,9 +682,8 @@ describe('Account Context and Import Games MVP Behavior', () => {
 
       render(<Home />);
 
-      await new Promise((r) => setTimeout(r, 50));
+      expect(await screen.findByText('Sign in to see your positions.')).toBeInTheDocument();
       expect(api.fetchGames).not.toHaveBeenCalled();
-      expect(screen.getByText(/No games found/i)).toBeInTheDocument();
     });
   });
 });

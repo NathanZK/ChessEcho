@@ -1,7 +1,9 @@
 package com.chessprobe.domain
 
+import jakarta.persistence.AttributeConverter
 import jakarta.persistence.Column
 import jakarta.persistence.Convert
+import jakarta.persistence.Converter
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
@@ -38,7 +40,7 @@ class AccountAnalysis(
     @Enumerated(EnumType.STRING)
     @Column(name = "run_state", length = 20)
     var runState: AnalysisRunState? = null,
-    @Convert(converter = AsyncJob.FailedPositionIdsConverter::class)
+    @Convert(converter = UuidSetConverter::class)
     @Column(name = "queued_position_ids", columnDefinition = "TEXT")
     var queuedPositionIds: Set<UUID> = emptySet(),
     @Column(name = "run_by_guest", nullable = false)
@@ -46,3 +48,17 @@ class AccountAnalysis(
     @Column(name = "guest_token_hash", length = 64)
     var guestTokenHash: String? = null,
 )
+
+/** Stores a set of ids as a comma-separated list in a `TEXT` column; a `null` or blank column reads as an empty set. */
+@Converter
+class UuidSetConverter : AttributeConverter<Set<UUID>, String> {
+    override fun convertToDatabaseColumn(attribute: Set<UUID>?): String = attribute.orEmpty().joinToString(",") { it.toString() }
+
+    override fun convertToEntityAttribute(dbData: String?): Set<UUID> =
+        dbData
+            ?.split(',')
+            ?.filter { it.isNotBlank() }
+            ?.map(UUID::fromString)
+            ?.toSet()
+            ?: emptySet()
+}

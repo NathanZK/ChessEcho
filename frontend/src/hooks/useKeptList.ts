@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { activeTabStore, type TabValue } from '@/utils/browserStores';
 import { TAB_NAMES } from '@/utils/tabNames';
 
-export type ListTab = 'weaknesses' | 'weakness-analysis' | 'long-decisions';
+export type ListTab = 'weaknesses' | 'weakness-analysis' | 'long-decisions' | 'game-analysis';
 
 /**
  * A list page stays mounted while the practice or Similar Positions visit it started is open, so its filters, loaded

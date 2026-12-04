@@ -2,7 +2,7 @@
 
 # REST API reference (generated)
 
-39 endpoint mappings across 18 `@RestController` classes, extracted from the controller source.
+38 endpoint mappings across 17 `@RestController` classes, extracted from the controller source.
 This lists what the code maps; behaviour and access rules are documented by hand in
 [`API_CONTRACT.md`](../../API_CONTRACT.md) and the [backend architecture guide](../architecture/backend-architecture.md).
 
@@ -21,7 +21,6 @@ CSRF and filter rules are not visible here.
 | DELETE | `/api/accounts/{accountId}/connection` | [AccountController](#accountcontroller) |
 | POST | `/api/analysis/start` | [AnalysisController](#analysiscontroller) |
 | GET | `/api/analysis/status` | [AnalysisController](#analysiscontroller) |
-| POST | `/api/analysis/trigger` | [AnalysisTriggerController](#analysistriggercontroller) |
 | POST | `/api/dev/session` | [DevSessionController](#devsessioncontroller) |
 | GET | `/api/games` | [GameController](#gamecontroller) |
 | POST | `/api/games/import` | [GameImportController](#gameimportcontroller) |
@@ -76,14 +75,6 @@ Source: [`backend/src/main/kotlin/com/chessprobe/controller/AnalysisController.k
 |---|---|---|---|---|---|---|
 | GET | `/api/analysis/status` | `status` | query `accountId` (UUID, optional)<br>query `username` (String, optional)<br>query `platform` (Platform, optional)<br>header `X-Analysis-Token` (String, optional) |  | [AccountAnalysisResponse](#accountanalysisresponse) | optional |
 | POST | `/api/analysis/start` | `start` | header `X-Analysis-Token` (String, optional) | [AccountAnalysisStartRequest](#accountanalysisstartrequest) | ResponseEntity&lt;[AccountAnalysisResponse](#accountanalysisresponse)&gt; | optional |
-
-### AnalysisTriggerController
-
-Source: [`backend/src/main/kotlin/com/chessprobe/controller/AnalysisTriggerController.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/AnalysisTriggerController.kt)
-
-| Method | Path | Handler | Parameters | Request body | Response | Session |
-|---|---|---|---|---|---|---|
-| POST | `/api/analysis/trigger` | `trigger` |  | [AnalysisTriggerRequest](#analysistriggerrequest) | ResponseEntity&lt;[AnalysisTriggerResponse](#analysistriggerresponse)&gt; | optional |
 
 ### AuthController
 
@@ -277,24 +268,6 @@ Values: `NO_GAMES`, `NOT_ANALYSED`, `RUNNING`, `STOPPED`, `PARTLY_ANALYSED`, `AN
 |---|---|---|---|---|
 | `platform` | String | no | yes | `@NotBlank(message = "platform must not be blank")` |
 | `username` | String | no | yes | `@NotBlank(message = "username must not be blank")` |
-
-### AnalysisTriggerRequest
-
-`data class` in [`backend/src/main/kotlin/com/chessprobe/controller/AnalysisTriggerController.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/AnalysisTriggerController.kt)
-
-| Property | Type | Nullable | Default | Annotations |
-|---|---|---|---|---|
-| `jobId` | UUID | no |  |  |
-
-### AnalysisTriggerResponse
-
-`data class` in [`backend/src/main/kotlin/com/chessprobe/controller/AnalysisTriggerController.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/AnalysisTriggerController.kt)
-
-| Property | Type | Nullable | Default | Annotations |
-|---|---|---|---|---|
-| `jobId` | UUID | no |  |  |
-| `status` | String | no |  |  |
-| `analysisStatus` | String | no |  |  |
 
 ### AnalyzedPlyDto
 
@@ -674,7 +647,6 @@ Values: `CHESS_COM_UNREACHABLE`, `CHESS_COM_BUSY`, `PLAYER_NOT_FOUND`, `INTERRUP
 | `gamesFound` | Int | no |  |  |
 | `errorMessage` | String? | yes | yes | `@JsonInclude(JsonInclude.Include.ALWAYS)` |
 | `failureReason` | [ImportFailureReason](#importfailurereason)? | yes | yes |  |
-| `analysisStatus` | String | no |  |  |
 | `accountId` | UUID? | yes | yes |  |
 | `platform` | String? | yes | yes |  |
 | `username` | String? | yes | yes |  |
@@ -1316,4 +1288,3 @@ Exceptions mapped by `@ExceptionHandler` methods to an `ErrorResponse` body (`er
 | `ActiveImportJobException` | CONFLICT | `CONFLICT` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
 | `DiscoveryJobConflictException` | CONFLICT | `DISCOVERY_JOB_CONFLICT` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
 | `AnalysisAlreadyRunningException` | CONFLICT | `ANALYSIS_ALREADY_RUNNING` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |
-| `AnalysisNotTriggerableException` | CONFLICT | `ANALYSIS_NOT_TRIGGERABLE` | [`GlobalExceptionHandler.kt`](../../backend/src/main/kotlin/com/chessprobe/controller/GlobalExceptionHandler.kt) |

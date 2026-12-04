@@ -3,11 +3,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flag, RefreshCw, X } from 'lucide-react';
 import { AccountNeeded } from './BoardCardGrid';
+import { AnalyzeGamesControl, replacesContent } from './AnalyzeGamesControl';
 import { CARD_PRIMARY_BUTTON } from './BoardCard';
 import { ClusterVariationsModal } from './ClusterVariationsModal';
 import { StatusBanner } from './StatusBanner';
 import { WeaknessClusterCard } from './WeaknessClusterCard';
 import { useClusterLibrary } from '@/hooks/useClusterLibrary';
+import type { AccountAnalysisControl } from '@/hooks/useAccountAnalysis';
 import { useSimilarityPreparation } from '@/hooks/useSimilarityPreparation';
 import { fetchPuzzles, type RecurringWeaknessResponse } from '@/services/api';
 import type { Puzzle } from '@/types/puzzle';
@@ -23,7 +25,7 @@ export interface LibraryPracticeContext {
 export interface WeaknessLibraryViewProps {
   accountId?: string;
   username?: string;
-  isAnalysisActive?: boolean;
+  analysis?: AccountAnalysisControl;
   sessionStatus?: 'loading' | 'authenticated' | 'unauthenticated' | 'error';
   accountStatus?: 'loading' | 'connected' | 'unconnected' | 'error';
   onSelectPractice: (puzzle: Puzzle, fullList?: Puzzle[], context?: LibraryPracticeContext) => void;
@@ -83,6 +85,8 @@ function Library({
   onPractisedChecked,
   openClusterId,
   onOpenClusterChange,
+  analysis,
+  onNavigateImport,
 }: WeaknessLibraryViewProps & { isGuest: boolean }) {
   const dialog = useDialogEntry(openClusterId);
   const [note, setNote] = useState<string | null>(null);
@@ -109,6 +113,19 @@ function Library({
   const preparation = useSimilarityPreparation(accountId ? { accountId } : { username });
   const isPreparing = preparation?.state === 'RUNNING';
   const buildDisabled = state.isBuilding || state.isStarting || isPreparing;
+
+  // Positions analysed since the clusters were read count as new games, so the list is read again when a run ends.
+  const analysisState = analysis?.status?.state;
+  const seenAnalysisState = useRef(analysisState);
+  const { load } = state;
+  useEffect(() => {
+    const previous = seenAnalysisState.current;
+    seenAnalysisState.current = analysisState;
+    if (previous === 'RUNNING' && analysisState !== 'RUNNING') void load();
+  }, [analysisState, load]);
+
+  // Nothing analysed: a build would find nothing, so the control takes the place of the offer to build.
+  const notAnalysed = replacesContent(analysis, 'library');
 
   const { openId } = dialog;
   useEffect(() => {
@@ -172,6 +189,7 @@ function Library({
 
   return (
     <>
+      <AnalyzeGamesControl analysis={analysis} page="library" onNavigateImport={onNavigateImport} />
       {state.isBuilding && job && (
         <div className="p-4 bg-surface-container-high border border-primary/40 rounded-xl space-y-2 shadow-md">
           <div className="flex items-center justify-between">
@@ -237,7 +255,7 @@ function Library({
         <StatusBanner variant="loading" message={LOADING} />
       ) : library && (
         <>
-          {built && newGames > 0 && (
+          {built && !notAnalysed && newGames > 0 && (
             <div className="flex flex-wrap items-center gap-3 text-caption text-on-surface">
               <span>{`${newGames} new ${newGames === 1 ? 'game' : 'games'} since these clusters were built.`}</span>
               <button type="button" className={`${CARD_PRIMARY_BUTTON} disabled:opacity-50`} disabled={buildDisabled} onClick={() => void state.start(true)}>
@@ -245,7 +263,7 @@ function Library({
               </button>
             </div>
           )}
-          {isEmpty ? (
+          {isEmpty && notAnalysed ? null : isEmpty ? (
             <div className="py-16 text-center space-y-4 bg-surface-container-low p-8 rounded-xl border border-outline-variant shadow-sm">
               <p className="text-body text-on-surface-variant">
                 {built ? 'No recurring patterns found in your games yet.' : "Clusters haven't been built yet."}
@@ -254,7 +272,7 @@ function Library({
             </div>
           ) : (
             <>
-              {!built && <div>{buildButton}</div>}
+              {!built && !notAnalysed && <div>{buildButton}</div>}
               <div data-testid="weakness-cluster-container" className="grid grid-cols-1 items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
                 {library.clusters.map((cluster) => (
                   <WeaknessClusterCard
@@ -324,12 +342,6 @@ function LibraryForAccount(props: WeaknessLibraryViewProps) {
 export function WeaknessLibraryView(props: WeaknessLibraryViewProps) {
   return (
     <div className="space-y-4">
-      {props.isAnalysisActive && props.username && (
-        <div role="status" className="bg-primary-container/20 border border-primary/30 rounded-xl p-3 text-caption text-primary flex items-center space-x-2">
-          <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
-          <span>Analysis active: evaluating positions for <strong>{props.username}</strong>.</span>
-        </div>
-      )}
       <section className="border-b border-outline-variant pb-5 space-y-1.5">
         <h1 className="text-section md:text-page font-bold text-on-surface tracking-tight flex items-center gap-2">
           <Flag className="w-6 h-6 text-primary" />

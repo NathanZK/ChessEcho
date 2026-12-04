@@ -20,29 +20,27 @@ import {
 import { ProgressView } from '@/components/ProgressView';
 import { ImportGamesView } from '@/components/ImportGamesView';
 import { GameAnalysisView } from '@/components/GameAnalysisView';
+import { createSimilarMemory } from '@/hooks/useSimilarPositions';
 import { Puzzle, type ColorFilter } from '@/types/puzzle';
 import {
   JobStatusResponse,
   type LongDecisionOccurrence,
-  type GameAnalysisResponse,
-  type AnalyzedPly,
-  type SimilarPositionResult,
 } from '@/services/api';
 import { useAccountSession } from '@/hooks/useAccountSession';
 import { useKeptList } from '@/hooks/useKeptList';
+import { useAccountAnalysis } from '@/hooks/useAccountAnalysis';
 import {
   activeTabStore,
   activeJobStore,
-  gameAnalysisReturnStore,
   readExplorationLink,
   type GameAnalysisReturnSnapshot,
 } from '@/utils/browserStores';
 import { writeTabEntry } from '@/utils/tabHistory';
+import { isImportRunning, jobBadgeText, visibleImportJob } from '@/utils/jobBadge';
 import {
   buildMistakePracticePuzzle,
   buildSimilarPositionPracticePuzzle,
 } from '@/utils/gameAnalysisPuzzle';
-import type { DecisionSeverityCategory } from '@/utils/gameAnalysisFilters';
 import { DEFAULT_EVAL_LOSS_THRESHOLD } from '@/utils/gameAnalysisFilters';
 
 export default function Home() {
@@ -57,16 +55,10 @@ export default function Home() {
   const lists = useKeptList(activeTab, mainRef);
   const { keptList, practiceOpeners, keepOpener, similarLink, similarBackLabel, keepList, findSimilar, release: releaseLists, reset: resetLists } = lists;
 
-  const [activeJobStatus, setActiveJobStatus] = useState<JobStatusResponse | null>(null);
   const [weaknessRefreshKey, setWeaknessRefreshKey] = useState<number>(0);
   // Bumped whenever account state is cleared, so views holding a person's typed-in or searched data start fresh.
   const [accountEpoch, setAccountEpoch] = useState<number>(0);
   const prevJobRef = React.useRef<JobStatusResponse | null>(null);
-
-  const clearLiveJobState = React.useCallback(() => {
-    prevJobRef.current = null;
-    setActiveJobStatus(null);
-  }, []);
 
   const [weaknessCount, setWeaknessCount] = useState<number>(0);
   // What the Weakness Library gets back after practice or Similar Positions took the user away.
@@ -81,23 +73,40 @@ export default function Home() {
   );
   const [similarPositionsSnapshot, setSimilarPositionsSnapshot] = useState<SimilarPositionsReturnSnapshot | null>(null);
   const [gameAnalysisSnapshot, setGameAnalysisSnapshot] = useState<GameAnalysisReturnSnapshot | null>(null);
+  const [similarMemory, setSimilarMemory] = useState(createSimilarMemory);
   const [importPresetTimeControls, setImportPresetTimeControls] = useState<string[] | undefined>();
 
   const onClearAccountState = React.useCallback(() => {
-    clearLiveJobState();
+    prevJobRef.current = null;
     practiceActionsRef.current?.clearAccountUiState();
     setWeaknessCount(0);
     resetLists();
     setLibraryContext({});
     setSimilarPositionsSnapshot(null);
     setGameAnalysisSnapshot(null);
-    gameAnalysisReturnStore.set(null);
+    setSimilarMemory(createSimilarMemory());
+    // The address names the open game: the next account must not reopen it.
+    if (window.location.hash.startsWith('#game-analysis?')) {
+      window.history.replaceState(window.history.state, '', '#game-analysis');
+    }
     setWeaknessRefreshKey((key) => key + 1);
     setAccountEpoch((epoch) => epoch + 1);
-  }, [clearLiveJobState, resetLists]);
+  }, [resetLists]);
 
   const session = useAccountSession({ onClearAccountState });
   const accountLoading = session.sessionStatus === 'loading' || session.accountStatus === 'loading';
+  // The one reader of the account's analysis, for both pages and the header. Re-read when an import completes and
+  // when a page that shows it is opened.
+  const showsAnalysis = activeTab === 'weaknesses' || activeTab === 'weakness-analysis';
+  const analysis = useAccountAnalysis(
+    session.connectedAccount?.id,
+    session.sessionStatus === 'unauthenticated' ? session.activeUsername : undefined,
+    `${weaknessRefreshKey} ${showsAnalysis ? activeTab : ''}`
+  );
+  const storedJob = useSyncExternalStore(activeJobStore.subscribe, activeJobStore.getSnapshot, activeJobStore.getServerSnapshot);
+  const shownJob = visibleImportJob(storedJob, session.sessionStatus, session.connectedAccount?.id);
+  // The Import page's poller is the only one, so the page stays mounted, hidden, while an import it follows runs.
+  const keepImportMounted = activeTab === 'import' || isImportRunning(shownJob);
   // A reload or a followed link restores the explored position (F151); read once, before anything rewrites the link.
   const [exploreLink] = useState(readExplorationLink);
 
@@ -114,17 +123,10 @@ export default function Home() {
   }, [session.activeAccount?.id]);
 
   const handleJobStatusUpdate = (job: JobStatusResponse | null) => {
-    const previousJob = prevJobRef.current;
-    const importCompleted =
-      job?.status === 'COMPLETED' && previousJob?.status !== 'COMPLETED';
-    const analysisCompleted =
-      previousJob?.analysisStatus === 'ANALYZING' &&
-      (job?.analysisStatus === 'COMPLETED' || job?.analysisStatus === 'FAILED');
-    if (importCompleted || analysisCompleted) {
+    if (job?.status === 'COMPLETED' && prevJobRef.current?.status !== 'COMPLETED') {
       setWeaknessRefreshKey((key) => key + 1);
     }
     prevJobRef.current = job;
-    setActiveJobStatus(job);
   };
 
   const changeTab = React.useCallback((tab: TabType) => {
@@ -216,96 +218,11 @@ export default function Home() {
     practiceActionsRef.current?.selectPracticeFromLibrary(puzzle, fullList, returnTab, returnTab === 'weaknesses');
   };
 
-  const handleGameAnalysisPracticeMistake = (
-    ply: AnalyzedPly,
-    analysis: GameAnalysisResponse
-  ) => {
-    const synthesizedPuzzle = buildMistakePracticePuzzle(ply, analysis);
+  // The game page keeps its own place (onSnapshot), so practising from it only has to remember the way back.
+  const practiseFromGame = (puzzle: Puzzle) => {
     keepOpener('game-analysis');
-    const returnSnapshot: GameAnalysisReturnSnapshot = {
-      gameId: analysis.gameId,
-      plyNumber: ply.plyNumber,
-      evalLossThreshold: gameAnalysisSnapshot?.evalLossThreshold ?? DEFAULT_EVAL_LOSS_THRESHOLD,
-      timingFilters: gameAnalysisSnapshot?.timingFilters ?? ['All'],
-      expandedSections: gameAnalysisSnapshot?.expandedSections,
-    };
-    setGameAnalysisSnapshot(returnSnapshot);
-    gameAnalysisReturnStore.set(returnSnapshot);
-
     changeTab('puzzles');
-    practiceActionsRef.current?.selectPracticeFromLibrary(
-      synthesizedPuzzle,
-      [synthesizedPuzzle],
-      'game-analysis'
-    );
-  };
-
-  const handleGameAnalysisPracticeSimilarPosition = (
-    match: SimilarPositionResult,
-    analysis: GameAnalysisResponse,
-    activePly?: AnalyzedPly
-  ) => {
-    const synthesizedPuzzle = buildSimilarPositionPracticePuzzle(match, analysis);
-    keepOpener('game-analysis');
-    const returnSnapshot: GameAnalysisReturnSnapshot = {
-      gameId: analysis.gameId,
-      plyNumber: activePly?.plyNumber ?? gameAnalysisSnapshot?.plyNumber ?? 1,
-      evalLossThreshold: gameAnalysisSnapshot?.evalLossThreshold ?? DEFAULT_EVAL_LOSS_THRESHOLD,
-      timingFilters: gameAnalysisSnapshot?.timingFilters ?? ['All'],
-      expandedSections: gameAnalysisSnapshot?.expandedSections,
-    };
-    setGameAnalysisSnapshot(returnSnapshot);
-    gameAnalysisReturnStore.set(returnSnapshot);
-
-    changeTab('puzzles');
-    practiceActionsRef.current?.selectPracticeFromLibrary(
-      synthesizedPuzzle,
-      [synthesizedPuzzle],
-      'game-analysis'
-    );
-  };
-
-  const handleGameAnalysisThresholdChange = React.useCallback((threshold: number) => {
-    setGameAnalysisSnapshot((prev) =>
-      prev
-        ? { ...prev, evalLossThreshold: threshold }
-        : {
-            gameId: '',
-            plyNumber: 1,
-            evalLossThreshold: threshold,
-            timingFilters: ['All'],
-          }
-    );
-  }, []);
-
-  const handleGameAnalysisTimingFiltersChange = React.useCallback((filters: DecisionSeverityCategory[]) => {
-    setGameAnalysisSnapshot((prev) =>
-      prev
-        ? { ...prev, timingFilters: filters }
-        : {
-            gameId: '',
-            plyNumber: 1,
-            evalLossThreshold: DEFAULT_EVAL_LOSS_THRESHOLD,
-            timingFilters: filters,
-          }
-    );
-  }, []);
-
-  const handleGameAnalysisExpandedSectionsChange = (sections: {
-    structural?: boolean;
-    dynamic?: boolean;
-  }) => {
-    setGameAnalysisSnapshot((prev) =>
-      prev
-        ? { ...prev, expandedSections: sections }
-        : {
-            gameId: '',
-            plyNumber: 1,
-            evalLossThreshold: DEFAULT_EVAL_LOSS_THRESHOLD,
-            timingFilters: ['All'],
-            expandedSections: sections,
-          }
-    );
+    practiceActionsRef.current?.selectPracticeFromLibrary(puzzle, [puzzle], 'game-analysis');
   };
 
   const showExactPositions =
@@ -313,7 +230,8 @@ export default function Home() {
   const showLongDecisions = activeTab === 'long-decisions' || practiceOpeners.includes('long-decisions') || keptList === 'long-decisions';
   const showSimilarPositions =
     activeTab === 'similar-positions' || practiceOpeners.includes('similar-positions') || similarLink !== null;
-  const showGameAnalysis = activeTab === 'game-analysis' || practiceOpeners.includes('game-analysis');
+  const showGameAnalysis =
+    activeTab === 'game-analysis' || practiceOpeners.includes('game-analysis') || keptList === 'game-analysis';
 
   return (
     <div
@@ -337,6 +255,7 @@ export default function Home() {
         onDisconnect={session.handleLogout}
         sessionStatus={session.sessionStatus}
         accountStatus={session.accountStatus}
+        jobBadge={jobBadgeText(shownJob, analysis.status)}
       />
 
       {/* Main Content Area */}
@@ -386,9 +305,7 @@ export default function Home() {
               mode="library"
               accountId={session.sessionGateOpen ? session.connectedAccount?.id : undefined}
               username={session.sessionGateOpen ? session.weaknessDisplayUsername : undefined}
-              isAnalysisActive={
-                !!session.activeUsername && activeJobStatus?.analysisStatus === 'ANALYZING'
-              }
+              analysis={analysis}
               sessionStatus={session.sessionStatus}
               accountStatus={session.accountStatus}
               onRetryAccountLoad={session.retryAccountLoad}
@@ -425,9 +342,7 @@ export default function Home() {
                 onWeaknessCountChange={setWeaknessCount}
                 activeColorFilter={puzzleColorFilter}
                 onColorFilterChange={handleColorFilterChange}
-                isAnalysisActive={
-                  !!session.activeUsername && activeJobStatus?.analysisStatus === 'ANALYZING'
-                }
+                analysis={analysis}
                 refreshKey={weaknessRefreshKey}
               />
             </div>
@@ -483,22 +398,20 @@ export default function Home() {
               <GameAnalysisView
                 key={accountEpoch}
                 sessionStatus={session.sessionStatus}
-                initialGameId={gameAnalysisSnapshot?.gameId || undefined}
-                initialPlyNumber={gameAnalysisSnapshot?.plyNumber}
-                initialThreshold={gameAnalysisSnapshot?.evalLossThreshold}
-                initialTimingFilters={gameAnalysisSnapshot?.timingFilters}
-                initialExpandedSections={gameAnalysisSnapshot?.expandedSections}
+                sessionExpired={session.sessionNotice === 'expired'}
+                accountStatus={session.accountStatus}
+                onRetryAccountLoad={session.retryAccountLoad}
                 accountId={session.connectedAccount?.id}
-                guestUsername={
-                  !session.connectedAccount
-                    ? session.displayedUsername || session.activeUsername
-                    : undefined
-                }
-                onExpandedSectionsChange={handleGameAnalysisExpandedSectionsChange}
-                onThresholdChange={handleGameAnalysisThresholdChange}
-                onTimingFiltersChange={handleGameAnalysisTimingFiltersChange}
-                onPracticeMistake={handleGameAnalysisPracticeMistake}
-                onPracticeSimilarPosition={handleGameAnalysisPracticeSimilarPosition}
+                accountUsername={session.connectedAccount?.username}
+                guestUsername={session.activeUsername}
+                accountAnalysisRunning={analysis.status?.state === 'RUNNING'}
+                snapshot={gameAnalysisSnapshot}
+                onSnapshot={setGameAnalysisSnapshot}
+                memory={similarMemory}
+                active={activeTab === 'game-analysis'}
+                onPracticeMistake={(ply, analysed) => practiseFromGame(buildMistakePracticePuzzle(ply, analysed))}
+                onPracticeSimilarPosition={(match, analysed) => practiseFromGame(buildSimilarPositionPracticePuzzle(match, analysed))}
+                onFindSimilar={(fen, gameId) => openSimilar('game-analysis', fen, gameId)}
                 onNavigateImport={(timeControls) => {
                   setImportPresetTimeControls(timeControls);
                   changeTab('import');
@@ -510,27 +423,29 @@ export default function Home() {
           {activeTab === 'progress' && <ProgressView session={session} onNavigateTab={changeTab} />}
 
           {/* TAB 3: IMPORT GAMES */}
-          {activeTab === 'import' && (
-            <ImportGamesView
-              initialTimeControls={importPresetTimeControls}
-              connectedUsername={session.displayedUsername}
-              connectedAccount={session.connectedAccount}
-              connectedAccountId={session.connectedAccount?.id}
-              sessionStatus={session.sessionStatus}
-              accountStatus={session.accountStatus}
-              accountError={session.accountError}
-              onConnectAccount={async (username) => {
-                await session.connectChessAccount(username);
-              }}
-              onRetryAccountLoad={session.retryAccountLoad}
-              onDisconnect={session.handleDisconnect}
-              disconnectError={session.disconnectError}
-              justDisconnected={session.justDisconnected}
-              isDisconnecting={session.isDisconnecting}
-              onImportStarted={(user) => handleSetUsername(user)}
-              onNavigateTab={(tab) => changeTab(tab)}
-              onJobStatusUpdate={handleJobStatusUpdate}
-            />
+          {keepImportMounted && (
+            <div className={activeTab === 'import' ? 'contents' : 'hidden'}>
+              <ImportGamesView
+                initialTimeControls={importPresetTimeControls}
+                connectedUsername={session.displayedUsername}
+                connectedAccount={session.connectedAccount}
+                connectedAccountId={session.connectedAccount?.id}
+                sessionStatus={session.sessionStatus}
+                accountStatus={session.accountStatus}
+                accountError={session.accountError}
+                onConnectAccount={async (username) => {
+                  await session.connectChessAccount(username);
+                }}
+                onRetryAccountLoad={session.retryAccountLoad}
+                onDisconnect={session.handleDisconnect}
+                disconnectError={session.disconnectError}
+                justDisconnected={session.justDisconnected}
+                isDisconnecting={session.isDisconnecting}
+                onImportStarted={(user) => handleSetUsername(user)}
+                onNavigateTab={(tab) => changeTab(tab)}
+                onJobStatusUpdate={handleJobStatusUpdate}
+              />
+            </div>
           )}
         </PageContainer>
       </main>

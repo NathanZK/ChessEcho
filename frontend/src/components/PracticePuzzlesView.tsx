@@ -5,6 +5,7 @@ import { Chess } from 'chess.js';
 import type { TabType } from '@/components/Header';
 import { TAB_NAMES } from '@/utils/tabNames';
 import type { PositionExplorationStart } from '@/components/ExplorePositionModal';
+import { PracticeWorkspace } from './PracticeWorkspace';
 import { EvalBar } from '@/components/EvalBar';
 import { ChessBoardArea, type ChessBoardHistorySnapshot } from '@/components/ChessBoardArea';
 import { NotationExchangeUI } from '@/components/NotationExchangeUI';
@@ -620,134 +621,65 @@ function PracticeSession({
   const isSingleStep = isExploring && !isBlindfoldActive && mode !== 'CHESSPROBE';
 
   return (
-    <div className="flex flex-col w-full">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-outline-variant w-full mb-4">
-        {/* The height of the Back button, so the board sits in one place whether there is one or not. */}
-        <div className="flex flex-wrap items-center gap-2 min-h-8">
-          {backLabel && (
-            <button
-              type="button"
-              onClick={onBack}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container hover:bg-surface-container-high text-caption text-on-surface transition cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 text-primary" />
-              <span>{`Back to ${backLabel}`}</span>
-            </button>
-          )}
-          <div className="text-caption text-on-surface-variant flex items-center gap-1.5">
-            <span>Training Workspace</span>
-            <span>/</span>
-            <span className="text-primary font-semibold">Weakness Drill</span>
+    <PracticeWorkspace
+      header={
+        <>
+          {/* The height of the Back button, so the board sits in one place whether there is one or not. */}
+          <div className="flex flex-wrap items-center gap-2 min-h-8">
+            {backLabel && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container hover:bg-surface-container-high text-caption text-on-surface transition cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 text-primary" />
+                <span>{`Back to ${backLabel}`}</span>
+              </button>
+            )}
+            <div className="text-caption text-on-surface-variant flex items-center gap-1.5">
+              <span>Training Workspace</span>
+              <span>/</span>
+              <span className="text-primary font-semibold">Weakness Drill</span>
+            </div>
           </div>
-        </div>
-        <div className="flex items-center gap-3 text-caption text-outline">
-          {movesLeft && <span data-mono className="font-bold text-on-surface">{movesLeft}</span>}
-          {weaknessNav && (
-            <>
-              <button type="button" className={WEAKNESS_BUTTON} disabled={!weaknessNav.onPrevious} onClick={weaknessNav.onPrevious}>Prev Weakness</button>
-              <button type="button" className={WEAKNESS_BUTTON} disabled={!weaknessNav.onNext} onClick={weaknessNav.onNext}>Next Weakness</button>
-            </>
-          )}
-          {queueLabel && (
-            // Two caption lines are as tall as the Back button, so tags do not move the board.
-            <div className="flex flex-col items-end leading-4">
-              <span className="text-primary font-bold">{queueLabel}</span>
-              {puzzle.tags && puzzle.tags.length > 0 && (
-                <span className="flex gap-2 text-on-surface-variant">
-                  {puzzle.tags.map((tag) => <span key={tag}>{PUZZLE_TAG_NAMES[tag]}</span>)}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 w-full items-start">
-        {/* Left Eval Bar & Center Interactive Chessboard */}
-        <div data-testid="practice-board-column" className="lg:col-span-8 2xl:col-span-9 flex flex-col items-center">
-          <div className="flex items-start justify-center gap-3 w-full">
-            <div className="hidden sm:flex flex-col items-center pt-1 shrink-0">
-              <span className="text-caption font-bold text-on-surface-variant mb-1.5 uppercase tracking-wider">
-                Eval
-              </span>
-              <EvalBar
-                evalCp={isExploring ? currentEvalCp : toWhitePerspective(currentEvalCp, puzzle.playerColor)}
-                isExploring={!isExploring && historyIndex > 1}
-                isUnknown={isEvalUnknown}
-              />
-            </div>
-
-            <div
-              data-testid="practice-board-area"
-              data-puzzle-id={puzzle.puzzleId}
-              data-puzzle-source={puzzle.source}
-              data-target-move={puzzle.targetMove}
-              data-board-fen={currentBoardFen}
-              data-feedback-status={feedback.status}
-              className="w-full max-w-[680px] shrink-0 flex flex-col space-y-2.5"
-            >
-              <ChessBoardArea
-                key={boardKey}
-                puzzleId={opened.key}
-                initialFen={puzzle.fen}
-                initialBoardHistory={boardHistory}
-                onBoardHistoryChange={setBoardHistory}
-                initialMoveHistorySan={opened.sanHistory}
-                initialMoveHistoryStartFen={opened.historyStartFen}
-                playerColor={puzzle.playerColor}
-                blindfoldMode={isBlindfoldActive}
-                boardOrientation={boardOrientation}
-                targetMove={puzzle.targetMove}
-                acceptableMoves={puzzle.acceptableMoves}
-                movesPlayed={puzzle.movesPlayed}
-                onMoveAttempt={handleMoveAttempt}
-                initialDecisionEnabled={!isEvaluatingMove && ready}
-                isMoveEvaluationPending={
-                  isEvaluatingMove || feedback.status === 'EVALUATION_ERROR'
-                }
-                isLocked={feedback.status === 'CORRECT' && !isExploring && !isBlindfoldActive}
-                onPreviousPuzzle={onPreviousPuzzle}
-                onNextPuzzle={onNextPuzzle}
-                nextLabel={nextLabel}
-                onUndo={(fen) => handleBoardStep(fen, -1)}
-                onRedo={(fen) => handleBoardStep(fen, 1)}
-                onReset={handleBoardReset}
-                resetTrigger={boardResetTrigger}
-                followFen={followFen}
-                onFollowed={() => setFollowFen(undefined)}
-                pairedSteps={!isSingleStep}
-                hintMove={hintMove ?? null}
-                onHint={handleHint}
-                onFindSimilar={onFindSimilar && (() => onFindSimilar(currentBoardFen))}
-                onFlipBoard={onFlipBoard}
-                soundEnabled={soundEnabled}
-                onToggleSound={onToggleSound}
-                onFenChange={setCurrentBoardFen}
-                pendingContinuationCandidate={lineExploration.pendingContinuationCandidate}
-                onContinuationApplied={lineExploration.handleContinuationApplied}
-                isExplorationActive={isExploring}
-                onUnacceptableMove={lineExploration.handleUnacceptableMove}
-                onUserExplorationMove={lineExploration.handleUserExplorationMove}
-                onChessProbeExplorationMove={lineExploration.handleChessEchoExplorationMove}
-                alternativeContinuationToApply={lineExploration.alternativeContinuationToApply}
-                onAlternativeContinuationApplied={() =>
-                  lineExploration.setAlternativeContinuationToApply(null)
-                }
-                explorationPlayMode={mode}
-                onMoveEvaluationPendingChange={lineExploration.setIsMoveEvaluationPending}
-              />
-
-              {/* Keyboard Shortcuts Micro-Bar */}
-              <div className="flex flex-wrap items-center justify-between text-caption text-on-surface-variant/70 border-t border-outline-variant/60 pt-2 px-1">
-                <span>&larr; Prev Move &bull; &rarr; Next Move &bull; X Flip{onNextPuzzle && <> &bull; &crarr; {nextLabel ?? 'Next Puzzle'}</>}</span>
-                <span className="hidden sm:inline text-primary/80">&bull; Interactive analysis mode active</span>
+          <div className="flex items-center gap-3 text-caption text-outline">
+            {movesLeft && <span data-mono className="font-bold text-on-surface">{movesLeft}</span>}
+            {weaknessNav && (
+              <>
+                <button type="button" className={WEAKNESS_BUTTON} disabled={!weaknessNav.onPrevious} onClick={weaknessNav.onPrevious}>Prev Weakness</button>
+                <button type="button" className={WEAKNESS_BUTTON} disabled={!weaknessNav.onNext} onClick={weaknessNav.onNext}>Next Weakness</button>
+              </>
+            )}
+            {queueLabel && (
+              // Two caption lines are as tall as the Back button, so tags do not move the board.
+              <div className="flex flex-col items-end leading-4">
+                <span className="text-primary font-bold">{queueLabel}</span>
+                {puzzle.tags && puzzle.tags.length > 0 && (
+                  <span className="flex gap-2 text-on-surface-variant">
+                    {puzzle.tags.map((tag) => <span key={tag}>{PUZZLE_TAG_NAMES[tag]}</span>)}
+                  </span>
+                )}
               </div>
-            </div>
+            )}
           </div>
-        </div>
-
-        {/* Right Feedback Panel */}
-        <div data-testid="practice-sidebar-panel" className="lg:col-span-4 2xl:col-span-3 w-full space-y-4">
+        </>
+      }
+      evalBar={
+        <EvalBar
+          evalCp={isExploring ? currentEvalCp : toWhitePerspective(currentEvalCp, puzzle.playerColor)}
+          isExploring={!isExploring && historyIndex > 1}
+          isUnknown={isEvalUnknown}
+        />
+      }
+      boardAttributes={{
+        'data-puzzle-id': puzzle.puzzleId,
+        'data-puzzle-source': puzzle.source,
+        'data-target-move': puzzle.targetMove,
+        'data-board-fen': currentBoardFen,
+        'data-feedback-status': feedback.status,
+      }}
+      sidebar={
+        <>
           {blindfold.state && (
             <NotationExchangeUI state={blindfold.state} onPlayerMove={blindfold.submitPlayerMove} />
           )}
@@ -821,9 +753,66 @@ function PracticeSession({
             onTimerAllowedMsChange={onTimerAllowedMsChange}
           />
           {sidebarExtra}
-        </div>
+        </>
+      }
+    >
+      <ChessBoardArea
+        key={boardKey}
+        puzzleId={opened.key}
+        initialFen={puzzle.fen}
+        initialBoardHistory={boardHistory}
+        onBoardHistoryChange={setBoardHistory}
+        initialMoveHistorySan={opened.sanHistory}
+        initialMoveHistoryStartFen={opened.historyStartFen}
+        playerColor={puzzle.playerColor}
+        blindfoldMode={isBlindfoldActive}
+        boardOrientation={boardOrientation}
+        targetMove={puzzle.targetMove}
+        acceptableMoves={puzzle.acceptableMoves}
+        movesPlayed={puzzle.movesPlayed}
+        onMoveAttempt={handleMoveAttempt}
+        initialDecisionEnabled={!isEvaluatingMove && ready}
+        isMoveEvaluationPending={
+          isEvaluatingMove || feedback.status === 'EVALUATION_ERROR'
+        }
+        isLocked={feedback.status === 'CORRECT' && !isExploring && !isBlindfoldActive}
+        onPreviousPuzzle={onPreviousPuzzle}
+        onNextPuzzle={onNextPuzzle}
+        nextLabel={nextLabel}
+        onUndo={(fen) => handleBoardStep(fen, -1)}
+        onRedo={(fen) => handleBoardStep(fen, 1)}
+        onReset={handleBoardReset}
+        resetTrigger={boardResetTrigger}
+        followFen={followFen}
+        onFollowed={() => setFollowFen(undefined)}
+        pairedSteps={!isSingleStep}
+        hintMove={hintMove ?? null}
+        onHint={handleHint}
+        onFindSimilar={onFindSimilar && (() => onFindSimilar(currentBoardFen))}
+        onFlipBoard={onFlipBoard}
+        soundEnabled={soundEnabled}
+        onToggleSound={onToggleSound}
+        onFenChange={setCurrentBoardFen}
+        pendingContinuationCandidate={lineExploration.pendingContinuationCandidate}
+        onContinuationApplied={lineExploration.handleContinuationApplied}
+        isExplorationActive={isExploring}
+        onUnacceptableMove={lineExploration.handleUnacceptableMove}
+        onUserExplorationMove={lineExploration.handleUserExplorationMove}
+        onChessProbeExplorationMove={lineExploration.handleChessEchoExplorationMove}
+        alternativeContinuationToApply={lineExploration.alternativeContinuationToApply}
+        onAlternativeContinuationApplied={() =>
+          lineExploration.setAlternativeContinuationToApply(null)
+        }
+        explorationPlayMode={mode}
+        onMoveEvaluationPendingChange={lineExploration.setIsMoveEvaluationPending}
+      />
+
+      {/* Keyboard Shortcuts Micro-Bar */}
+      <div className="flex flex-wrap items-center justify-between text-caption text-on-surface-variant/70 border-t border-outline-variant/60 pt-2 px-1">
+        <span>&larr; Prev Move &bull; &rarr; Next Move &bull; X Flip{onNextPuzzle && <> &bull; &crarr; {nextLabel ?? 'Next Puzzle'}</>}</span>
+        <span className="hidden sm:inline text-primary/80">&bull; Interactive analysis mode active</span>
       </div>
-    </div>
+    </PracticeWorkspace>
   );
 }
 

@@ -146,6 +146,29 @@ describe('Header Navigation Redesign (#808)', () => {
     expect(setActiveTab).toHaveBeenCalledWith('similar-positions');
   });
 
+  it('marks only the overlay item with an ellipsis; the page items keep their labels and open their pages', () => {
+    const setActiveTab = vi.fn();
+    render(<Header {...defaultProps} setActiveTab={setActiveTab} />);
+    const open = () => fireEvent.click(screen.getByRole('button', { name: 'Explore / Tools' }));
+
+    open();
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Explore a position…',
+      'Exact-Position Analysis',
+      'Decision Timing',
+      'Similar Positions',
+    ]);
+    for (const [name, tab] of [
+      ['Exact-Position Analysis', 'weakness-analysis'],
+      ['Decision Timing', 'long-decisions'],
+      ['Similar Positions', 'similar-positions'],
+    ] as const) {
+      fireEvent.click(screen.getByRole('menuitem', { name }));
+      expect(setActiveTab).toHaveBeenLastCalledWith(tab);
+      open();
+    }
+  });
+
   it('opens ExplorePositionModal when selected from dropdown', () => {
     render(<Header {...defaultProps} />);
 
@@ -167,7 +190,7 @@ describe('Header Navigation Redesign (#808)', () => {
 
   it('eliminates redundant standalone desktop Explore button', () => {
     render(<Header {...defaultProps} />);
-    expect(screen.queryByRole('button', { name: 'Explore a position' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Explore a position/i })).not.toBeInTheDocument();
   });
 
   it('provides complete mobile navigation exposing all primary and secondary views', () => {

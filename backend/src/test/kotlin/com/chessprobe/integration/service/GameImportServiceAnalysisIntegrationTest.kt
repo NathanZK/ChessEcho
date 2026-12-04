@@ -57,7 +57,6 @@ class GameImportServiceAnalysisIntegrationTest : GameImportServiceBaseIntegratio
         assertFalse(stats.isEmpty(), "UserPositionStats should be updated for account")
 
         assertEquals("COMPLETED", completedJob.status)
-        assertEquals("NOT_STARTED", completedJob.analysisStatus, "Import must not start engine analysis")
         assertNull(completedJob.workerToken, "Completed import must release its worker lease")
         verifyNoInteractions(engineAnalysisOrchestrator)
     }

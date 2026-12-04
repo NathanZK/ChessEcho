@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Flag } from 'lucide-react';
 import { AccountNeeded, BoardCardGrid } from './BoardCardGrid';
+import { AnalyzeGamesControl, replacesContent } from './AnalyzeGamesControl';
 import { StatusBanner } from './StatusBanner';
 import { ExactPositionCard } from './ExactPositionCard';
 import { ExactPositionGames } from './ExactPositionGames';
@@ -71,26 +72,32 @@ function useWeaknessPages(selector: string | undefined, filters: ExactPositionFi
 type Row = { weakness: WeaknessResponse; minEvalLoss: number; occurrenceFilters: OccurrenceFilters };
 const rowId = (row: Row) => weaknessId(row.weakness);
 
-function Header({ analysisFor }: { analysisFor?: string }) {
+function Header() {
   return (
-    <>
-      {analysisFor && (
-        <div className="flex items-center space-x-2.5 rounded-xl border border-primary/30 bg-primary/10 p-3 text-caption font-medium text-primary shadow-sm">
-          <div className="w-2 h-2 rounded-full bg-primary animate-ping shrink-0" />
-          <span>Analysis active: evaluating positions for <strong>{analysisFor}</strong>. Detected recurring weaknesses update automatically as analysis completes.</span>
-        </div>
-      )}
-      <section className="space-y-1 border-b border-outline-variant pb-4">
-        <h1 className="flex items-center gap-2 text-section md:text-page font-bold tracking-tight text-on-surface">
-          <Flag className="w-6 h-6 text-primary" />
-          <span>Exact-Position Analysis</span>
-        </h1>
-        <p className="max-w-2xl text-caption leading-relaxed text-on-surface-variant">
-          Positions where you repeatedly make sub-optimal moves across games.
-        </p>
-      </section>
-    </>
+    <section className="space-y-1 border-b border-outline-variant pb-4">
+      <h1 className="flex items-center gap-2 text-section md:text-page font-bold tracking-tight text-on-surface">
+        <Flag className="w-6 h-6 text-primary" />
+        <span>Exact-Position Analysis</span>
+      </h1>
+      <p className="max-w-2xl text-caption leading-relaxed text-on-surface-variant">
+        Positions where you repeatedly make sub-optimal moves across games.
+      </p>
+    </section>
   );
+}
+
+/** Positions appear as the analysis finds them: the loaded pages are re-read as its count grows, and when it ends. */
+function useFoundPositions(analysis: WeaknessesListProps['analysis'], refresh: () => boolean, rows: unknown) {
+  const progress = analysis?.status ? `${analysis.status.state} ${analysis.status.positionsAnalysed ?? ''}` : null;
+  const seen = useRef(progress);
+  const owed = useRef(false);
+  useEffect(() => {
+    const previous = seen.current;
+    seen.current = progress;
+    if (previous?.startsWith('RUNNING') && progress !== previous) owed.current = true;
+    // A busy list refuses; the new rows it is busy fetching bring us back here.
+    if (owed.current && refresh()) owed.current = false;
+  }, [progress, refresh, rows]);
 }
 
 type Pages = ReturnType<typeof useWeaknessPages>;
@@ -145,6 +152,10 @@ export function ExactPositionView(props: WeaknessesListProps) {
   const [gamesRow, setGamesRow] = useState<Row | null>(null);
   const closeGames = useCallback(() => setGamesRow(null), []);
 
+  useFoundPositions(props.analysis, pages.refresh, pages.rows);
+  // Until the running analysis finds its first position, the progress line is all there is to say.
+  const noneFoundYet = props.analysis?.status?.state === 'RUNNING' && pages.rows.length === 0 && !pages.failed;
+
   const count = pages.rows.length;
   useEffect(() => {
     onWeaknessCountChange?.(count);
@@ -152,7 +163,14 @@ export function ExactPositionView(props: WeaknessesListProps) {
 
   const renderBody = () => {
     if (selector) {
-      return <PositionGrid pages={pages} selector={selector} props={props} onClearFilters={filters.clear} onViewGames={setGamesRow} />;
+      return (
+        <>
+          <AnalyzeGamesControl analysis={props.analysis} page="analysis" onNavigateImport={props.onNavigateImport} />
+          {!replacesContent(props.analysis, 'analysis') && !noneFoundYet && (
+            <PositionGrid pages={pages} selector={selector} props={props} onClearFilters={filters.clear} onViewGames={setGamesRow} />
+          )}
+        </>
+      );
     }
     if (sessionStatus === 'loading' || accountStatus === 'loading') return <StatusBanner variant="loading" message="Loading positions…" />;
     if (sessionStatus === 'error') {
@@ -167,7 +185,7 @@ export function ExactPositionView(props: WeaknessesListProps) {
 
   return (
     <div className="space-y-4">
-      <Header analysisFor={props.isAnalysisActive ? username : undefined} />
+      <Header />
       <ExactPositionFilterBar value={filters.value} onChange={filters.change} />
       {renderBody()}
       {gamesRow && selector && (

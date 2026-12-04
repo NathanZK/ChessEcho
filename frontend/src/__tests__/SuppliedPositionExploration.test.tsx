@@ -128,7 +128,7 @@ describe('user-supplied position exploration', () => {
 
   function openExploreModal() {
     fireEvent.click(screen.getByRole('button', { name: 'Explore / Tools' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Explore a position' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Explore a position…' }));
   }
 
   it('opens Header Explore Position in Practice Puzzles shell in IDLE, evaluates moves dynamically, and enters Line Exploration', async () => {
