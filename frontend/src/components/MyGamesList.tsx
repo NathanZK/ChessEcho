@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore 
 import { Chess } from 'chess.js';
 import { BoardCard, CARD_BUTTON, CARD_PRIMARY_BUTTON } from './BoardCard';
 import { BoardCardGrid } from './BoardCardGrid';
+import { RetryAfter } from './GameAnalysisStatusBanner';
 import { SectionHeader } from './SectionHeader';
 import { SimilarPrefsLine } from './SimilarPrefsLine';
 import { usePagedList } from '@/hooks/usePagedList';
@@ -153,6 +154,8 @@ export function MyGamesList(props: MyGamesListProps) {
   const pages = useGames(accountId, guestUsername);
   const prefs = useSyncExternalStore(similarPrefsStore.subscribe, similarPrefsStore.getSnapshot, similarPrefsStore.getServerSnapshot);
   const [message, setMessage] = useState<string | null>(null);
+  // The game the engine was too busy for, and how long the server asked to wait (F172).
+  const [busyRetry, setBusyRetry] = useState<{ game: GameSummary; retryAfterMs: number } | null>(null);
 
   const busy = props.accountAnalysisRunning || pages.rows.some((game) => isGameAnalysisRunning(game.analysisStatus));
   // Rows a start answered "waiting" for, shown so until each is read again.
@@ -168,13 +171,14 @@ export function MyGamesList(props: MyGamesListProps) {
 
   const analyze = async (game: GameSummary) => {
     setMessage(null);
+    setBusyRetry(null);
     props.onAnalyzeRequested(game.id);
     // Behind a running analysis the game only waits, so the list stays and its card says so.
     if (!busy) return props.onOpen(game.id, true);
     try {
       const started = await startGame(game.id, guestUsername);
       if (started.retryAfterMs !== null) {
-        setMessage('The engine is busy. Try again in a few seconds.');
+        setBusyRetry({ game, retryAfterMs: started.retryAfterMs });
       } else if (started.analysis.analysisStatus === 'WAITING') {
         setQueued((rows) => [...rows, game]);
       } else {
@@ -222,6 +226,17 @@ export function MyGamesList(props: MyGamesListProps) {
       </div>
       <SimilarPrefsLine prefs={prefs} onChange={similarPrefsStore.set} />
       {message && <p role="alert" className="text-caption text-error">{message}</p>}
+      {busyRetry && (
+        <div className="flex flex-wrap items-center gap-3 text-caption">
+          <p role="alert" className="text-error">The engine is busy. Try again in a few seconds.</p>
+          <RetryAfter
+            key={busyRetry.game.id}
+            ms={busyRetry.retryAfterMs}
+            // The list may have been read again since: retry with the row as it is now.
+            onRetry={() => void analyze(pages.rows.find((row) => row.id === busyRetry.game.id) ?? busyRetry.game)}
+          />
+        </div>
+      )}
       <BoardCardGrid
         loadingMessage="Loading games…"
         isLoading={pages.isLoading}
@@ -229,7 +244,7 @@ export function MyGamesList(props: MyGamesListProps) {
         failureMessage="We couldn't load your games."
         onRetry={pages.reload}
         isEmpty={shown.length === 0}
-        emptyMessage={filtered && pages.rows.length > 0 ? `No ${label} games found under active filter.` : 'No games found. Import some games to start.'}
+        emptyMessage={filtered && pages.rows.length > 0 ? `No ${label} games found under active filter.` : 'No games yet.'}
         onClearFilters={filtered && pages.rows.length > 0 ? () => onSelectCategory('ALL') : undefined}
         emptyAction={
           onNavigateImport && {

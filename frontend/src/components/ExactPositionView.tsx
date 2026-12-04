@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Flag } from 'lucide-react';
+import { SectionHeader } from './SectionHeader';
 import { AccountNeeded, BoardCardGrid } from './BoardCardGrid';
 import { AnalyzeGamesControl, replacesContent } from './AnalyzeGamesControl';
 import { StatusBanner } from './StatusBanner';
@@ -73,17 +73,7 @@ type Row = { weakness: WeaknessResponse; minEvalLoss: number; occurrenceFilters:
 const rowId = (row: Row) => weaknessId(row.weakness);
 
 function Header() {
-  return (
-    <section className="space-y-1 border-b border-outline-variant pb-4">
-      <h1 className="flex items-center gap-2 text-section md:text-page font-bold tracking-tight text-on-surface">
-        <Flag className="w-6 h-6 text-primary" />
-        <span>Exact-Position Analysis</span>
-      </h1>
-      <p className="max-w-2xl text-caption leading-relaxed text-on-surface-variant">
-        Positions where you repeatedly make sub-optimal moves across games.
-      </p>
-    </section>
-  );
+  return <SectionHeader title="Exact-Position Analysis" description="Positions where you repeatedly make sub-optimal moves across games." />;
 }
 
 /** Positions appear as the analysis finds them: the loaded pages are re-read as its count grows, and when it ends. */
@@ -145,7 +135,7 @@ function PositionGrid({ pages, selector, props, onClearFilters, onViewGames }: {
 }
 
 export function ExactPositionView(props: WeaknessesListProps) {
-  const { accountId, username, sessionStatus, accountStatus, onWeaknessCountChange } = props;
+  const { accountId, username, sessionStatus, accountStatus } = props;
   const selector = accountId ?? username;
   const filters = useExactPositionFilters(props);
   const pages = useWeaknessPages(selector, filters.value, props.refreshKey);
@@ -155,11 +145,6 @@ export function ExactPositionView(props: WeaknessesListProps) {
   useFoundPositions(props.analysis, pages.refresh, pages.rows);
   // Until the running analysis finds its first position, the progress line is all there is to say.
   const noneFoundYet = props.analysis?.status?.state === 'RUNNING' && pages.rows.length === 0 && !pages.failed;
-
-  const count = pages.rows.length;
-  useEffect(() => {
-    onWeaknessCountChange?.(count);
-  }, [count, onWeaknessCountChange]);
 
   const renderBody = () => {
     if (selector) {

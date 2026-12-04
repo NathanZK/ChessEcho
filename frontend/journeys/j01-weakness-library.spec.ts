@@ -21,9 +21,6 @@ import { walkLibrary } from './happy/walks';
  * not a broken test. The real backend needs #886 (ranking, criticality, rates, occurrences) and #887 (build
  * and rebuild of both types, freshness, finding a running build).
  *
- * Tests marked test.fail() fail on purpose; each says what is not built yet. Playwright counts them as passing
- * while they fail and reports them as failures once they pass, which is the signal to remove the marker.
- *
  * Test titles name the journey steps posted on #851: 1 open the library · 2 build · 3 the ranked list ·
  * 4 a card · 5 variations · 6 practise (through J02) · 7 rebuild after new games · 8 come back.
  *
@@ -60,7 +57,7 @@ const VARIATION_B = {
   occurrences: [
     { gameId: 'game-b1', platformGameId: 'https://www.chess.com/game/live/2001', plyNumber: 6, playedAt: '2026-03-12', movePlayed: 'h6', evalLoss: 1.8, severity: 'BLUNDER' },
     { gameId: 'game-b2', platformGameId: 'https://www.chess.com/game/live/2002', plyNumber: 6, playedAt: '2026-03-20', movePlayed: 'h6', evalLoss: 0.9, severity: 'MISTAKE' },
-    { gameId: 'game-b3', platformGameId: 'https://www.chess.com/game/live/2003', plyNumber: 6, playedAt: '2026-04-02', movePlayed: 'Nf6', evalLoss: 0.0, severity: 'NO_CONCERN' },
+    { gameId: 'game-b3', platformGameId: 'https://www.chess.com/game/live/2003', plyNumber: 6, playedAt: '2026-04-02', movePlayed: 'Nf6', evalLoss: 0.0, severity: 'NO_CONCERN', gameAnalysed: true },
   ],
 };
 const VARIATION_C = {
@@ -144,12 +141,11 @@ function holdResponse() {
 
 test.describe('Journey J01: Weakness Library', () => {
   test('step 1: the Weakness Library header item shows no count badge and opens the library', async ({ page }) => {
-    test.fail(true, 'Not built: no count badge on the Weakness Library header item (F1)');
     await setupJourneyApiMocks(page, libraryMocks());
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
     // Wait for Weakness Analysis to load its weaknesses, so a shared count badge would have been set.
     await expect(page.getByRole('heading', { name: 'Exact-Position Analysis' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Practice Position/i }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Practice', exact: true }).first()).toBeVisible();
     const libraryTab = page.getByRole('button', { name: 'Weakness Library', exact: true });
     await expect(libraryTab).not.toHaveText(/\d/);
     await libraryTab.click();
@@ -236,6 +232,10 @@ test.describe('Journey J01: Weakness Library', () => {
       const href = buildExactPlyChessComUrl(occurrence.platformGameId, occurrence.plyNumber);
       expect(href).not.toBeNull();
       await expect(rows.nth(index).getByRole('link', { name: 'View game' })).toHaveAttribute('href', href as string);
+      // J09: the same Analyze / View analysis link as Exact-Position's games, opening My Games at that move (#956).
+      const analysed = 'gameAnalysed' in occurrence && occurrence.gameAnalysed;
+      await expect(rows.nth(index).getByRole('link', { name: analysed ? 'View analysis' : 'Analyze', exact: true }))
+        .toHaveAttribute('href', `#game-analysis?game=${occurrence.gameId}&ply=${occurrence.plyNumber}`);
     }
   });
 
@@ -271,6 +271,17 @@ test.describe('Journey J01: Weakness Library', () => {
     expect(played.band).toBe('NO_CONCERN');
     expect(played.hue > 90 && played.hue < 160, 'played well is green').toBe(true);
     expect(mistake.text).toContain('Mistake');
+
+    // The band's name is written in the band's colour too (J01, #956).
+    const labelHue = await page.getByRole('dialog').locator('[data-variation-id="pos-rec-3"]').getByText('Mistake', { exact: true })
+      .evaluate((el) => {
+        const [r, g, b] = getComputedStyle(el).color.match(/\d+/g)!.map((n) => Number(n) / 255);
+        const max = Math.max(r, g, b);
+        const d = max - Math.min(r, g, b);
+        const h = d === 0 ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+        return h * 60;
+      });
+    expect(labelHue > 18 && labelHue < 44, 'the Mistake label is orange').toBe(true);
   });
 
   test('step 5: each variation has "Find similar positions"', async ({ page }) => {
@@ -294,6 +305,13 @@ test.describe('Journey J01: Weakness Library', () => {
     const variation = page.getByRole('dialog').locator('[data-variation-id="pos-rec-1"]');
     await expect(variation).toContainText('Played well 1 of 1');
     await expect(variation).toContainText(/Last played/i);
+  });
+
+  test('step 5: a variation says how many of its times you played well, not only when all were (#956)', async ({ page }) => {
+    await setupJourneyApiMocks(page, libraryMocks());
+    await openLibrary(page);
+    await structuralCard(page).getByRole('button', { name: /See variations/i }).click();
+    await expect(page.getByRole('dialog').locator('[data-variation-id="pos-rec-2"]')).toContainText('Played well 1 of 3');
   });
 
   test('step 5: clicking the card board opens the same variations modal', async ({ page }) => {
@@ -715,7 +733,7 @@ test.describe('Journey J01: no account and guests', () => {
   test('without an account or username, the library asks to connect an account and builds nothing', async ({ page }) => {
     const backend = await scriptDiscovery(page, {}, { authenticated: false });
     await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('Sign in to see your positions.')).toBeVisible();
+    await expect(page.getByText('Sign in to see your positions.').filter({ visible: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Sign in' }).last()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Go to Import' })).toBeVisible();
     await expect(buildButton(page)).toHaveCount(0);
@@ -741,6 +759,8 @@ test.describe('Journey J01: preparation, guests and accounts (#917 AC13)', () =>
       await openLibrary(page);
       await read;
       await expect(buildButton(page)).toBeEnabled();
+      // PO-DEC-15, PO-DEC-33: a partly failed preparation has its own notice (#956).
+      await expect(page.getByText("Some positions couldn't be prepared for similar-position search.")).toHaveCount(state === 'PARTLY_FAILED' ? 1 : 0);
     });
   }
 
@@ -757,7 +777,7 @@ test.describe('Journey J01: preparation, guests and accounts (#917 AC13)', () =>
   test('a signed-in user with no connected account is pointed to Import', async ({ page }) => {
     const backend = await scriptDiscovery(page, {}, libraryMocks({ accounts: [] }));
     await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('Connect your Chess.com account on the Import page to see your positions.')).toBeVisible();
+    await expect(page.getByText('Connect your Chess.com account on the Import page to see your positions.').filter({ visible: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Go to Import' })).toBeVisible();
     await expect(buildButton(page)).toHaveCount(0);
     expect(backend.discoverBodies).toHaveLength(0);
@@ -812,7 +832,7 @@ test.describe('Library: agreed states without a test (G12)', () => {
   });
 });
 
-// Decisions from the whole-app review (PO-DEC-14, PO-DEC-15): each is expected to fail until built.
+// Decisions from the whole-app review (PO-DEC-14, PO-DEC-15).
 test.describe('Library: unanalysed occurrences and preparation (F178, F179)', () => {
   const partlyAnalysed = {
     ...STRUCTURAL_CLUSTER,

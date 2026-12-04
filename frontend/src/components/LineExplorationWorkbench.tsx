@@ -457,11 +457,6 @@ export const LineExplorationWorkbench: React.FC<LineExplorationWorkbenchProps> =
                             </form>
                           )}
 
-                          {challengeSubmission && challengeSubmission.foundCount === 0 && (
-                            <div className="text-caption text-rose-300 bg-rose-900/20 border border-rose-500/20 p-2 rounded">
-                              No strong candidates found for this position.
-                            </div>
-                          )}
                         </>
                       ) : (
                         // Calculation Phase

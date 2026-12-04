@@ -5,7 +5,7 @@ import type { useGameAnalysis } from '@/hooks/useGameAnalysis';
 const BUSY = 'The engine is busy. Showing the moves evaluated so far. Try again in a few seconds.';
 
 /** "Try again", enabled once the wait the server asked for has passed. */
-function RetryAfter({ ms, onRetry }: { ms: number; onRetry: () => void }) {
+export function RetryAfter({ ms, onRetry }: { ms: number; onRetry: () => void }) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setReady(true), ms);
@@ -23,6 +23,23 @@ function Banner({ message, children }: { message: string; children?: React.React
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-outline-variant bg-surface-container-low p-3 text-caption text-on-surface">
       <p role="status">{message}</p>
       {children}
+    </div>
+  );
+}
+
+/** J04: the analysis progress as a bar beside its words; none while the move count is unknown. */
+function ProgressBar({ done, total }: { done?: number | null; total?: number | null }) {
+  if (!total) return null;
+  return (
+    <div
+      role="progressbar"
+      aria-label="Game analysis progress"
+      aria-valuemin={0}
+      aria-valuenow={done ?? 0}
+      aria-valuemax={total}
+      className="h-1.5 w-40 overflow-hidden rounded-full bg-surface-container-lowest"
+    >
+      <div className="h-full bg-primary transition-all duration-300" style={{ width: `${Math.min(100, ((done ?? 0) / total) * 100)}%` }} />
     </div>
   );
 }
@@ -64,7 +81,11 @@ export function GameAnalysisStatusBanner({ analysis, notReadable, busy, startErr
     case 'WAITING':
       return <Banner message="Waiting…" />;
     case 'IN_PROGRESS':
-      return <Banner message={`Analysing your game… ${progress}`} />;
+      return (
+        <Banner message={`Analysing your game… ${progress}`}>
+          <ProgressBar done={analysis.movesAnalysed} total={analysis.movesTotal} />
+        </Banner>
+      );
     case 'PARTLY_ANALYZED':
       return (
         <Banner message={`Partly analysed · ${progress}`}>

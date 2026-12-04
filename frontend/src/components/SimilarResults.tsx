@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { PREPARATION_PARTLY_FAILED } from '@/hooks/useSimilarityPreparation';
 import { BoardCard, CARD_BUTTON, CARD_PRIMARY_BUTTON } from './BoardCard';
 import { BoardCardGrid } from './BoardCardGrid';
 import { OccurrenceList } from './OccurrenceList';
@@ -79,7 +80,7 @@ function PreparationNotice({ preparation }: { preparation: SimilarityPreparation
   if (preparation?.state === 'RUNNING') {
     return <Notice message={`Dynamic search is still getting your games ready: ${preparation.preparedPositions} of ${preparation.totalPositions} positions.`} />;
   }
-  return preparation?.state === 'PARTLY_FAILED' ? <Notice message="Some positions couldn't be prepared for similar-position search." /> : null;
+  return preparation?.state === 'PARTLY_FAILED' ? <Notice message={PREPARATION_PARTLY_FAILED} /> : null;
 }
 
 /** The two ways the engine can fall short, told apart by whether any matches came back (F127). */
@@ -108,7 +109,8 @@ function preparationOf(response: SimilarPositionsResponse | null, read: Similari
 /** Everything a search can end in: results, nothing found, a failed search, or why Dynamic could not do its part. */
 export function SimilarResults({ response, loading, failed, preparation, selector, onRetry, onSearchByStructure, onPractice }: SimilarResultsProps) {
   const results = response?.results ?? [];
-  const degraded = Boolean(response?.fallbackReason);
+  // The engine answered when its line simply gave nothing to search with: that is "nothing found", not a failure (F127).
+  const degraded = Boolean(response?.fallbackReason) && response?.fallbackReason !== 'NO_DYNAMIC_TOKENS';
   const searched = response ? placementToEnPassant(response.queryFen) : '';
   const isSame = (result: SimilarPositionResult) => placementToEnPassant(result.canonicalFen) === searched;
   const ordered = [...results].sort((a, b) => Number(isSame(b)) - Number(isSame(a)));

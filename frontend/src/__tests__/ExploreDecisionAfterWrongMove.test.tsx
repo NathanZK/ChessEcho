@@ -29,6 +29,7 @@ vi.mock('react-chessboard', () => ({
 vi.mock('../services/soundService', () => ({
   playSound: vi.fn(),
   soundService: {
+    playSound: vi.fn(),
     playMoveSound: vi.fn(),
     isSoundEnabled: vi.fn().mockReturnValue(true),
   },
@@ -111,6 +112,10 @@ describe('Explore Decision After Wrong Puzzle Move', () => {
     window.history.replaceState(null, '', '#puzzles');
     localStorage.setItem('chessecho_username', 'testuser');
     vi.mocked(api.fetchPuzzles).mockResolvedValue([integrationPuzzle]);
+    // The evaluation service rejects the wrong move these tests play (h4).
+    vi.mocked(api.evaluateMove).mockImplementation(async (fen, move) => ({
+      fen, move, bestMove: 'Bb5', bestEvalCp: 30, evalCp: -110, evalLoss: 1.4, maxEvalLoss: 0.8, threshold: 0.8, acceptable: false,
+    }));
   });
 
   // --- AC: Applicable wrong-move entries expose "Explore this decision" ---

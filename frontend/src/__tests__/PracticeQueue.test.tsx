@@ -9,6 +9,7 @@ vi.mock('../services/api', async () => ({
   ...await vi.importActual<typeof import('../services/api')>('../services/api'),
   fetchPuzzles: vi.fn(), fetchGames: vi.fn(), fetchClusterFreshness: vi.fn(),
   fetchPuzzleAttemptCount: vi.fn(), recordPuzzleEvent: vi.fn(), submitTrainingAttempt: vi.fn(), fetchPuzzleContinuation: vi.fn(),
+  evaluateMove: vi.fn(),
 }));
 vi.mock('../services/soundService', () => ({
   playSound: vi.fn(), soundService: { playSound: vi.fn(), isSoundEnabled: vi.fn(() => true) },
@@ -54,6 +55,10 @@ describe('the practice queue', () => {
     vi.mocked(api.fetchPuzzleAttemptCount).mockResolvedValue({ solvedCount: 0, failedCount: 0 });
     vi.mocked(api.recordPuzzleEvent).mockResolvedValue(undefined);
     vi.mocked(api.submitTrainingAttempt).mockImplementation(async (payload) => ({ ...payload, recordedAt: '2026-12-04T00:00:00Z' }));
+    // The evaluation service rejects the wrong move the mock board plays (a3).
+    vi.mocked(api.evaluateMove).mockImplementation(async (fen, move) => ({
+      fen, move, bestMove: 'e4', bestEvalCp: 30, evalCp: -90, evalLoss: 1.2, maxEvalLoss: 0.8, threshold: 0.8, acceptable: false,
+    }));
   });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -148,6 +153,7 @@ describe('the practice queue', () => {
     expect(screen.queryByLabelText('Filter by Type')).not.toBeInTheDocument();
     expect(screen.getByTitle('Done')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Play a wrong move' }));
+    await waitFor(() => expect(board()).toHaveAttribute('data-feedback-status', 'INCORRECT'));
     await next();
     expect(board()).toHaveAttribute('data-puzzle-id', 'only');
     await act(async () => { fireEvent.click(screen.getByTitle('Done')); });

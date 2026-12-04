@@ -15,9 +15,6 @@ import {
  * that each page renders its items as board cards, and that the cards look the same across pages (corner radius,
  * padding, a square board), with 2 px of tolerance. src/__tests__/sharedStyleRules.test.ts blocks new pages from
  * importing the board or writing the card's markup themselves.
- *
- * Tests marked test.fail() fail on purpose; each says what is not built yet. Playwright counts them as passing
- * while they fail and reports them as failures once they pass, which is the signal to remove the marker.
  */
 
 const VIEWPORT = { width: 1440, height: 900 };

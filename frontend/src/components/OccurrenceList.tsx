@@ -5,6 +5,7 @@ import { BAND_BORDER } from './BoardCard';
 import { evaluationLossLabel } from '@/utils/severityNames';
 import { buildExactPlyChessComUrl } from '@/utils/urlUtils';
 import { formatPlayedDate } from '@/utils/formatters';
+import { gameLink } from '@/utils/gameAnalysisFilters';
 import type { PositionOccurrence } from '@/services/api';
 
 function OccurrenceRow({ row }: { row: PositionOccurrence }) {
@@ -17,6 +18,11 @@ function OccurrenceRow({ row }: { row: PositionOccurrence }) {
       {url && (
         <a href={url} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary hover:underline">
           View game
+        </a>
+      )}
+      {row.gameId && (
+        <a href={gameLink(row.gameId, row.plyNumber)} className="font-semibold text-primary hover:underline">
+          {row.gameAnalysed ? 'View analysis' : 'Analyze'}
         </a>
       )}
     </li>

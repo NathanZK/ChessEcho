@@ -232,7 +232,6 @@ describe('Targeted Mutation & Invariant Guards', () => {
           activeTab="weaknesses"
           setActiveTab={setActiveTab}
           accountStatus="unconnected"
-          weaknessCount={3}
         />
       );
 
@@ -248,7 +247,6 @@ describe('Targeted Mutation & Invariant Guards', () => {
 
       expect(weaknessesItem).toBeInTheDocument();
       expect(weaknessesItem).toHaveClass('text-primary');
-      expect(weaknessesItem).toHaveTextContent('3');
 
       expect(puzzlesItem).toBeInTheDocument();
       expect(importItem).toBeInTheDocument();

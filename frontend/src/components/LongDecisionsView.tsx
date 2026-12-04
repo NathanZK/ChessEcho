@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
+import { SectionHeader } from './SectionHeader';
 import { AccountNeeded, BoardCardGrid } from './BoardCardGrid';
 import { LongDecisionBoardCard, SPEED_NAMES } from './LongDecisionBoardCard';
 import { StatusBanner } from './StatusBanner';
@@ -152,10 +153,7 @@ export const LongDecisionsView: React.FC<LongDecisionsViewProps> = (props) => {
 
   return (
     <section className="space-y-4" aria-labelledby="decision-timing-title">
-      <section className="space-y-1 border-b border-outline-variant pb-4">
-        <h2 id="decision-timing-title" className="text-section md:text-page font-bold tracking-tight text-on-surface">Decision Timing</h2>
-        <p className="text-caption text-on-surface-variant">Decision time, not move quality.</p>
-      </section>
+      <SectionHeader id="decision-timing-title" title="Decision Timing" description="Decision time, not move quality." />
       <Filters speed={speed} severity={severity} onSpeed={setSpeed} onSeverity={setSeverity} />
       {renderBody()}
     </section>

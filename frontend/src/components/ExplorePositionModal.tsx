@@ -56,7 +56,7 @@ export const ExplorePositionModal: React.FC<ExplorePositionModalProps> = ({ onSu
         ref={dialogRef}
         aria-labelledby="explore-position-title"
         aria-modal="true"
-        className="max-h-full w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:p-7"
+        className="max-h-full w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl sm:p-7"
         role="dialog"
         onKeyDown={keepFocusInside}
       >

@@ -42,7 +42,8 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
 
     await page.goto('/');
 
-    await expect(page.getByRole('link', { name: /Register/i })).toHaveAttribute('href', '/register');
+    // The page shows the Weakness Library, so registering returns there (F160, #956).
+    await expect(page.getByRole('link', { name: /Register/i })).toHaveAttribute('href', '/register?next=%2F%23weaknesses');
     await expect(page.getByRole('button', { name: /Sign out/i })).toHaveCount(0);
     // toBeVisible() ignores overflow clipping, so also require both links to sit inside the viewport.
     const viewportWidth = page.viewportSize()?.width ?? 0;
@@ -52,7 +53,7 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
     }
 
     await page.getByRole('banner').getByRole('link', { name: /Sign In/i }).click();
-    await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(/\/login\?next=%2F%23weaknesses$/);
     // /login bootstraps CSRF on load, so the outage is reported before the user submits anything.
     await expect(page.locator('main [role="alert"]')).toContainText(/Unable to initialize secure session/i);
     await page.getByLabel(/Email/i).fill('player@example.com');
@@ -172,6 +173,17 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
     await page.waitForURL(/\/login/);
     await submitLogin(page);
     await expect(page).toHaveURL(/#long-decisions/);
+  });
+
+  test('F160: registering from the Weakness Library returns to it (#956)', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: false });
+    await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('link', { name: /Register/i }).click();
+    await page.waitForURL(/\/register/);
+    await page.getByLabel(/Email/i).fill('newuser@example.com');
+    await page.getByLabel(/^Password/i).fill('password123');
+    await page.getByRole('button', { name: /Create account/i }).click();
+    await expect(page).toHaveURL(/#weaknesses/);
   });
 
   test('F160: a direct sign-in lands on the Weakness Library and a new account on Import', async ({ page }) => {

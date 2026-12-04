@@ -11,9 +11,7 @@ import { setupJourneyApiMocks, type MockOptions } from '../fixtures/mockApi';
  * Rules that keep a happy path honest on both backends:
  *   - it never types an expected value; it reads what the page received (`observe`) and compares the page to it;
  *   - every result is checked to be populated before it is compared (`populated`): an empty list is a failure,
- *     never a pass;
- *   - what the decided design (#851) has not built yet goes in `pending(...)`, which must fail until it is
- *     built and then reports that the marker is stale.
+ *     never a pass.
  */
 
 export const REAL = process.env.JOURNEY_BACKEND === 'real';
@@ -275,20 +273,4 @@ export function observeWhere<T = unknown>(page: Page, pattern: RegExp, accept: (
       { timeout: 25_000 }
     )
     .then(async (response) => (await response.json()) as T);
-}
-
-/**
- * Wraps steps the decided design (#851) has not built yet. They must fail today; once they pass, this throws so
- * the marker is removed. It keeps a happy path's built steps strict while the unbuilt ones wait.
- */
-export async function pending(reason: string, steps: () => Promise<void>): Promise<void> {
-  let failed = false;
-  try {
-    await steps();
-  } catch (error) {
-    failed = true;
-    // PENDING_VERBOSE=1 prints why each one fails, to check it fails for the reason it names and not a typo.
-    if (process.env.PENDING_VERBOSE) console.log(`[pending] ${reason}\n  -> ${String(error instanceof Error ? error.message : error).split('\n').slice(0, 3).join(' | ')}`);
-  }
-  if (!failed) throw new Error(`Now built, remove the pending marker: ${reason}`);
 }

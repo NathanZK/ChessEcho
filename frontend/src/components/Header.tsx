@@ -27,7 +27,6 @@ interface HeaderProps {
   username?: string;
   email?: string;
   connectedAccount?: AccountSummary;
-  weaknessCount?: number;
   onDisconnect?: () => void;
   sessionStatus?: HeaderSessionStatus;
   accountStatus: HeaderAccountStatus;
@@ -42,7 +41,6 @@ export const Header: React.FC<HeaderProps> = ({
   username,
   email,
   connectedAccount,
-  weaknessCount = 0,
   onDisconnect,
   sessionStatus,
   accountStatus,
@@ -118,11 +116,6 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Target className="w-3.5 h-3.5 shrink-0" />
               <span>Weakness Library</span>
-              {weaknessCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-caption font-bold bg-primary/20 text-primary border border-primary/30">
-                  {weaknessCount}
-                </span>
-              )}
             </button>
 
             {/* Primary Tab 2: Practice Puzzles */}
@@ -325,11 +318,6 @@ export const Header: React.FC<HeaderProps> = ({
                     <Target className="w-3.5 h-3.5 shrink-0 text-primary" />
                     <span>Weakness Library</span>
                   </span>
-                  {weaknessCount > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full text-caption font-bold bg-primary/20 text-primary border border-primary/30">
-                      {weaknessCount}
-                    </span>
-                  )}
                 </button>
                 <button
                   type="button"

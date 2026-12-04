@@ -14,17 +14,15 @@ export default defineConfig({
   retries: 0,
   // Real mode waits for imports, analysis and cluster builds that run in the backend.
   timeout: isE2E ? 420_000 : 30_000,
-  // The mocked journeys are isolated (each installs its own mocks), so CI runs four at a time: about 370 tests,
-  // many of them expected failures that wait for unbuilt UI, take about 8 minutes on four workers and far longer on
-  // one. Real mode shares one database, so it runs one at a time.
+  // The mocked journeys are isolated (each installs its own mocks), so CI runs four at a time. Real mode shares one
+  // database, so it runs one at a time.
   workers: isE2E ? 1 : isCI ? 4 : undefined,
   reporter: 'list',
   outputDir: './test-results',
   use: {
     baseURL: 'http://localhost:3000',
     trace: 'retain-on-failure',
-    // Waits fail with an error before the test timeout, so a test.fail() test that waits for unbuilt UI counts as expected.
-    // Mocked journeys answer in milliseconds, so an expected failure (unbuilt UI) need not wait 10 s to fail.
+    // Mocked journeys answer in milliseconds, so a missing element need not wait 10 s to fail.
     actionTimeout: isE2E ? 10_000 : 5_000,
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',

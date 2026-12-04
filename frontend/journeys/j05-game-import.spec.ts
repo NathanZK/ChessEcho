@@ -5,9 +5,7 @@ import { walkImport } from './happy/walks';
 
 /*
  * J05 Game import (guest and signed in): import brings the games in and extracts their positions; it does
- * no engine analysis (flowchart 2.5). Tests marked test.fail() fail on purpose; each says what is not built
- * yet. Playwright counts them as passing while they fail and reports them as failures once they pass, which
- * is the signal to remove the marker.
+ * no engine analysis (flowchart 2.5).
  */
 
 const FINISHED_AFTER_ONE_POLL = [
@@ -218,12 +216,37 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05: after Disconnect every page shows its own no-account line', async ({ page }) => {
-    test.fail(true, 'Not built: the no-account line on every page, Progress included (F166, F169)');
     await openDisconnectable(page);
     for (const tab of ['weaknesses', 'puzzles', 'weakness-analysis', 'long-decisions', 'game-analysis', 'progress']) {
       await page.evaluate((t) => { window.location.hash = t; }, tab);
-      await expect.soft(page.getByText(/Connect your Chess\.com account/i).first(), `#${tab} no-account line`).toBeVisible();
+      await expect.soft(page.getByText(/Connect your Chess\.com account/i).filter({ visible: true }).first(), `#${tab} no-account line`).toBeVisible();
     }
+  });
+
+  test('J05: another open tab drops the account at once and shows the no-account state (#956)', async ({ context }) => {
+    let connected = true;
+    const open = async (hash: string) => {
+      const tab = await context.newPage();
+      await setupJourneyApiMocks(tab, { authenticated: true, accounts: [DEFAULT_MOCK_ACCOUNT] });
+      await tab.route('**/api/accounts', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(connected ? [DEFAULT_MOCK_ACCOUNT] : []) })
+      );
+      await tab.route('**/api/accounts/*/connection', (route) => {
+        connected = false;
+        return route.fulfill({ status: 204 });
+      });
+      await tab.goto(`/${hash}`, { waitUntil: 'domcontentloaded' });
+      return tab;
+    };
+    const other = await open('#weaknesses');
+    await expect(other.getByRole('heading', { name: /Recurring Weakness Library/i })).toBeVisible();
+    const tab = await open('#import');
+    await tab.getByRole('button', { name: /^Disconnect$/ }).first().click();
+    await expect(tab.getByText('Disconnected. Your games stay saved. Connect again to see them.')).toBeVisible();
+
+    await expect(other.getByText(/Connect your Chess\.com account/i).filter({ visible: true })).toBeVisible();
+    await other.evaluate(() => { window.location.hash = 'import'; });
+    await expect(other.getByRole('button', { name: /^Connect/ }).first()).toBeVisible();
   });
 
   test('J05: a practice view in progress drops to its start after Disconnect', async ({ page }) => {
@@ -274,6 +297,28 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
     await expect(page.getByText(/Connected|Active & Verified/)).toHaveCount(0);
   });
 
+  test('J05 signed in: a refused connect gives a plain sentence, never a code (#956)', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true, accounts: [] });
+    await page.route('**/api/accounts', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'VALIDATION_ERROR' }) })
+        : route.fallback()
+    );
+    await page.goto('/#import', { waitUntil: 'domcontentloaded' });
+    await page.getByLabel('Chess.com Username').fill('someplayer');
+    await page.getByRole('button', { name: /Connect Chess.com account/i }).click();
+    await expect(page.getByText("We couldn't connect that account. Please try again.")).toBeVisible();
+    await expect(page.getByText(/VALIDATION_ERROR|Status \d{3}|Failed to associate/)).toHaveCount(0);
+  });
+
+  test('J05: a refused start gives a plain sentence, never a code (#956)', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: false });
+    await page.route('**/api/games/import', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+    await importAsGuest(page);
+    await expect(page.getByText("We couldn't start the import. Please try again.")).toBeVisible();
+    await expect(page.getByText(/Status \d{3}|VALIDATION_ERROR|INTERNAL_ERROR/)).toHaveCount(0);
+  });
+
   test('J05: an import that finds no games says so and offers no "Fetch weaknesses"', async ({ page }) => {
     // 1. The import finishes but finds nothing in the period.
     await setupJourneyApiMocks(page, {
@@ -287,6 +332,9 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
     // 2. The page says no games were found and points to the period; there is no "Fetch weaknesses".
     await expect(page.getByText('No games found for carlsen in the last 3 months.')).toBeVisible();
     await expect(page.getByRole('button', { name: /^Fetch weaknesses$/i })).toHaveCount(0);
+    // A different state from "Import finished": no success mark either (J05, #956).
+    await expect(page.getByText('Import finished')).toHaveCount(0);
+    await expect(page.getByText('task_alt')).toHaveCount(0);
   });
 
   test('J05: a failed import gives one plain sentence and Retry, without technical text', async ({ page }) => {

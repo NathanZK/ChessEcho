@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { setupJourneyApiMocks, type MockOptions } from './fixtures/mockApi';
 import { prepare } from './support/journeyEnv';
 import { walkMyGames } from './happy/walks';
+import { playSanMove } from './support/practiceDom';
 
 /*
  * Journey J04: My Games, game analysis (docs/testing/journey-registry.md, flowchart 2.4).
@@ -224,6 +225,39 @@ async function openMyGames(page: Page, mocks: MockOptions = MOCKS) {
   await expect(page.getByRole('heading', { name: 'My Games' })).toBeVisible();
 }
 
+const MISTAKE_FEN = MOCK_GAME_ANALYSIS.plies[0].preMoveFen;
+const practiceBoard = (page: Page) => page.locator('[data-testid="practice-board-area"]');
+
+/** The evaluation service's verdict (loss in pawns, threshold 0.80) for the listed moves; others use the default mock. */
+async function judgeMoves(page: Page, bestMove: string, losses: Record<string, number>) {
+  await page.route('**/api/puzzles/evaluate-move*', async (route) => {
+    const url = new URL(route.request().url());
+    const move = url.searchParams.get('move') ?? '';
+    const evalLoss = losses[move];
+    if (evalLoss === undefined) {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      json: {
+        fen: url.searchParams.get('fen'), move, bestMove, bestEvalCp: 40, evalCp: 40 - (evalLoss * 100),
+        evalLoss, maxEvalLoss: 0.8, threshold: 0.8, acceptable: evalLoss <= 0.8,
+      },
+    });
+  });
+}
+
+/** Every answer the page records, in order. */
+function recordAttempts(page: Page): { solved: boolean }[] {
+  const attempts: { solved: boolean }[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().includes('/api/puzzles/attempt')) {
+      attempts.push(request.postDataJSON() as { solved: boolean });
+    }
+  });
+  return attempts;
+}
+
 async function openAnalysis(page: Page, mocks: MockOptions = MOCKS) {
   await openMyGames(page, mocks);
   await page.getByRole('button', { name: /Analyze/i }).first().click();
@@ -291,9 +325,70 @@ test.describe('Journey J04: today', () => {
     await expect(page.getByText('GrandmasterA')).toBeVisible();
   });
 
+  test('practice this mistake: a good move other than the best is accepted and recorded as solved (#956)', async ({ page }) => {
+    const attempts = recordAttempts(page);
+    await openAnalysis(page);
+    await judgeMoves(page, 'Bb5', { d4: 0.5 });
+    await page.getByRole('button', { name: /Practice this mistake/i }).click();
+    await playSanMove(page, MISTAKE_FEN, 'd4');
+    await expect(practiceBoard(page)).toHaveAttribute('data-feedback-status', 'CORRECT');
+    await expect.poll(() => attempts.map((a) => a.solved)).toEqual([true]);
+  });
+
+  test('practice this mistake: a move above the threshold is rolled back and recorded as failed (#956)', async ({ page }) => {
+    const attempts = recordAttempts(page);
+    await openAnalysis(page);
+    await judgeMoves(page, 'Bb5', { a3: 1.6 });
+    await page.getByRole('button', { name: /Practice this mistake/i }).click();
+    await playSanMove(page, MISTAKE_FEN, 'a3');
+    await expect(practiceBoard(page)).toHaveAttribute('data-feedback-status', 'INCORRECT');
+    await expect(practiceBoard(page)).toHaveAttribute('data-board-fen', MISTAKE_FEN);
+    await expect.poll(() => attempts.map((a) => a.solved)).toEqual([false]);
+  });
+
+  test('practice this mistake: no invented statistics, and "Evaluating…" while a move is judged (#956)', async ({ page }) => {
+    await openAnalysis(page);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/api/puzzles/evaluate-move*', async (route) => {
+      await gate;
+      await route.fallback();
+    });
+    await page.getByRole('button', { name: /Practice this mistake/i }).click();
+    await expect(practiceBoard(page)).toBeVisible();
+    await expect(page.getByText('Mistake Rate')).toHaveCount(0);
+    await expect(page.getByText('Times Reached')).toHaveCount(0);
+    await playSanMove(page, MISTAKE_FEN, 'a3');
+    await expect(page.getByText('Evaluating…')).toBeVisible();
+    release();
+    await expect(practiceBoard(page)).toHaveAttribute('data-feedback-status', 'INCORRECT');
+  });
+
+  for (const [move, solved] of [['d6', true], ['h6', false]] as const) {
+    test(`practice from a similar position: ${move} is ${solved ? 'accepted and recorded as solved' : 'rolled back and recorded as failed'} (#956)`, async ({ page }) => {
+      const attempts = recordAttempts(page);
+      await openAnalysis(page);
+      await page.getByRole('tab', { name: 'Similar' }).click();
+      await page.getByRole('button', { name: /Structural Similarities/i }).click();
+      await judgeMoves(page, 'Bc5', { d6: 0.5, h6: 1.6 });
+      await page.getByRole('button', { name: /^Practice$/i }).first().click();
+      const fen = MOCK_STRUCTURAL_SIMILAR[0].fen;
+      await expect(practiceBoard(page)).toBeVisible();
+      await expect(page.getByText('Mistake Rate')).toHaveCount(0);
+      await expect(page.getByText('Times Reached')).toHaveCount(0);
+      await playSanMove(page, fen, move);
+      await expect(practiceBoard(page)).toHaveAttribute('data-feedback-status', solved ? 'CORRECT' : 'INCORRECT');
+      if (!solved) await expect(practiceBoard(page)).toHaveAttribute('data-board-fen', fen);
+      await expect.poll(() => attempts.map((a) => a.solved)).toEqual([solved]);
+    });
+  }
+
   test('no games: the page points to Import Games', async ({ page }) => {
     await openMyGames(page, { authenticated: true, games: [] });
-    await expect(page.getByText('No games found')).toBeVisible();
+    // PO-DEC-31: a page with nothing at all reads "No <thing> yet." with one button (#956).
+    await expect(page.getByText('No games yet.', { exact: true })).toBeVisible();
+    await page.getByRole('main').getByRole('button', { name: 'Import Games' }).click();
+    await expect(page).toHaveURL(/#import/);
   });
 });
 
@@ -342,6 +437,10 @@ test.describe('Journey J04: agreed game list', () => {
 
     await page.getByRole('button', { name: /Analyze/i }).first().click();
     await expect(page.getByText(/Analysing your game… 12 of 40 moves/)).toBeVisible();
+    // J04: a progress bar with the text (#956).
+    const bar = page.getByRole('progressbar', { name: 'Game analysis progress' });
+    await expect(bar).toHaveAttribute('aria-valuenow', '12');
+    await expect(bar).toHaveAttribute('aria-valuemax', '40');
     // The first mistake is shown and opened while analysis continues.
     await expect(page.getByRole('button', { name: /Practice this mistake/i })).toBeVisible();
     await expect(page.getByText('Bc4').first()).toBeVisible();
@@ -420,6 +519,26 @@ test.describe('Journey J04: agreed analysis lifecycle', () => {
     );
     const blitz = page.locator('[data-testid="game-card"]').filter({ hasText: 'GrandmasterBlitz' });
     await blitz.getByRole('button', { name: /^Analyze$/ }).click();
+    await expect(blitz.getByText('Waiting…')).toBeVisible();
+  });
+
+  test('an engine-busy answer on the list offers Try again once the wait has passed (F172, #956)', async ({ page }) => {
+    let busy = true;
+    await openMyGames(page, { ...MOCKS, games: withStatus({ analysisStatus: 'IN_PROGRESS', movesAnalysed: 12, movesTotal: 40 }) });
+    await page.route(ANALYZE_REQUEST, (route) =>
+      busy
+        ? route.fulfill({ status: 429, headers: { 'Retry-After': '5' }, json: { ...MOCK_GAME_ANALYSIS, gameId: 'game-102', analysisStatus: 'NOT_ANALYZED', plies: [] } })
+        : route.fulfill({ status: 202, json: { ...MOCK_GAME_ANALYSIS, gameId: 'game-102', analysisStatus: 'WAITING', plies: [] } })
+    );
+    const blitz = page.locator('[data-testid="game-card"]').filter({ hasText: 'GrandmasterBlitz' });
+    await blitz.getByRole('button', { name: /^Analyze$/ }).click();
+    await expect(page.getByText('The engine is busy. Try again in a few seconds.')).toBeVisible();
+    const tryAgain = page.getByRole('button', { name: 'Try again' });
+    await expect(tryAgain).toBeDisabled();
+    await expect(tryAgain).toBeEnabled({ timeout: 8_000 });
+    busy = false;
+    await tryAgain.click();
+    await expect(page.getByText(/engine is busy/i)).toHaveCount(0);
     await expect(blitz.getByText('Waiting…')).toBeVisible();
   });
 });

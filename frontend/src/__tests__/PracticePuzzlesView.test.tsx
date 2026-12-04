@@ -991,6 +991,9 @@ describe('PracticePuzzlesView solved-puzzle board lock (issue 841)', () => {
         evalCp: 35,
       },
     ]);
+    vi.mocked(api.evaluateMove).mockResolvedValue({
+      fen: START_FEN, move: 'd4', bestMove: 'e4', bestEvalCp: 35, evalCp: -95, evalLoss: 1.3, maxEvalLoss: 0.8, threshold: 0.8, acceptable: false,
+    });
     renderView();
     await waitFor(() => {
       expect(screen.getByTestId('mock-chessboard')).toHaveAttribute('data-position', START_FEN);

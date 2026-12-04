@@ -88,6 +88,34 @@ test.describe('Journey J13: Progress', () => {
     await expect(page.getByText('Dynamic weakness 1')).toBeVisible();
   });
 
+  for (const row of ['Dynamic weakness 1', 'Mistake rate 33.3% → 25%']) {
+    test(`"Practise" on a row opens the shared practice view, and "Back to Progress" returns (PO-DEC-30, #956): ${row}`, async ({ page }) => {
+      await openProgress(page);
+      await page.getByRole('listitem').filter({ hasText: row }).getByRole('button', { name: 'Practise' }).click();
+      await expect(page).toHaveURL(/#puzzles/);
+      await expect(page.locator('[data-testid="practice-board-area"]')).toBeVisible();
+      await page.getByRole('button', { name: 'Back to Progress' }).click();
+      await expect(page).toHaveURL(/#progress/);
+      await expect(page.getByText('Dynamic weakness 1')).toBeVisible();
+    });
+  }
+
+  test('leaving Progress while a weakness is opening does not pull you into practice (#956)', async ({ page }) => {
+    await openProgress(page);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/api/puzzles?*clusterId=*', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.getByRole('listitem').filter({ hasText: 'Dynamic weakness 1' }).getByRole('button', { name: 'Practise' }).click();
+    await page.getByRole('button', { name: 'Weakness Library', exact: true }).click();
+    await expect(page).toHaveURL(/#weaknesses/);
+    release();
+    await page.waitForTimeout(500);
+    await expect(page).toHaveURL(/#weaknesses/);
+  });
+
   test('the exact positions you have practised are a second section', async ({ page }) => {
     await openProgress(page);
     await expect(page.getByRole('heading', { name: 'Exact positions' })).toBeVisible();

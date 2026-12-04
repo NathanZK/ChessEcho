@@ -213,61 +213,63 @@ export function PositionInput({ input, onSideAdded, onSample, autoFocus }: Posit
   const grid = placementGrid(fields[0]);
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Sample positions">
-        {SAMPLE_POSITIONS.map((sample) => (
-          <button
-            key={sample.name}
-            type="button"
-            onClick={() => {
-              input.setTab('fen');
-              input.setFen(sample.fen);
-              onSample?.(sample.fen);
-            }}
-            className={CHIP}
-          >
-            {sample.name}
-          </button>
-        ))}
-      </div>
-
-      <div aria-label="Position input type" className="flex gap-2" role="tablist">
-        {(['fen', 'pgn'] as const).map((tab) => (
-          <button key={tab} type="button" role="tab" aria-selected={input.tab === tab} onClick={() => input.setTab(tab)} className={toggleClass(input.tab === tab)}>
-            {tab.toUpperCase()}
-          </button>
-        ))}
-      </div>
-
-      {input.tab === 'fen' ? (
-        <div className="space-y-1">
-          <label htmlFor="position-fen" className="block text-body font-medium text-on-surface">FEN Position</label>
-          <input data-mono id="position-fen" type="text" autoFocus={autoFocus} value={input.fen} onChange={(event) => input.setFen(event.target.value)} placeholder="Paste a FEN position" className={BOX} />
+    // F144: the preview sits beside the box.
+    <div className="flex items-start gap-6">
+      <div className="min-w-0 flex-1 space-y-3">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Sample positions">
+          {SAMPLE_POSITIONS.map((sample) => (
+            <button
+              key={sample.name}
+              type="button"
+              onClick={() => {
+                input.setTab('fen');
+                input.setFen(sample.fen);
+                onSample?.(sample.fen);
+              }}
+              className={CHIP}
+            >
+              {sample.name}
+            </button>
+          ))}
         </div>
-      ) : (
-        <GameTab input={input} />
-      )}
 
-      {input.error && <p role="alert" className="text-body text-error">{input.error}</p>}
+        <div aria-label="Position input type" className="flex gap-2" role="tablist">
+          {(['fen', 'pgn'] as const).map((tab) => (
+            <button key={tab} type="button" role="tab" aria-selected={input.tab === tab} onClick={() => input.setTab(tab)} className={toggleClass(input.tab === tab)}>
+              {tab.toUpperCase()}
+            </button>
+          ))}
+        </div>
 
-      <div className="flex gap-2">
-        {(['w', 'b'] as const).map((side) => (
-          <button
-            key={side}
-            type="button"
-            disabled={!grid}
-            aria-pressed={fields[1] === side}
-            onClick={() => {
-              const completed = input.chooseSide(side);
-              if (completed) onSideAdded(completed);
-            }}
-            className={`${toggleClass(fields[1] === side)} disabled:cursor-not-allowed disabled:opacity-50`}
-          >
-            {side === 'w' ? 'White to move' : 'Black to move'}
-          </button>
-        ))}
+        {input.tab === 'fen' ? (
+          <div className="space-y-1">
+            <label htmlFor="position-fen" className="block text-body font-medium text-on-surface">FEN Position</label>
+            <input data-mono id="position-fen" type="text" autoFocus={autoFocus} value={input.fen} onChange={(event) => input.setFen(event.target.value)} placeholder="Paste a FEN position" className={BOX} />
+          </div>
+        ) : (
+          <GameTab input={input} />
+        )}
+
+        {input.error && <p role="alert" className="text-body text-error">{input.error}</p>}
+
+        <div className="flex gap-2">
+          {(['w', 'b'] as const).map((side) => (
+            <button
+              key={side}
+              type="button"
+              disabled={!grid}
+              aria-pressed={fields[1] === side}
+              onClick={() => {
+                const completed = input.chooseSide(side);
+                if (completed) onSideAdded(completed);
+              }}
+              className={`${toggleClass(fields[1] === side)} disabled:cursor-not-allowed disabled:opacity-50`}
+            >
+              {side === 'w' ? 'White to move' : 'Black to move'}
+            </button>
+          ))}
+        </div>
       </div>
-
       {grid && <BoardEditor grid={grid} placement={fields[0]} onEdit={input.edit} />}
     </div>
   );

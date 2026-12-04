@@ -27,7 +27,6 @@ export interface WeaknessesListProps {
   onFindSimilar?: (fen: string) => void;
   onNavigateImport?: () => void;
   onRetryAccountLoad?: () => void;
-  onWeaknessCountChange?: (count: number) => void;
   activeColorFilter?: WeaknessColorFilter;
   onColorFilterChange?: (color: WeaknessColorFilter) => void;
   /** The account's analysis, shared by both pages. */

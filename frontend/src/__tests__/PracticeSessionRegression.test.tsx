@@ -78,9 +78,14 @@ describe('practice session regressions', () => {
     window.history.replaceState(null, '', '#puzzles');
     vi.mocked(api.fetchPuzzles).mockResolvedValue([puzzle]);
     vi.mocked(api.fetchPuzzleContinuation).mockImplementation(async (fen) => (fen === after('e4') ? forcedReply(fen) : null));
-    vi.mocked(api.evaluateMove).mockImplementation(async (fen, move) => ({
-      fen, move, bestMove: move, bestEvalCp: 20, evalCp: 20, evalLoss: 0, maxEvalLoss: 0.8, threshold: 0.8, acceptable: true,
-    }));
+    // The evaluation service agrees with the stored target (1.e4) and rejects any other first move.
+    vi.mocked(api.evaluateMove).mockImplementation(async (fen, move) => {
+      const good = fen !== START || move === 'e4';
+      return {
+        fen, move, bestMove: good ? move : 'e4', bestEvalCp: 20, evalCp: good ? 20 : -140,
+        evalLoss: good ? 0 : 1.6, maxEvalLoss: 0.8, threshold: 0.8, acceptable: good,
+      };
+    });
     vi.mocked(api.fetchPuzzleAttemptCount).mockResolvedValue({ solvedCount: 0, failedCount: 0 });
     vi.mocked(api.recordPuzzleEvent).mockResolvedValue(undefined);
     vi.mocked(api.submitTrainingAttempt).mockImplementation(async (payload) => ({ ...payload, recordedAt: '2026-12-04T00:00:00Z' }));
@@ -100,6 +105,26 @@ describe('practice session regressions', () => {
     await act(async () => { answer(forcedReply(after('e4'))); });
     rendered.rerender(view(false));
     await waitFor(() => expect(boardFen()).toBe(after('e4', 'e5')));
+  });
+
+  it('does not score a move the engine cannot compare, even on a position with a stored target (PO-DEC-05, #956)', async () => {
+    vi.mocked(api.evaluateMove).mockImplementation(async (fen, move) => ({
+      fen, move, bestMove: 'e4', bestEvalCp: -9970, evalCp: null, evalLoss: 0, maxEvalLoss: 0.8, threshold: 0.8, acceptable: true,
+    }));
+    await open();
+    drop('d2-d4');
+    await waitFor(() => expect(screen.getByTestId('practice-board-area')).toHaveAttribute('data-feedback-status', 'UNSCORED'));
+    expect(boardFen()).toBe(START);
+    expect(attempts()).toHaveLength(0);
+  });
+
+  it('keeps the schedule of a practised position opened without recurrence counts, as from Progress (#956)', async () => {
+    vi.mocked(api.fetchPuzzles).mockResolvedValue([{ ...puzzle, timesReached: 0, mistakeCount: 0, mistakeRate: 0, practised: true }]);
+    vi.mocked(api.fetchPuzzleContinuation).mockResolvedValue(null);
+    await open();
+    drop('e2-e4');
+    await waitFor(() => expect(api.recordPuzzleEvent).toHaveBeenCalledWith(expect.objectContaining({ eventType: 'SOLVED' })));
+    expect(screen.queryByText('Mistake Rate')).toBeNull();
   });
 
   it('leaves blindfold on Try again', async () => {

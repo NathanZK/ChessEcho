@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import {
   setupJourneyApiMocks,
   DEFAULT_MOCK_WEAKNESS,
+  DEFAULT_MOCK_GAME_ANALYSIS,
   occurrencePage,
 } from './fixtures/mockApi';
 
@@ -206,7 +207,7 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
 
     // 2. The page says what to do and the button opens Import.
-    await expect(page.getByText('Connect your Chess.com account on the Import page to see your positions.')).toBeVisible();
+    await expect(page.getByText('Connect your Chess.com account on the Import page to see your positions.').filter({ visible: true })).toBeVisible();
     await page.getByRole('button', { name: 'Go to Import' }).click();
     await expect(page).toHaveURL(/#import/);
   });
@@ -321,7 +322,7 @@ test.describe('Journey J09: Exact-Position Analysis', () => {
   });
 });
 
-// Tests added by the delivery audit (G12): agreed states that had no test. Each is expected to fail until built.
+// Tests added by the delivery audit (G12): agreed states that had no test.
 test.describe('Exact-Position Analysis: agreed states without a test (G12)', () => {
   const TWO = [DEFAULT_MOCK_WEAKNESS, { ...DEFAULT_MOCK_WEAKNESS, positionId: 'pos-w-2', playerColor: 'WHITE' }];
 
@@ -343,12 +344,20 @@ test.describe('Exact-Position Analysis: agreed states without a test (G12)', () 
   });
 
   test('the Analyze link opens the game at that move, and reads "View analysis" once the game is analysed', async ({ page }) => {
-    test.fail(true, 'Not built: Analyze opens the game at that move; "View analysis" when analysed (F96; backend #901; G12)');
     // PROVISIONAL (#901): each occurrence says whether its game has been analysed.
     const occurrences = [
       { gameId: 'game-101', platformGameId: 'https://www.chess.com/game/live/10001', plyNumber: 9, playedAt: '2026-03-20', movePlayed: 'd3', severity: 'BLUNDER', gameAnalysed: true },
     ];
-    await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [{ ...DEFAULT_MOCK_WEAKNESS, gameUrls: [occurrences[0].platformGameId] }] });
+    // The analysed game has the move the link asks for (ply 9, d3), as well as the default ply 5.
+    const ply9 = {
+      plyNumber: 9, movePlayed: 'd3', playerColor: 'WHITE', preMoveFen: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4',
+      bestMove: 'O-O', evalCp: -160, bestEvalCp: 60, evalLoss: 2.2, weaknessSeverity: 'BLUNDER', decisionTimeMs: 75_000, decisionSeverity: 'NO_CONCERN',
+    };
+    await setupJourneyApiMocks(page, {
+      authenticated: true,
+      weaknesses: [{ ...DEFAULT_MOCK_WEAKNESS, gameUrls: [occurrences[0].platformGameId] }],
+      gameAnalysis: { ...DEFAULT_MOCK_GAME_ANALYSIS, plies: [...DEFAULT_MOCK_GAME_ANALYSIS.plies, ply9] },
+    });
     await page.route('**/api/positions/*/occurrences*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(occurrencePage(occurrences)) }));
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /View Games/i }).first().click();
@@ -445,12 +454,12 @@ test.describe('Exact-Position Analysis: states and lists', () => {
   });
 });
 
-// Decision from the whole-app review (PO-DEC-18): expected to fail until built.
+// Decision from the whole-app review (PO-DEC-18).
 test.describe('Exact-Position Analysis: a signed-out visitor (F182)', () => {
   test('the empty state offers Sign in beside Go to Import', async ({ page }) => {
     await setupJourneyApiMocks(page, { authenticated: false });
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('Sign in to see your positions.')).toBeVisible();
+    await expect(page.getByText('Sign in to see your positions.').filter({ visible: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Sign in' }).or(page.getByRole('button', { name: 'Sign in' })).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Go to Import' })).toBeVisible();
   });

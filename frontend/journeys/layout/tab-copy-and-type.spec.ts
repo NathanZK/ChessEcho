@@ -15,9 +15,6 @@ import {
  *   - fonts are bundled with the app, with no request to Google Fonts.
  *   - monospace appears only on data (moves, evaluations, FENs, timers); everything else is the sans font.
  *     Data values carry the shared data style, which marks them with data-mono (attribute name proposed).
- *
- * Tests marked test.fail() fail on purpose; each says what is not built yet. Playwright counts them as passing
- * while they fail and reports them as failures once they pass, which is the signal to remove the marker.
  */
 
 const VIEWPORT = { width: 1440, height: 900 };

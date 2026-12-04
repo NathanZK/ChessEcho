@@ -8,9 +8,6 @@ import { setupJourneyApiMocks, DEFAULT_MOCK_PUZZLE } from '../fixtures/mockApi';
  *   - there is exactly one container, and it sits in the same place on every tab (2 px tolerance);
  *   - each tab's content is inside it (the practice board for Practice Puzzles, the page heading elsewhere).
  * Views must not build their own outer wrapper; src/__tests__/sharedStyleRules.test.ts blocks new ones.
- *
- * Tests marked test.fail() fail on purpose; each says what is not built yet. Playwright counts them as passing
- * while they fail and reports them as failures once they pass, which is the signal to remove the marker.
  */
 
 const VIEWPORT = { width: 1440, height: 900 };

@@ -11,10 +11,12 @@ import {
   ImportStartError,
   JobStatusResponse,
 } from '../services/api';
-import { useSimilarityPreparation } from '../hooks/useSimilarityPreparation';
+import { PREPARATION_PARTLY_FAILED, useSimilarityPreparation } from '../hooks/useSimilarityPreparation';
 import { activeJobStore, ImportRecord } from '../utils/browserStores';
 import {
   chessComSentence,
+  CONNECT_REFUSED,
+  START_REFUSED,
   DEFAULT_PERIOD_MONTHS,
   failureSentence,
   lastMonths,
@@ -277,9 +279,10 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
     try {
       await onConnectAccount(trimmedUsername);
     } catch (err: unknown) {
+      // A server refusal never shows its code; a local error is already a plain sentence.
       const plain =
-        err instanceof AccountAssociationError ? chessComSentence(err.status, err.code, trimmedUsername) : null;
-      setAssociationError(plain ?? (err instanceof Error ? err.message : 'Failed to connect Chess.com account'));
+        err instanceof AccountAssociationError ? chessComSentence(err.status, err.code, trimmedUsername) ?? CONNECT_REFUSED : null;
+      setAssociationError(plain ?? (err instanceof Error ? err.message : CONNECT_REFUSED));
     } finally {
       setIsAssociating(false);
     }
@@ -365,8 +368,8 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
       setConnection('ok');
       updateActiveJob(initialStatus);
     } catch (err: unknown) {
-      const plain = err instanceof ImportStartError ? chessComSentence(err.status, err.code, trimmedUser) : null;
-      setErrorMessage(plain ?? (err instanceof Error ? err.message : 'Failed to start import job'));
+      const plain = err instanceof ImportStartError ? chessComSentence(err.status, err.code, trimmedUser) ?? START_REFUSED : null;
+      setErrorMessage(plain ?? (err instanceof Error ? err.message : START_REFUSED));
     } finally {
       isStartingRef.current = false;
       setIsStarting(false);
@@ -663,7 +666,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
                 <div className="flex items-center justify-between text-caption font-bold">
                   <span className="text-on-surface flex items-center gap-2 truncate max-w-[200px]">
                     {isRunning && <span className="w-2.5 h-2.5 rounded-full bg-amber-accent animate-ping" />}
-                    {activeJob.status === 'COMPLETED' && (
+                    {isImported && (
                       <span className="material-symbols-outlined text-primary text-emphasis" aria-hidden="true">task_alt</span>
                     )}
                     {activeJob.status === 'FAILED' && (
@@ -681,7 +684,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
                         : 'bg-amber-accent/20 text-amber-accent border border-amber-accent/30'
                     }`}
                   >
-                    {STATUS_WORDS[activeJob.status]}
+                    {foundNothing ? 'No games found' : STATUS_WORDS[activeJob.status]}
                   </span>
                 </div>
 
@@ -728,7 +731,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
                     )}
                     {preparation?.state === 'PARTLY_FAILED' && (
                       <p role="status" className="text-caption text-on-surface-variant">
-                        Some positions couldn&apos;t be prepared for similar-position search.
+                        {PREPARATION_PARTLY_FAILED}
                       </p>
                     )}
                     <div className="flex flex-wrap items-center gap-2 pt-1">

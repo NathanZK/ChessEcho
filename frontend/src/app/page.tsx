@@ -60,7 +60,6 @@ export default function Home() {
   const [accountEpoch, setAccountEpoch] = useState<number>(0);
   const prevJobRef = React.useRef<JobStatusResponse | null>(null);
 
-  const [weaknessCount, setWeaknessCount] = useState<number>(0);
   // What the Weakness Library gets back after practice or Similar Positions took the user away.
   const [libraryContext, setLibraryContext] = useState<LibraryPracticeContext>({});
   const handlePractisedChecked = React.useCallback(
@@ -79,7 +78,6 @@ export default function Home() {
   const onClearAccountState = React.useCallback(() => {
     prevJobRef.current = null;
     practiceActionsRef.current?.clearAccountUiState();
-    setWeaknessCount(0);
     resetLists();
     setLibraryContext({});
     setSimilarPositionsSnapshot(null);
@@ -251,7 +249,6 @@ export default function Home() {
         username={session.displayedUsername}
         email={session.sessionEmail}
         connectedAccount={session.connectedAccount}
-        weaknessCount={weaknessCount}
         onDisconnect={session.handleLogout}
         sessionStatus={session.sessionStatus}
         accountStatus={session.accountStatus}
@@ -293,7 +290,6 @@ export default function Home() {
             sessionGatePromise={session.sessionGatePromise}
             sessionGateOpen={session.sessionGateOpen}
             onNavigateTab={changeTab}
-            onWeaknessCountChange={setWeaknessCount}
             onReturnToTab={returnFromPractice}
             onFindSimilar={findSimilarFromPractice}
             restoredExploration={accountLoading ? null : exploreLink}
@@ -312,7 +308,6 @@ export default function Home() {
               onNavigateImport={() => changeTab('import')}
               onFindSimilar={(fen) => openSimilar('weaknesses', fen)}
               onSelectPractice={handleSelectPracticeFromLibrary}
-              onWeaknessCountChange={setWeaknessCount}
               refreshKey={weaknessRefreshKey}
               practisedClusterId={libraryContext.practisedClusterId}
               onPractisedChecked={handlePractisedChecked}
@@ -339,7 +334,6 @@ export default function Home() {
                 minMistakeCount={minMistakeCount}
                 onMinMistakeCountChange={setMinMistakeCount}
                 onSelectPractice={handleSelectPracticeFromLibrary}
-                onWeaknessCountChange={setWeaknessCount}
                 activeColorFilter={puzzleColorFilter}
                 onColorFilterChange={handleColorFilterChange}
                 analysis={analysis}
@@ -379,6 +373,8 @@ export default function Home() {
                 accountLoading={accountLoading}
                 active={activeTab === 'similar-positions'}
                 onNavigateImport={() => changeTab('import')}
+                signedOut={session.sessionStatus === 'unauthenticated'}
+                signInOffered={session.sessionNotice === 'expired'}
                 linked={similarLink ?? undefined}
                 back={
                   similarLink && similarBackLabel
@@ -420,7 +416,16 @@ export default function Home() {
             </div>
           )}
 
-          {activeTab === 'progress' && <ProgressView session={session} onNavigateTab={changeTab} />}
+          {activeTab === 'progress' && (
+            <ProgressView
+              session={session}
+              onNavigateTab={changeTab}
+              onPractise={(puzzle, queue, scoped) => {
+                changeTab('puzzles');
+                practiceActionsRef.current?.selectPracticeFromLibrary(puzzle, queue, 'progress', scoped);
+              }}
+            />
+          )}
 
           {/* TAB 3: IMPORT GAMES */}
           {keepImportMounted && (

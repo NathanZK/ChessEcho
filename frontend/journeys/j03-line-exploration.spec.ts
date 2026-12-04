@@ -23,9 +23,6 @@ import { playSanMove } from './support/practiceDom';
  *
  * Positions follow the Scotch from the default puzzle: 3. d4 exd4 4. Nxd4 Nxd4 5. Qxd4.
  
- *
- * Tests marked test.fail() fail on purpose; each says what is not built yet. Playwright counts them as passing
- * while they fail and reports them as failures once they pass, which is the signal to remove the marker.
  */
 
 function fenAfter(...sans: string[]): string {
@@ -722,11 +719,13 @@ test.describe('Journey J03: guest', () => {
     await expect(page.getByText('Select a connected Chess.com account before recording this attempt.')).toBeVisible();
   });
 
-  test('a guest with no imported games is pointed to Import Games', async ({ page }) => {
+  test('a signed-out visitor with no imported games is offered Sign in beside Go to Import (PO-DEC-18, #956)', async ({ page }) => {
     await page.addInitScript(() => window.localStorage.removeItem('chessecho_username'));
     await setupJourneyApiMocks(page, exploreMocks({ authenticated: false, puzzles: [] }));
     await page.goto('/#puzzles', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText(/Import your games using the Import Games tab/)).toBeVisible();
-    await expect(page.getByRole('button', { name: /Import Your Games Now/i })).toBeVisible();
+    await expect(page.getByText('Sign in to see your positions.').filter({ visible: true })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login?next=%2F%23puzzles');
+    await page.getByRole('button', { name: 'Go to Import' }).click();
+    await expect(page).toHaveURL(/#import/);
   });
 });

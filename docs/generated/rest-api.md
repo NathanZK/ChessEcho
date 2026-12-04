@@ -370,6 +370,7 @@ Values: `NO_GAMES`, `NOT_ANALYSED`, `RUNNING`, `STOPPED`, `PARTLY_ANALYSED`, `AN
 | `movePlayed` | String | no |  |  |
 | `evalLoss` | Double? | yes |  |  |
 | `severity` | [EvaluationLossSeverity](#evaluationlossseverity) | no |  |  |
+| `gameAnalysed` | Boolean | no | yes |  |
 
 ### ClusterProgressPoint
 

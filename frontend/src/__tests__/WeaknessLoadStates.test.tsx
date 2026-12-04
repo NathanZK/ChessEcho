@@ -439,9 +439,8 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
   });
 
   // T22: disconnect invalidates any in-flight weakness generation so a late
-  // initial resolve cannot repopulate the list or the parent header count.
-  it('T22: a late initial resolve after disconnect does not repopulate list or header count', async () => {
-    const onWeaknessCountChange = vi.fn();
+  // initial resolve cannot repopulate the list.
+  it('T22: a late initial resolve after disconnect does not repopulate the list', async () => {
     const first = deferred<WeaknessResponse[]>();
     vi.mocked(api.fetchWeaknesses).mockReturnValueOnce(first.promise);
 
@@ -449,7 +448,6 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
       <WeaknessesList
         username="hikaru"
         onSelectPractice={vi.fn()}
-        onWeaknessCountChange={onWeaknessCountChange}
       />
     );
     await waitFor(() => expect(api.fetchWeaknesses).toHaveBeenCalledTimes(1));
@@ -459,7 +457,6 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
       <WeaknessesList
         username={undefined}
         onSelectPractice={vi.fn()}
-        onWeaknessCountChange={onWeaknessCountChange}
       />
     );
     await waitFor(() => expect(screen.getByText(CONNECT)).toBeInTheDocument());
@@ -472,9 +469,6 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
 
     expect(screen.getByText(CONNECT)).toBeInTheDocument();
     expect(screen.queryByText(rate('44.4', 4))).not.toBeInTheDocument();
-    // The header count must never be repopulated after disconnect.
-    expect(onWeaknessCountChange).not.toHaveBeenCalledWith(1);
-    expect(onWeaknessCountChange).toHaveBeenLastCalledWith(0);
   });
 
   it('T22: a late initial reject after disconnect does not raise the error card', async () => {
@@ -502,7 +496,6 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
   // T22 (pagination): a late pagination completion after disconnect cannot append
   // rows, flip pagination, set a load-more error, or change the parent count.
   it('T22: a late pagination completion after disconnect is a total no-op', async () => {
-    const onWeaknessCountChange = vi.fn();
     const page = deferred<WeaknessResponse[]>();
     vi.mocked(api.fetchWeaknesses)
       .mockResolvedValueOnce(fullPage('p0'))
@@ -512,7 +505,6 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
       <WeaknessesList
         username="hikaru"
         onSelectPractice={vi.fn()}
-        onWeaknessCountChange={onWeaknessCountChange}
       />
     );
 
@@ -525,7 +517,6 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
       <WeaknessesList
         username={undefined}
         onSelectPractice={vi.fn()}
-        onWeaknessCountChange={onWeaknessCountChange}
       />
     );
     await waitFor(() => expect(screen.getByText(CONNECT)).toBeInTheDocument());
@@ -537,12 +528,10 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
     });
 
     expect(screen.getByText(CONNECT)).toBeInTheDocument();
-    expect(onWeaknessCountChange).toHaveBeenLastCalledWith(0);
     expect(screen.queryByText(MORE_FAILED)).not.toBeInTheDocument();
   });
 
   it('T22: a late pagination rejection after disconnect cannot affect the reconnected query', async () => {
-    const onWeaknessCountChange = vi.fn();
     const stalePage = deferred<WeaknessResponse[]>();
     const replacement = deferred<WeaknessResponse[]>();
     const initialRows = fullPage('old').map((item) => ({
@@ -563,12 +552,10 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
 
     const props = {
       onSelectPractice: vi.fn(),
-      onWeaknessCountChange,
     };
     const { rerender } = render(<WeaknessesList username="hikaru" {...props} />);
 
     const loadMore = await screen.findByRole('button', { name: LOAD_MORE });
-    await waitFor(() => expect(onWeaknessCountChange).toHaveBeenLastCalledWith(PAGE_SIZE));
     fireEvent.click(loadMore);
     await waitFor(() => expect(api.fetchWeaknesses).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.fetchWeaknesses).mock.calls[1][5]).toBe(1);
@@ -576,7 +563,6 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
     rerender(<WeaknessesList username={undefined} {...props} />);
     await waitFor(() => {
       expect(screen.getByText(CONNECT)).toBeInTheDocument();
-      expect(onWeaknessCountChange).toHaveBeenLastCalledWith(0);
     });
 
     rerender(<WeaknessesList username="magnus" {...props} />);
@@ -590,7 +576,6 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
 
     expect(screen.getByText(LOADING)).toBeInTheDocument();
     expect(screen.queryByText(rate('66.6', 6))).not.toBeInTheDocument();
-    expect(onWeaknessCountChange).toHaveBeenLastCalledWith(0);
     expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
     expect(screen.queryByText(MORE_FAILED)).not.toBeInTheDocument();
     await intersectAndWait();
@@ -602,7 +587,6 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
     });
     await waitFor(() => expect(screen.getAllByText(rate('22.2', 2))).toHaveLength(PAGE_SIZE));
     expect(screen.queryByText(rate('66.6', 6))).not.toBeInTheDocument();
-    expect(onWeaknessCountChange).toHaveBeenLastCalledWith(PAGE_SIZE);
 
     fireEvent.click(screen.getByRole('button', { name: LOAD_MORE }));
     await waitFor(() => expect(api.fetchWeaknesses).toHaveBeenCalledTimes(4));
@@ -612,7 +596,6 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
   it.each(['resolve', 'reject'] as const)(
     'cleanup ownership: an old weakness load cannot affect a remount when it later %ss',
     async (settlement) => {
-      const onWeaknessCountChange = vi.fn();
       const oldLoad = deferred<WeaknessResponse[]>();
       const newLoad = deferred<WeaknessResponse[]>();
       const pageOne = deferred<WeaknessResponse[]>();
@@ -625,7 +608,6 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
         <WeaknessesList
           username="hikaru"
           onSelectPractice={vi.fn()}
-          onWeaknessCountChange={onWeaknessCountChange}
         />
       );
       await waitFor(() => expect(api.fetchWeaknesses).toHaveBeenCalledTimes(1));
@@ -635,7 +617,6 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
         <WeaknessesList
           username="magnus"
           onSelectPractice={vi.fn()}
-          onWeaknessCountChange={onWeaknessCountChange}
         />
       );
       await waitFor(() => expect(api.fetchWeaknesses).toHaveBeenCalledTimes(2));
@@ -658,7 +639,7 @@ describe('Weakness load & pagination failure states (Issue #86)', () => {
         newLoad.resolve(fullPage('fresh'));
         await Promise.resolve();
       });
-      await waitFor(() => expect(onWeaknessCountChange).toHaveBeenLastCalledWith(PAGE_SIZE));
+      await screen.findByRole('button', { name: LOAD_MORE });
 
       fireSentinelIntersect();
       await waitFor(() => expect(api.fetchWeaknesses).toHaveBeenCalledTimes(3), { timeout: 3000 });

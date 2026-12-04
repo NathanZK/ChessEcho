@@ -12,7 +12,7 @@ describe('Header Navigation Redesign (#808)', () => {
   };
 
   it('renders primary desktop navigation with correct order: Weakness, Practice Puzzles, My Games, Import Games, Progress, Explore/Tools', () => {
-    const { container } = render(<Header {...defaultProps} weaknessCount={3} />);
+    const { container } = render(<Header {...defaultProps} />);
 
     const nav = container.querySelector('nav.hidden.xl\\:flex');
     expect(nav).toBeInTheDocument();
@@ -36,14 +36,13 @@ describe('Header Navigation Redesign (#808)', () => {
     expect(buttonTexts[5]).toMatch(/Explore \/ Tools/i);
   });
 
-  it('renders Weakness direct button with badge and switches to weaknesses on click', () => {
+  it('renders the Weakness direct button and switches to weaknesses on click', () => {
     const setActiveTab = vi.fn();
-    render(<Header {...defaultProps} setActiveTab={setActiveTab} weaknessCount={5} />);
+    render(<Header {...defaultProps} setActiveTab={setActiveTab} />);
 
     // Weakness direct button trigger
     const weaknessButton = screen.getByRole('button', { name: /Weakness/i });
     expect(weaknessButton).toBeInTheDocument();
-    expect(weaknessButton).toHaveTextContent('5'); // badge
 
     // Clicking trigger switches to weaknesses
     fireEvent.click(weaknessButton);
@@ -195,7 +194,7 @@ describe('Header Navigation Redesign (#808)', () => {
 
   it('provides complete mobile navigation exposing all primary and secondary views', () => {
     const setActiveTab = vi.fn();
-    render(<Header {...defaultProps} setActiveTab={setActiveTab} weaknessCount={5} />);
+    render(<Header {...defaultProps} setActiveTab={setActiveTab} />);
 
     const mobileMenuTrigger = screen.getByRole('button', { name: /Navigation menu/i });
     expect(mobileMenuTrigger).toBeInTheDocument();
@@ -210,7 +209,6 @@ describe('Header Navigation Redesign (#808)', () => {
     const mobileImport = screen.getByRole('menuitem', { name: /Import Games/i });
 
     expect(mobileWeaknessLibrary).toBeInTheDocument();
-    expect(mobileWeaknessLibrary).toHaveTextContent('5'); // badge
     expect(mobileAnalysis).toBeInTheDocument();
     expect(mobilePuzzles).toBeInTheDocument();
     expect(mobileMyGames).toBeInTheDocument();

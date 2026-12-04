@@ -37,6 +37,8 @@ const RULES: Record<string, RegExp> = {
   // own FEN or PGN box.
   'own position input': /\bid=["'](?:position-fen|position-pgn|fen-input)["']/g,
   'own page width': /\bmax-w-(?:\[\d{4,}px\]|[5-7]xl)(?![\w-])/g,
+  // A tab's heading is the shared SectionHeader (flowchart 2, #956): a page may not write its own page-sized heading.
+  'own page heading': /\b(?:sm|md):text-page\b/g,
 };
 // The rules that also apply to plain .ts files.
 const TS_RULES = new Set(['severity name', 'source branch']);
@@ -63,6 +65,7 @@ function currentCounts(): Record<string, Record<string, number>> {
       if (file.endsWith('.ts') && !TS_RULES.has(rule)) continue;
       if (rule === 'severity name' && path.relative(SRC, file) === 'utils/severityNames.ts') continue;
       if (rule === 'own position input' && file.endsWith('components/PositionInput.tsx')) continue;
+      if (rule === 'own page heading' && file.endsWith('components/SectionHeader.tsx')) continue;
       if ((rule === 'own board import' || rule === 'own card markup') && CARD_ALLOWED_IN.has(path.relative(SRC, file))) continue;
       // Dialogs size themselves; only page wrappers are held to the shared container.
       if (rule === 'own page width' && (WIDTH_ALLOWED_IN.has(path.relative(SRC, file)) || /Modal\.tsx$/.test(file))) continue;

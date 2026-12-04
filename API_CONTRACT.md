@@ -779,6 +779,8 @@ Evaluates an arbitrary legal move played from an arbitrary position (FEN) during
 - **Distinct from Continuation Discovery**: Continuation candidates (`/api/puzzles/continuation`) answer *"Which moves may ChessProbe play?"* (`max-eval-loss: 0.50`). Move evaluation (`/api/puzzles/evaluate-move`) answers *"How much evaluation did the user's move lose, and is that loss acceptable?"* (`max-eval-loss: 0.80`).
 - **Server Configured Threshold**: The threshold is configured server-side (`engine.exploration.max-eval-loss: 0.80`) and intentionally **not** accepted as a query parameter. The response explicitly returns `maxEvalLoss` for transparency.
 - **Does NOT Require MultiPV=5**: If the user's move is rank 6+, Stockfish evaluates that specific move independently.
+- **Stored analysis first**: When the position (matched on its first four FEN fields) has stored engine analysis with a best move and a stored loss for the attempted move, that result is returned at its stored depth without starting Stockfish. Otherwise Stockfish searches at depth 16.
+- **Unscored move**: `evalCp: null` means the move could not be compared with the best move (for example an inconclusive defence against a forced mate); `evalLoss` is then `0.0` and `acceptable` is `true`.
 - **Threshold Rule**: Evaluation loss is computed relative to the position's best move: `evalLoss = max(0.0, (bestEvalCp - userEvalCp) / 100.0)`. The move is `acceptable = true` if `evalLoss <= maxEvalLoss`.
 
 ### Curl Example
@@ -1386,7 +1388,8 @@ otherwise) and that the caller is connected to the cluster's account (`403` othe
           "playedAt": "2026-11-01T18:00:00Z",
           "movePlayed": "f3",
           "evalLoss": 0.9,
-          "severity": "MISTAKE"
+          "severity": "MISTAKE",
+          "gameAnalysed": true
         }
       ]
     }
@@ -1395,7 +1398,8 @@ otherwise) and that the caller is connected to the cluster's account (`403` othe
 ```
 The per-game fields of a row (`movePlayed`, `evalLoss`, `mistakeSeverity`, `gameId` and the rest) describe its newest
 occurrence. `headlineBand` is the most severe band among the evaluated occurrences, or `null`. An undated occurrence
-has `playedAt: null` and sorts last.
+has `playedAt: null` and sorts last. An occurrence's `gameAnalysed` is true when its game's analysis status is
+`ANALYZED`, the same rule as `GET /api/positions/{positionId}/occurrences`.
 
 ---
 

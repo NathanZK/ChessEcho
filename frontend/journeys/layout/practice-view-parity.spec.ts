@@ -17,9 +17,6 @@ import {
  * shared behavior across entry points"; #781). Content differences between sources are documented in
  * user-journey-flowcharts.md section 4; geometry is not one of them. Each entry is compared with practice
  * opened directly from Practice Puzzles (J02) at a 1440x900 desktop window.
- *
- * An entry with expectedFailure is marked test.fail(): it fails on purpose until the named change lands, and
- * Playwright then reports it as an unexpected pass, which is the signal to remove expectedFailure.
  */
 
 const VIEWPORT = { width: 1440, height: 900 };
@@ -34,7 +31,7 @@ const BASE_MOCKS: MockOptions = {
   clusterPositions: [DEFAULT_MOCK_CLUSTER_POSITION],
 };
 
-type Entry = { name: string; open: (page: Page) => Promise<void>; expectedFailure?: string };
+type Entry = { name: string; open: (page: Page) => Promise<void> };
 
 const ENTRIES: Entry[] = [
   {
@@ -122,7 +119,6 @@ test.describe('Practice view layout is the same from every entry point', () => {
 
   for (const entry of ENTRIES) {
     test(`${entry.name} matches Practice Puzzles`, async ({ page }) => {
-      test.fail(Boolean(entry.expectedFailure), entry.expectedFailure);
       await setupJourneyApiMocks(page, BASE_MOCKS);
       await openDirectly(page);
       const reference = await practiceGeometry(page);
@@ -147,8 +143,7 @@ test.describe('Practice view layout is the same from every entry point', () => {
 /*
  * The practice view is the same from every entry point (flowchart 2.3, "Common practice actions"): the same
  * actions before and after solving and after a wrong move, the same exploration path, and the same single way
- * back. Source-specific information is extra, never a replacement. An entry with expectedActionsFailure is marked
- * test.fail() with the reason.
+ * back. Source-specific information is extra, never a replacement.
  */
 const CANDIDATE_MOVES = ['Bb5', 'O-O', 'Bc5', 'Nc6', 'Nf3', 'Nf6', 'd4', 'e5', 'c5', 'd5', 'Bc4', 'Nc3', 'e4', 'e6', 'g6'];
 // The best move of each entry's position, which the practice view checks locally.

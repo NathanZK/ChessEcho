@@ -611,9 +611,9 @@ describe('Account Context and Import Games MVP Behavior', () => {
     it('shows empty state when no active username exists and does not fetch with hardcoded defaults', async () => {
       render(<Home />);
 
-      // Default tab is puzzles
-      expect(screen.getByText(/No Practice Puzzles Available/i)).toBeInTheDocument();
-      expect(screen.getByText(/Import your games using the Import Games tab/i)).toBeInTheDocument();
+      // Default tab is puzzles; the other pages stay mounted, hidden, behind it.
+      await waitFor(() => expect(screen.getAllByText('Sign in to see your positions.').some((el) => !el.closest('[hidden]'))).toBe(true));
+      expect(screen.getByRole('button', { name: 'Go to Import' })).toBeInTheDocument();
 
       // api.fetchPuzzles should not have been called with empty username
       expect(api.fetchPuzzles).not.toHaveBeenCalled();
@@ -682,7 +682,7 @@ describe('Account Context and Import Games MVP Behavior', () => {
 
       render(<Home />);
 
-      expect(await screen.findByText('Sign in to see your positions.')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getAllByText('Sign in to see your positions.').some((el) => !el.closest('[hidden]'))).toBe(true));
       expect(api.fetchGames).not.toHaveBeenCalled();
     });
   });

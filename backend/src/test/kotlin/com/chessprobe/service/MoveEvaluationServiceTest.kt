@@ -1,5 +1,10 @@
 package com.chessprobe.service
 
+import com.chessprobe.domain.EngineAnalysis
+import com.chessprobe.domain.MoveEvaluation
+import com.chessprobe.domain.Position
+import com.chessprobe.repository.EngineAnalysisRepository
+import com.chessprobe.repository.PositionRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -17,6 +22,8 @@ import org.mockito.kotlin.whenever
 
 class MoveEvaluationServiceTest {
     private lateinit var stockfishService: StockfishService
+    private lateinit var positionRepository: PositionRepository
+    private lateinit var engineAnalysisRepository: EngineAnalysisRepository
     private lateinit var moveEvaluationService: MoveEvaluationService
 
     private val whiteFen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
@@ -25,9 +32,13 @@ class MoveEvaluationServiceTest {
     @BeforeEach
     fun setUp() {
         stockfishService = mock()
+        positionRepository = mock()
+        engineAnalysisRepository = mock()
         moveEvaluationService =
             MoveEvaluationService(
                 stockfishService = stockfishService,
+                positionRepository = positionRepository,
+                engineAnalysisRepository = engineAnalysisRepository,
                 explorationMaxEvalLoss = 0.80,
             )
     }
@@ -193,6 +204,8 @@ class MoveEvaluationServiceTest {
         val serviceWithCustomThreshold =
             MoveEvaluationService(
                 stockfishService = stockfishService,
+                positionRepository = positionRepository,
+                engineAnalysisRepository = engineAnalysisRepository,
                 explorationMaxEvalLoss = 0.30,
             )
 
@@ -434,5 +447,110 @@ class MoveEvaluationServiceTest {
             }
 
         assertTrue(ex.message?.contains("Illegal or unparseable move") == true)
+    }
+
+    @Test
+    fun `22 Stored analysis for the move is used without starting a Stockfish search`() {
+        storeAnalysis(whiteFen, bestMove = "Bb5", bestMoveEvalCp = 80, move = "Bc4", evalCp = 15, evalLoss = 0.654)
+
+        // Different move counters still hit the stored position (canonical 4-field hash).
+        val result = moveEvaluationService.evaluateMove(whiteFen.replace(" 2 3", " 7 9"), "Bc4")
+
+        assertEquals("Bb5", result.bestMove)
+        assertEquals("Bc4", result.move)
+        assertEquals(80, result.bestEvalCp)
+        assertEquals(15, result.evalCp)
+        assertEquals(0.65, result.evalLoss)
+        assertEquals(0.80, result.maxEvalLoss)
+        assertEquals(0.80, result.threshold)
+        assertTrue(result.acceptable)
+        verify(stockfishService, never()).analyzeMultiPv(any(), any(), any())
+        verify(stockfishService, never()).evaluateSingleMove(any(), any(), any())
+    }
+
+    @Test
+    fun `23 Stored loss above the threshold is not acceptable and mate scores map to centipawns`() {
+        storeAnalysis(whiteFen, bestMove = "Bb5", bestMoveEvalMate = 2, move = "h3", evalCp = 50, evalLoss = 1.2)
+
+        val result = moveEvaluationService.evaluateMove(whiteFen, "h3")
+
+        assertEquals(9980, result.bestEvalCp)
+        assertEquals(50, result.evalCp)
+        assertEquals(1.2, result.evalLoss)
+        assertFalse(result.acceptable)
+        verify(stockfishService, never()).analyzeMultiPv(any(), any(), any())
+    }
+
+    @Test
+    fun `24 Stored move with null loss falls through to Stockfish`() {
+        storeAnalysis(whiteFen, bestMove = "Bb5", bestMoveEvalCp = 80, move = "Bc4", evalCp = 15, evalLoss = null)
+        whenever(stockfishService.analyzeMultiPv(eq(whiteFen), any(), eq(5))).thenReturn(
+            listOf(
+                EngineCandidate(move = "Bb5", score = EvalScore(cp = 80, mate = null)),
+                EngineCandidate(move = "Bc4", score = EvalScore(cp = 30, mate = null)),
+            ),
+        )
+
+        val result = moveEvaluationService.evaluateMove(whiteFen, "Bc4")
+
+        assertEquals(30, result.evalCp)
+        assertEquals(0.50, result.evalLoss)
+        verify(stockfishService).analyzeMultiPv(eq(whiteFen), any(), eq(5))
+    }
+
+    @Test
+    fun `25 Move missing from stored analysis or an unknown position falls through to Stockfish`() {
+        storeAnalysis(whiteFen, bestMove = "Bb5", bestMoveEvalCp = 80, move = "Bc4", evalCp = 15, evalLoss = 0.65)
+        whenever(stockfishService.analyzeMultiPv(any(), any(), eq(5))).thenReturn(
+            listOf(EngineCandidate(move = "Bb5", score = EvalScore(cp = 80, mate = null))),
+        )
+
+        moveEvaluationService.evaluateMove(whiteFen, "Bb5")
+        moveEvaluationService.evaluateMove(blackFen, "a6")
+
+        verify(stockfishService).analyzeMultiPv(eq(whiteFen), any(), eq(5))
+        verify(stockfishService).analyzeMultiPv(eq(blackFen), any(), eq(5))
+    }
+
+    @Test
+    fun `26 Inconclusive defence against a forced mate reports a null evalCp`() {
+        whenever(stockfishService.analyzeMultiPv(eq(whiteFen), any(), eq(5))).thenReturn(
+            listOf(
+                EngineCandidate(move = "Bb5", score = EvalScore(cp = null, mate = -2)),
+                EngineCandidate(move = "Bc4", score = EvalScore(cp = -300, mate = null)),
+            ),
+        )
+
+        val result = moveEvaluationService.evaluateMove(whiteFen, "Bc4")
+
+        assertEquals(-9980, result.bestEvalCp)
+        assertNull(result.evalCp)
+        assertEquals(0.0, result.evalLoss)
+        assertTrue(result.acceptable)
+    }
+
+    private fun storeAnalysis(
+        fen: String,
+        bestMove: String,
+        bestMoveEvalCp: Int? = null,
+        bestMoveEvalMate: Int? = null,
+        move: String,
+        evalCp: Int,
+        evalLoss: Double?,
+    ) {
+        val position = Position(hash = GameParserService.generateHash(fen), fen = fen)
+        val analysis =
+            EngineAnalysis(
+                position = position,
+                depth = 12,
+                bestMove = bestMove,
+                bestMoveEvalCp = bestMoveEvalCp,
+                bestMoveEvalMate = bestMoveEvalMate,
+            )
+        analysis.moveEvaluations.add(
+            MoveEvaluation(engineAnalysis = analysis, move = move, evalCp = evalCp, evalLossFromBest = evalLoss),
+        )
+        whenever(positionRepository.findByHash(position.hash)).thenReturn(position)
+        whenever(engineAnalysisRepository.findByPositionIdWithMoveEvaluations(position.id)).thenReturn(analysis)
     }
 }

@@ -157,7 +157,7 @@ describe('My Games list', () => {
     games.mockResolvedValue(page([]));
     const onNavigateImport = vi.fn();
     show({ onNavigateImport });
-    expect(await screen.findByText(/No games found/)).toBeInTheDocument();
+    expect(await screen.findByText('No games yet.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Import Games' }));
     expect(onNavigateImport).toHaveBeenLastCalledWith(['BULLET', 'BLITZ', 'RAPID', 'CLASSICAL']);
   });

@@ -12,6 +12,18 @@ export const BAND_BORDER: Partial<Record<EvaluationLossSeverity, string>> = {
   NO_CONCERN: 'border-[#22c55e]',
 };
 
+/** The same ramp for a variation's band name. */
+const BAND_TEXT: Partial<Record<EvaluationLossSeverity, string>> = {
+  BLUNDER: 'text-[#ef4444]',
+  MISTAKE: 'text-[#f97316]',
+  INACCURACY: 'text-[#eab308]',
+  NO_CONCERN: 'text-[#22c55e]',
+};
+
+/** A variation writes its band's name in the band's colour (J01); other cards in the muted text colour. */
+const bandLabelClass = (band: EvaluationLossSeverity | null | undefined, variationId?: string) =>
+  (variationId && band && BAND_TEXT[band]) || 'text-on-surface-variant';
+
 export interface BoardCardProps {
   fen: string;
   orientation: 'WHITE' | 'BLACK';
@@ -48,7 +60,9 @@ export function BoardCard({ fen, orientation, band, badge, headline, children, a
         <div data-testid="board-card-board" data-band={band ?? undefined} onClick={onBoardClick} className={`${onBoardClick ? 'cursor-pointer ' : ''}aspect-square w-full overflow-hidden rounded-lg border-4 ${bandBorder ?? 'border-outline-variant'}`}>
           <ChessBoardView fen={fen} boardOrientation={orientation} allowDragging={false} containerClassName="w-full h-full" frameClassName="w-full h-full" />
         </div>
-        {(bandBorder || variationId) && <p className="pt-1 text-center text-caption text-on-surface-variant">{evaluationLossLabel(band)}</p>}
+        {(bandBorder || variationId) && (
+          <p className={`pt-1 text-center text-caption ${bandLabelClass(band, variationId)}`}>{evaluationLossLabel(band)}</p>
+        )}
       </div>
       <div className="space-y-1 text-caption text-on-surface-variant">{children}</div>
       {actions && <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-outline-variant pt-3 text-caption">{actions}</div>}

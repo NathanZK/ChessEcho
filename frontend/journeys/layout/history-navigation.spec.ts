@@ -4,9 +4,7 @@ import { setupJourneyApiMocks, DEFAULT_MOCK_PUZZLE, DEFAULT_MOCK_WEAKNESS } from
 /*
  * The browser Back and Forward buttons (finding F171): moving between tabs adds history entries; starting
  * practice adds one of its own, so one Back returns to the page you came from; a dialog has its own entry, so
- * Back closes it. Tests marked test.fail() fail on purpose; each says what is not built yet. Playwright counts
- * them as passing while they fail and reports them as failures once they pass, which is the signal to remove
- * the marker.
+ * Back closes it.
  */
 
 const MOCKS = { authenticated: true, puzzles: [DEFAULT_MOCK_PUZZLE], weaknesses: [DEFAULT_MOCK_WEAKNESS] };

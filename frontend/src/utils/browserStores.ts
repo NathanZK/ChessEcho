@@ -94,7 +94,7 @@ export type TabValue =
   | 'progress';
 
 const USERNAME_KEY = 'chessecho_username';
-const ACCOUNT_KEY = 'chessecho_active_account';
+export const ACCOUNT_KEY = 'chessecho_active_account';
 const JOB_KEY = 'chessecho_active_job';
 const SESSION_USER_KEY = 'chessecho_session_user';
 const PUZZLE_ID_KEY = 'chessecho_puzzle_id';

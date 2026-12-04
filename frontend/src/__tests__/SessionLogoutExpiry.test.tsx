@@ -118,6 +118,6 @@ describe('Session logout/expiry clearing (Issue #113)', () => {
     });
 
     expect(screen.queryByText(/Stale Position/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/No Practice Puzzles Available/i)).toBeInTheDocument();
+    expect(screen.getAllByText('Sign in to see your positions.').some((el) => !el.closest('[hidden]'))).toBe(true);
   });
 });

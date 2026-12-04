@@ -261,12 +261,10 @@ describe('Weaknesses Tab MVP', () => {
     });
 
     it('renders real weakness card with evidence metrics without displaying raw priority value', async () => {
-      const onWeaknessCountChange = vi.fn();
       render(
         <WeaknessesList
           username="hikaru"
           onSelectPractice={vi.fn()}
-          onWeaknessCountChange={onWeaknessCountChange}
         />
       );
 
@@ -276,10 +274,6 @@ describe('Weaknesses Tab MVP', () => {
         expect(screen.queryByText(/4\.20/)).not.toBeInTheDocument();
         expect(screen.getByText('Wins 2 · Draws 1 · Losses 1')).toBeInTheDocument();
         expect(screen.getByText('62.5% score rate · 4 eligible games')).toBeInTheDocument();
-      });
-
-      await waitFor(() => {
-        expect(onWeaknessCountChange).toHaveBeenCalledWith(1);
       });
     });
 
