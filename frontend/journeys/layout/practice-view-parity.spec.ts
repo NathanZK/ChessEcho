@@ -219,19 +219,11 @@ const ACTION_ENTRIES: Entry[] = [
 ];
 
 
-// What each entry still lacks, so its tests are marked test.fail() with the reason until it is built.
-// J01 "Practice" already opens the shared view, but the solving tests play the J02 queue's move, so they wait on it.
-const NOT_BUILT = 'Not built: "Practice" on a J01 card opening the J02 queue (#919, flowchart 2.1)';
-const GAPS: Record<string, { solving: string; exploration: string }> = {
-  'J01 Weakness Library Practice': { solving: NOT_BUILT, exploration: NOT_BUILT },
-};
-
 test.describe('Practice is the same from every entry point', () => {
   test.use({ viewport: VIEWPORT });
 
   for (const entry of ACTION_ENTRIES) {
     test(`${entry.name}: before and after solving`, async ({ page }) => {
-      test.fail(Boolean(GAPS[entry.name]?.solving), GAPS[entry.name]?.solving);
       await setupJourneyApiMocks(page, ACTION_MOCKS);
       await entry.open(page);
       await waitForBoard(page);
@@ -270,7 +262,6 @@ test.describe('Practice is the same from every entry point', () => {
     });
 
     test(`${entry.name}: exploring and exiting returns to the solved position`, async ({ page }) => {
-      test.fail(Boolean(GAPS[entry.name]?.exploration), GAPS[entry.name]?.exploration);
       await setupJourneyApiMocks(page, ACTION_MOCKS);
       await entry.open(page);
       await playFrom(page, BEST_MOVE[entry.name]);
@@ -299,9 +290,6 @@ test.describe('Practice is the same from every entry point', () => {
  * position has no timer.
  */
 const TYPED_IN = 'J08 Explore a position';
-// J01's queue is #919's; until then the timer tests that solve its position are marked test.fail().
-const NOT_YET_BUILT = ['J01 Weakness Library Practice'];
-const TIMER_REASON = 'Not built: the "Practice" entry on a J01 card (#919, FE-8)';
 const timerText = (page: Page) => page.locator('[data-testid="practice-sidebar-panel"]').innerText();
 
 test.describe('The practice timer is the same from every entry point', () => {
@@ -309,7 +297,6 @@ test.describe('The practice timer is the same from every entry point', () => {
 
   for (const entry of ACTION_ENTRIES) {
     const typedIn = entry.name === TYPED_IN;
-    const gap = () => (NOT_YET_BUILT.includes(entry.name) ? TIMER_REASON : undefined);
 
     test(`${entry.name}: the stopwatch ${typedIn ? 'is not shown' : 'runs by default'}`, async ({ page }) => {
       await setupJourneyApiMocks(page, ACTION_MOCKS);
@@ -324,8 +311,6 @@ test.describe('The practice timer is the same from every entry point', () => {
     });
 
     test(`${entry.name}: solving shows how long it took`, async ({ page }) => {
-      const reason = gap();
-      test.fail(Boolean(reason), reason);
       await setupJourneyApiMocks(page, ACTION_MOCKS);
       await entry.open(page);
       await playFrom(page, BEST_MOVE[entry.name]);
@@ -336,8 +321,6 @@ test.describe('The practice timer is the same from every entry point', () => {
     });
 
     test(`${entry.name}: the time is recorded with the attempt`, async ({ page }) => {
-      const reason = gap();
-      test.fail(Boolean(reason), reason);
       const bodies: Array<Record<string, unknown>> = [];
       page.on('request', (request) => {
         if (request.method() === 'POST' && /\/api\/puzzles\/(attempt|events)/.test(request.url())) {
@@ -366,8 +349,6 @@ test.describe('The practice timer is the same from every entry point', () => {
     const seconds = (text: string, label: RegExp) => Number(label.exec(text)?.[1]);
 
     test(`${entry.name}: a faster solve becomes the best time`, async ({ page }) => {
-      const reason = gap();
-      test.fail(Boolean(reason), reason);
       await setupJourneyApiMocks(page, ACTION_MOCKS);
       await page.route(COUNTS_ROUTE, counts(60_000)); // solved before, best a minute
       await entry.open(page);
@@ -388,8 +369,6 @@ test.describe('The practice timer is the same from every entry point', () => {
     });
 
     test(`${entry.name}: a slower solve keeps the earlier best time`, async ({ page }) => {
-      const reason = gap();
-      test.fail(Boolean(reason), reason);
       await setupJourneyApiMocks(page, ACTION_MOCKS);
       await page.route(COUNTS_ROUTE, counts(100)); // solved before, best 0.1 s
       await entry.open(page);

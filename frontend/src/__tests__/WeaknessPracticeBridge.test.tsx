@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { WeaknessesList } from '../components/WeaknessesList';
 import * as api from '../services/api';
@@ -11,13 +11,14 @@ vi.mock('../services/api', async (importOriginal) => {
     fetchWeaknesses: vi.fn().mockResolvedValue([]),
     fetchRecurringWeaknesses: vi.fn(),
     getClusterPositions: vi.fn(),
+    fetchPuzzles: vi.fn(),
     triggerRecurringDiscovery: vi.fn(),
     getRecurringDiscoveryJobStatus: vi.fn(),
     cancelRecurringDiscoveryJob: vi.fn(),
   };
 });
 
-describe('Thematic Weakness Clusters & Practice Bridge (#735)', () => {
+describe('Practising a weakness from the Library', () => {
   const onSelectPractice = vi.fn();
   const defaultProps = {
     accountId: 'test-account-uuid',
@@ -54,292 +55,102 @@ describe('Thematic Weakness Clusters & Practice Bridge (#735)', () => {
     vi.spyOn(api, 'fetchSimilarityPreparation').mockResolvedValue({ state: 'READY', preparedPositions: 0, totalPositions: 0 });
   });
 
-  it('triggers onSelectPractice with playable playlist when "Practice" is clicked on a cluster card', async () => {
-    vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValueOnce([mockCluster]);
-    vi.mocked(api.getClusterPositions).mockResolvedValueOnce({
-      page: 0,
-      size: 100,
-      totalElements: 1,
-      totalPages: 1,
-      hasNext: false,
-      positions: [
-        {
-          positionId: 'pos-123',
-          fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
-          playerColor: 'WHITE',
-          movePlayed: 'Bc4',
-          targetMove: 'Bb5',
-          acceptableMoves: [{ move: 'Bb5', evalLoss: 0.0 }],
-          evalLoss: 0.85,
-          mistakeSeverity: 'INACCURACY',
-          decisionTimeMs: 3200,
-          decisionSeverity: 'NO_CONCERN',
-          timeControl: 'RAPID',
-          gameId: 'game-1',
-          platformGameId: 'chesscom_1',
-          plyNumber: 5,
-          moveNumber: 3,
-        },
-      ],
-    });
+  const FEN = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+  const queued = (puzzleId: string) => ({
+    puzzleId, positionId: puzzleId, fen: FEN, playerColor: 'WHITE' as const, targetMove: 'Bb5', openingTitle: puzzleId,
+    acceptableMoves: [], movesPlayed: [], priority: 1, timesReached: 5, mistakeCount: 1, mistakeRate: 20,
+  });
+  const QUEUE = [queued('pos-1'), queued('pos-2')];
+  const position = (positionId: string): api.ClusterMemberPosition => ({
+    positionId, fen: FEN, playerColor: 'WHITE', movePlayed: 'Bc4', targetMove: 'Bb5', acceptableMoves: [], evalLoss: 0.9,
+    mistakeSeverity: 'MISTAKE', decisionTimeMs: 3200, decisionSeverity: 'NO_CONCERN', timeControl: 'RAPID', gameId: 'game-1',
+    platformGameId: 'chesscom_1', plyNumber: 5, moveNumber: 3,
+  } as api.ClusterMemberPosition);
+  const page = (positions: api.ClusterMemberPosition[], extra: object = {}) =>
+    ({ page: 0, size: 100, totalElements: positions.length, totalPages: 1, hasNext: false, positions, ...extra });
+  const NOTHING = 'No verified engine solutions available to practice for this cluster.';
 
-    render(<WeaknessesList {...defaultProps} />);
+  const open = async (props: object = {}) => {
+    vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValue([mockCluster]);
+    render(<WeaknessesList {...defaultProps} {...props} />);
+    return screen.findByRole('button', { name: /^Practice$/ });
+  };
+  const openVariations = async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: /See variations/i }));
+    return screen.findByRole('dialog');
+  };
+  const practiseVariation = async (positionId: string) => {
+    vi.mocked(api.getClusterPositions).mockResolvedValue(page([position(positionId)]));
+    const dialog = await openVariations();
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Practice position' }));
+    return dialog;
+  };
 
-    const practiceBtn = await screen.findByRole('button', { name: /^Practice$/ });
-    expect(practiceBtn).toBeInTheDocument();
-
-    fireEvent.click(practiceBtn);
-
-    await waitFor(() => {
-      expect(api.getClusterPositions).toHaveBeenCalledWith(
-        'cluster-uuid-1',
-        expect.objectContaining({ playableOnly: true, size: 100, accountId: 'test-account-uuid' })
-      );
-      expect(onSelectPractice).toHaveBeenCalledWith(
-        expect.objectContaining({
-          puzzleId: 'pos-123',
-          targetMove: 'Bb5',
-          openingTitle: 'Cluster Weakness: Move 3',
-          movesPlayed: [expect.objectContaining({ move: 'Bc4' })],
-        }),
-        expect.arrayContaining([
-          expect.objectContaining({
-            puzzleId: 'pos-123',
-            targetMove: 'Bb5',
-          }),
-        ]),
-        expect.objectContaining({
-          practisedClusterId: 'cluster-uuid-1',
-        })
-      );
-    });
+  it('asks for the queue of that weakness and starts at its first puzzle', async () => {
+    vi.mocked(api.fetchPuzzles).mockResolvedValue(QUEUE);
+    fireEvent.click(await open());
+    await waitFor(() => expect(onSelectPractice).toHaveBeenCalledWith(QUEUE[0], QUEUE, expect.objectContaining({ practisedClusterId: 'cluster-uuid-1' })));
+    expect(api.fetchPuzzles).toHaveBeenCalledWith('test-account-uuid', { clusterId: 'cluster-uuid-1' });
   });
 
-  it('pre-fetches all pages when cluster contains more than 100 positions and passes all puzzles to onSelectPractice', async () => {
-    vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValueOnce([mockCluster]);
-
-    const page0Positions = Array.from({ length: 100 }, (_, i) => ({
-      positionId: `pos-p0-${i}`,
-      fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
-      playerColor: 'WHITE' as const,
-      movePlayed: 'Bc4',
-      targetMove: 'Bb5',
-      acceptableMoves: [{ move: 'Bb5', evalLoss: 0.0 }],
-      evalLoss: 0.85,
-      mistakeSeverity: 'INACCURACY' as const,
-      decisionTimeMs: 3200,
-      decisionSeverity: 'NO_CONCERN' as const,
-      timeControl: 'RAPID',
-      gameId: `game-p0-${i}`,
-      platformGameId: `chesscom_p0_${i}`,
-      plyNumber: 5,
-      moveNumber: 3,
-    }));
-
-    const page1Positions = Array.from({ length: 20 }, (_, i) => ({
-      positionId: `pos-p1-${i}`,
-      fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
-      playerColor: 'WHITE' as const,
-      movePlayed: 'Bc4',
-      targetMove: 'Bb5',
-      acceptableMoves: [{ move: 'Bb5', evalLoss: 0.0 }],
-      evalLoss: 0.90,
-      mistakeSeverity: 'INACCURACY' as const,
-      decisionTimeMs: 2800,
-      decisionSeverity: 'NO_CONCERN' as const,
-      timeControl: 'RAPID',
-      gameId: `game-p1-${i}`,
-      platformGameId: `chesscom_p1_${i}`,
-      plyNumber: 5,
-      moveNumber: 3,
-    }));
-
-    vi.mocked(api.getClusterPositions)
-      .mockResolvedValueOnce({
-        page: 0,
-        size: 100,
-        totalElements: 120,
-        totalPages: 2,
-        hasNext: true,
-        positions: page0Positions,
-      })
-      .mockResolvedValueOnce({
-        page: 1,
-        size: 100,
-        totalElements: 120,
-        totalPages: 2,
-        hasNext: false,
-        positions: page1Positions,
-      });
-
-    render(<WeaknessesList {...defaultProps} />);
-
-    const practiceBtn = await screen.findByRole('button', { name: /^Practice$/ });
-    fireEvent.click(practiceBtn);
-
-    await waitFor(() => {
-      expect(api.getClusterPositions).toHaveBeenCalledTimes(2);
-      expect(api.getClusterPositions).toHaveBeenNthCalledWith(
-        1,
-        'cluster-uuid-1',
-        expect.objectContaining({ page: 0, size: 100, playableOnly: true })
-      );
-      expect(api.getClusterPositions).toHaveBeenNthCalledWith(
-        2,
-        'cluster-uuid-1',
-        expect.objectContaining({ page: 1, size: 100, playableOnly: true })
-      );
-
-      expect(onSelectPractice).toHaveBeenCalledWith(
-        expect.objectContaining({ puzzleId: 'pos-p0-0' }),
-        expect.any(Array),
-        expect.objectContaining({
-          practisedClusterId: 'cluster-uuid-1',
-        })
-      );
-    });
-
-    expect(onSelectPractice.mock.calls[0][1]).toHaveLength(120);
+  it('starts the queue at the variation practised and remembers the open dialog', async () => {
+    vi.mocked(api.fetchPuzzles).mockResolvedValue(QUEUE);
+    await practiseVariation('pos-2');
+    await waitFor(() => expect(onSelectPractice).toHaveBeenCalledWith(QUEUE[1], QUEUE, { practisedClusterId: 'cluster-uuid-1', openClusterId: 'cluster-uuid-1' }));
   });
 
-  it('renders inline alert when cluster contains zero playable positions', async () => {
-    vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValueOnce([mockCluster]);
-    vi.mocked(api.getClusterPositions).mockResolvedValueOnce({
-      page: 0,
-      size: 100,
-      totalElements: 0,
-      totalPages: 0,
-      hasNext: false,
-      positions: [],
-    });
-
-    render(<WeaknessesList {...defaultProps} />);
-
-    const practiceBtn = await screen.findByRole('button', { name: /^Practice$/ });
-    fireEvent.click(practiceBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText(/No verified engine solutions available to practice for this cluster/i)).toBeInTheDocument();
-      expect(onSelectPractice).not.toHaveBeenCalled();
-    });
+  it('says in the dialog that a variation missing from the queue cannot be practised', async () => {
+    vi.mocked(api.fetchPuzzles).mockResolvedValue(QUEUE);
+    const dialog = await practiseVariation('pos-gone');
+    expect(await within(dialog).findByText(NOTHING)).toBeInTheDocument();
+    expect(onSelectPractice).not.toHaveBeenCalled();
   });
 
-  it('renders inline alert when practice playlist retrieval fails', async () => {
-    vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValueOnce([mockCluster]);
-    vi.mocked(api.getClusterPositions).mockRejectedValueOnce(new Error('Network error on practice'));
-
-    render(<WeaknessesList {...defaultProps} />);
-
-    const practiceBtn = await screen.findByRole('button', { name: /^Practice$/ });
-    fireEvent.click(practiceBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Network error on practice/i)).toBeInTheDocument();
-      expect(onSelectPractice).not.toHaveBeenCalled();
-    });
+  it('does not carry the error into the next dialog opened', async () => {
+    vi.mocked(api.fetchPuzzles).mockResolvedValue(QUEUE);
+    const dialog = await practiseVariation('pos-gone');
+    await within(dialog).findByText(NOTHING);
+    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /See variations/i }));
+    expect(within(await screen.findByRole('dialog')).queryByText(NOTHING)).not.toBeInTheDocument();
   });
 
-  it('does not launch practice and displays error when page returns empty positions with hasNext=true', async () => {
-    vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValueOnce([mockCluster]);
-    vi.mocked(api.getClusterPositions).mockResolvedValueOnce({
-      page: 0,
-      size: 100,
-      totalElements: 10,
-      totalPages: 1,
-      hasNext: true,
-      positions: [],
-    });
-
-    render(<WeaknessesList {...defaultProps} />);
-
-    const practiceBtn = await screen.findByRole('button', { name: /^Practice$/ });
-    fireEvent.click(practiceBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Inconsistent pagination metadata: empty page received with hasNext=true/i)).toBeInTheDocument();
-      expect(onSelectPractice).not.toHaveBeenCalled();
-    });
+  it('drops the answer when the dialog it was asked from has been closed', async () => {
+    let answer: (queue: typeof QUEUE) => void = () => {};
+    vi.mocked(api.fetchPuzzles).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await practiseVariation('pos-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await act(async () => answer(QUEUE));
+    expect(onSelectPractice).not.toHaveBeenCalled();
   });
 
-  it('does not launch practice and displays error when later page fails in multi-page playlist', async () => {
-    vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValueOnce([mockCluster]);
-    vi.mocked(api.getClusterPositions)
-      .mockResolvedValueOnce({
-        page: 0,
-        size: 100,
-        totalElements: 120,
-        totalPages: 2,
-        hasNext: true,
-        positions: [
-          {
-            positionId: 'pos-1',
-            fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
-            playerColor: 'WHITE',
-            movePlayed: 'Bc4',
-            targetMove: 'Bb5',
-            acceptableMoves: [{ move: 'Bb5', evalLoss: 0.0 }],
-            evalLoss: 0.85,
-            mistakeSeverity: 'INACCURACY',
-            decisionTimeMs: 3200,
-            decisionSeverity: 'NO_CONCERN',
-            timeControl: 'RAPID',
-            gameId: 'game-1',
-            platformGameId: 'chesscom_1',
-            plyNumber: 5,
-            moveNumber: 3,
-          },
-        ],
-      })
-      .mockRejectedValueOnce(new Error('Network failure on page 1'));
-
-    render(<WeaknessesList {...defaultProps} />);
-
-    const practiceBtn = await screen.findByRole('button', { name: /^Practice$/ });
-    fireEvent.click(practiceBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Network failure on page 1/i)).toBeInTheDocument();
-      expect(onSelectPractice).not.toHaveBeenCalled();
-    });
+  it.each([
+    ['an empty queue', () => Promise.resolve([]), NOTHING],
+    ['a failed read', () => Promise.reject(new Error('Network error on practice')), 'Network error on practice'],
+    ['a replaced cluster', () => Promise.reject(new Error('CLUSTER_SUPERSEDED')), 'These clusters were rebuilt.'],
+  ])('does not leave the Library on %s', async (_, queue, message) => {
+    vi.mocked(api.fetchPuzzles).mockImplementation(queue);
+    fireEvent.click(await open());
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(onSelectPractice).not.toHaveBeenCalled();
   });
 
-  it('does not launch practice and displays error when pagination metadata is inconsistent with totalElements', async () => {
-    vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValueOnce([mockCluster]);
-    vi.mocked(api.getClusterPositions).mockResolvedValueOnce({
-      page: 0,
-      size: 100,
-      totalElements: 50,
-      totalPages: 1,
-      hasNext: false,
-      positions: [
-        {
-          positionId: 'pos-1',
-          fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
-          playerColor: 'WHITE',
-          movePlayed: 'Bc4',
-          targetMove: 'Bb5',
-          acceptableMoves: [{ move: 'Bb5', evalLoss: 0.0 }],
-          evalLoss: 0.85,
-          mistakeSeverity: 'INACCURACY',
-          decisionTimeMs: 3200,
-          decisionSeverity: 'NO_CONCERN',
-          timeControl: 'RAPID',
-          gameId: 'game-1',
-          platformGameId: 'chesscom_1',
-          plyNumber: 5,
-          moveNumber: 3,
-        },
-      ],
-    });
+  it('lets a guest practise by username', async () => {
+    vi.mocked(api.fetchPuzzles).mockResolvedValue(QUEUE);
+    fireEvent.click(await open({ accountId: undefined, sessionStatus: 'unauthenticated' }));
+    await waitFor(() => expect(onSelectPractice).toHaveBeenCalled());
+    expect(api.fetchPuzzles).toHaveBeenCalledWith('magnus', { clusterId: 'cluster-uuid-1' });
+  });
 
-    render(<WeaknessesList {...defaultProps} />);
-
-    const practiceBtn = await screen.findByRole('button', { name: /^Practice$/ });
-    fireEvent.click(practiceBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Incomplete playlist: retrieved 1 of 50 positions/i)).toBeInTheDocument();
-      expect(onSelectPractice).not.toHaveBeenCalled();
-    });
+  it.each([
+    ['an empty page that claims more', page([], { totalElements: 10, hasNext: true }), /empty page received with hasNext=true/],
+    ['fewer positions than the total', page([position('pos-1')], { totalElements: 50 }), /retrieved 1 of 50 positions/],
+  ])('lists no variations from %s', async (_, response, message) => {
+    vi.mocked(api.getClusterPositions).mockResolvedValue(response);
+    await openVariations();
+    expect(await screen.findByText(message)).toBeInTheDocument();
   });
 });

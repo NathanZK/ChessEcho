@@ -31,6 +31,21 @@ export interface MoveBreakdown {
   averageLoss: number;
 }
 
+export type PuzzleTag = 'LOSS' | 'DECISION_TIME';
+
+/** The cluster a queue puzzle is served under, as `GET /api/puzzles` names it. */
+export interface PuzzleWeakness {
+  clusterId: string;
+  clusterType: 'STRUCTURAL' | 'DYNAMIC';
+  /** Place among its type in the unfiltered weakness list; 1 is the most costly. */
+  rank: number;
+  /** Band of the weakness's mean mistake loss; null without a mistake. */
+  criticality: string | null;
+  /** The weakness's puzzles after filters, and this one's 1-based place among them. */
+  puzzleCount: number;
+  indexInWeakness: number;
+}
+
 export interface Puzzle {
   puzzleId: string;
   /** Where the position came from. Kept as data only: the practice view never branches on it. */
@@ -58,6 +73,9 @@ export interface Puzzle {
   evalCp?: number; // Stockfish evaluation in centipawns (e.g. +50 = +0.5 pawns)
   longDecisionContext?: LongDecisionContext;
   similarContext?: SimilarPositionContext;
+  /** Set on queue puzzles only. */
+  weakness?: PuzzleWeakness;
+  tags?: PuzzleTag[];
 }
 
 /**

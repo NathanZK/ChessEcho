@@ -221,7 +221,7 @@ describe('Weakness Library build lifecycle (#917)', () => {
   it('asks a guest to sign in for variations, without reading them', async () => {
     vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValue([cluster]);
     render(<WeaknessesList {...guest} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Practice' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'See variations' }));
 
     expect(screen.getByRole('dialog')).toHaveTextContent('Sign in to see variations.');
     expect(api.getClusterPositions).not.toHaveBeenCalled();

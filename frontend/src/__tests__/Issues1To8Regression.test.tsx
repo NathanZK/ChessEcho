@@ -294,7 +294,7 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
     expect(Number(selectElAfterNav.value)).toBe(1.5);
   });
 
-  it('NEW ISSUE 3 — Previous Puzzle button traverses backwards and wraps around 1 <- 7', async () => {
+  it('NEW ISSUE 3 — Previous Puzzle button traverses backwards and stops at the first puzzle', async () => {
     const mockPuzzles: Puzzle[] = Array.from({ length: 7 }, (_, i) => ({
       puzzleId: `p-${i + 1}`,
       fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
@@ -324,27 +324,19 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
       expect(screen.getByText('Puzzle 1')).toBeInTheDocument();
     });
 
-    // 1. Click Prev Puzzle on Puzzle 1 -> should wrap around to Puzzle 7
-    const prevBtn = () => screen.getByTitle('Previous Puzzle');
+    // The first puzzle has no way further back.
+    expect(screen.queryByTitle('Previous Puzzle')).not.toBeInTheDocument();
     await act(async () => {
-      fireEvent.click(prevBtn());
+      fireEvent.click(screen.getByTitle('Next Puzzle'));
     });
-
-    expect(screen.getByText('Puzzle 7')).toBeInTheDocument();
-
-    // 2. Click Prev Puzzle on Puzzle 7 -> should move backwards to Puzzle 6
     await act(async () => {
-      fireEvent.click(prevBtn());
+      fireEvent.click(screen.getByTitle('Next Puzzle'));
     });
+    expect(screen.getByText('Puzzle 3')).toBeInTheDocument();
 
-    expect(screen.getByText('Puzzle 6')).toBeInTheDocument();
-
-    // 3. Click Next Puzzle on Puzzle 6 -> should move forward to Puzzle 7
-    const nextBtn = () => screen.getByTitle('Next Puzzle');
     await act(async () => {
-      fireEvent.click(nextBtn());
+      fireEvent.click(screen.getByTitle('Previous Puzzle'));
     });
-
-    expect(screen.getByText('Puzzle 7')).toBeInTheDocument();
+    expect(screen.getByText('Puzzle 2')).toBeInTheDocument();
   });
 });

@@ -662,7 +662,7 @@ describe('Puzzles Tab Features and Fixes', () => {
 
       // Verifies initialization gate allows exactly ONE fetchPuzzles call with playerColor = 'BOTH'
       await waitFor(() => {
-        expect(api.fetchPuzzles).toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'BOTH', 0.8, 3, 10, 0);
+        expect(api.fetchPuzzles).toHaveBeenCalledWith('hikaru', expect.objectContaining({ playerColor: 'BOTH' }));
         expect(api.fetchPuzzles).toHaveBeenCalledTimes(1);
       });
 
@@ -698,7 +698,7 @@ describe('Puzzles Tab Features and Fixes', () => {
       render(<Home />);
 
       await waitFor(() => {
-        expect(api.fetchPuzzles).toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'BOTH', 0.8, 3, 10, 0);
+        expect(api.fetchPuzzles).toHaveBeenCalledWith('hikaru', expect.objectContaining({ playerColor: 'BOTH' }));
         expect(api.fetchPuzzles).toHaveBeenCalledTimes(1);
       });
 

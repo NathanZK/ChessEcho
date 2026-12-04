@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_MOCK_GAME,
   DEFAULT_MOCK_GAME_ANALYSIS,
+  DEFAULT_MOCK_PUZZLE_WEAKNESS,
   DEFAULT_MOCK_RECURRING_WEAKNESS,
 } from '../../journeys/fixtures/mockApi';
 
@@ -73,6 +74,10 @@ describe('journey mocks match the backend DTOs', () => {
 
   it('a recurring weakness', () => {
     expect(unexplained('RecurringWeaknessResponse', DEFAULT_MOCK_RECURRING_WEAKNESS)).toEqual([]);
+  });
+
+  it('the weakness a queue puzzle names', () => {
+    expect(unexplained('PuzzleWeakness', DEFAULT_MOCK_PUZZLE_WEAKNESS)).toEqual([]);
   });
 
   it('every PROVISIONAL field is still absent from the backend (remove the entry once the issue lands)', () => {

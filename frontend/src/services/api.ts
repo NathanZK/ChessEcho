@@ -1,5 +1,5 @@
 import { Chess } from 'chess.js';
-import { Puzzle, AcceptableMove } from '@/types/puzzle';
+import { Puzzle, AcceptableMove, type ColorFilter, type PuzzleTag, type PuzzleWeakness } from '@/types/puzzle';
 
 import { AnalyzedPly } from '../utils/gameAnalysisFilters';
 import type { EvaluationLossSeverity } from '../utils/severityNames';
@@ -811,11 +811,12 @@ export async function evaluateMove(
  * is not the expected JSON array. This mirrors the throwing convention of
  * `startImportJob`/`pollJobStatus`; a successful empty result still resolves `[]`.
  */
-async function fetchJsonArray<T>(url: string, resource: string): Promise<T[]> {
+async function fetchJsonArray<T>(url: string, resource: string, notFoundNamesError = false): Promise<T[]> {
   const response = await apiFetch(url, { credentials: 'include' });
 
   if (!response.ok) {
-    throw new Error(`Failed to load ${resource}: ${response.status}`);
+    const body = notFoundNamesError && response.status === 404 ? await response.json().catch(() => null) : null;
+    throw new Error(body?.error ?? `Failed to load ${resource}: ${response.status}`);
   }
 
   const data = await response.json();
@@ -826,25 +827,39 @@ async function fetchJsonArray<T>(url: string, resource: string): Promise<T[]> {
   return data as T[];
 }
 
-export async function fetchPuzzles(
-  username: string,
-  platform: string = 'CHESS_COM',
-  playerColor: string = 'WHITE',
-  minEvalLoss: number = 0.8,
-  minMistakeCount: number = 3,
-  limit: number = 5,
-  page: number = 0
-): Promise<Puzzle[]> {
+/** The queue's filters; omitted means all. */
+export interface PuzzleFilters {
+  playerColor?: ColorFilter;
+  clusterId?: string;
+  clusterType?: PuzzleWeakness['clusterType'];
+  /** A puzzle must carry every one. */
+  tags?: PuzzleTag[];
+  timeControl?: LongDecisionTimeControl;
+  minMistakeCount?: number;
+}
+
+// shortcut: the whole queue in one page. The server builds it all for every request anyway; page it with
+// X-Queue-Started-At if the response ever grows too large to send at once.
+const WHOLE_QUEUE = 1_000_000;
+
+/**
+ * The practice queue of an account id or a guest's username, in practice order. A replaced `clusterId` rejects with
+ * the message `CLUSTER_SUPERSEDED`.
+ */
+export async function fetchPuzzles(username: string, filters: PuzzleFilters = {}): Promise<Puzzle[]> {
   if (!username) return [];
 
-  const formattedPlatform = platform.toUpperCase();
-  const formattedColor = playerColor.toUpperCase();
-  const selector = isUuid(username)
-    ? `accountId=${encodeURIComponent(username)}`
-    : `platform=${encodeURIComponent(formattedPlatform)}&username=${encodeURIComponent(username)}`;
-  const url = `${API_BASE_URL}/puzzles?${selector}&playerColor=${encodeURIComponent(formattedColor)}&minEvalLoss=${minEvalLoss}&minMistakeCount=${minMistakeCount}&limit=${limit}&page=${page}`;
+  const params = new URLSearchParams(isUuid(username) ? { accountId: username } : { platform: 'CHESS_COM', username });
+  params.set('playerColor', filters.playerColor ?? 'BOTH');
+  if (filters.clusterId) params.set('clusterId', filters.clusterId);
+  if (filters.clusterType) params.set('clusterType', filters.clusterType);
+  for (const tag of filters.tags ?? []) params.append('tag', tag);
+  if (filters.timeControl) params.set('timeControl', filters.timeControl);
+  params.set('minMistakeCount', String(filters.minMistakeCount ?? 0));
+  params.set('limit', String(WHOLE_QUEUE));
+  params.set('page', '0');
 
-  const data = await fetchJsonArray<Puzzle>(url, 'puzzles');
+  const data = await fetchJsonArray<Puzzle>(`${API_BASE_URL}/puzzles?${params}`, 'puzzles', true);
 
   return data.map((item, idx) => {
     const fenTurn = item.fen ? item.fen.split(' ')[1] : undefined;
@@ -854,6 +869,7 @@ export async function fetchPuzzles(
     return {
       ...item,
       source: item.source || 'puzzle',
+      positionId: item.positionId ?? item.puzzleId,
       playerColor,
       openingTitle: item.openingTitle || `Weakness Position #${idx + 1}`,
       evalCp: typeof item.evalCp === 'number' ? item.evalCp : undefined,

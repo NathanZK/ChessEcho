@@ -66,6 +66,7 @@ interface PuzzleFeedbackPanelProps {
   onPreviousPuzzle?: () => void;
   /** Absent unless there is a queue to step through. */
   onNextPuzzle?: () => void;
+  nextLabel?: string;
   // Continuation & Exploration props
   isExplorationActive?: boolean;
   explorationDecisionMove?: string | null;
@@ -138,6 +139,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
   feedback,
   onPreviousPuzzle,
   onNextPuzzle,
+  nextLabel,
   isExplorationActive = false,
   explorationDecisionMove,
   onEnterExploration,
@@ -582,7 +584,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                 onClick={onNextPuzzle}
                 className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-caption rounded-xl transition shadow-lg shadow-emerald-900/50 flex items-center justify-center space-x-1.5 group cursor-pointer"
               >
-                <span>Next Puzzle</span>
+                <span>{nextLabel ?? 'Next Puzzle'}</span>
                 <span className="text-caption font-normal text-emerald-200 bg-emerald-700/60 px-1.5 py-0.5 rounded">
                   Enter ↵
                 </span>

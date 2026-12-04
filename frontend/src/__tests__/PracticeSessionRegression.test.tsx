@@ -41,7 +41,7 @@ const after = (...moves: string[]) => {
   return game.fen();
 };
 const puzzle: Puzzle = {
-  puzzleId: 'p-1', fen: START, playerColor: 'WHITE', targetMove: 'e4', openingTitle: 'Line puzzle',
+  puzzleId: 'p-1', positionId: 'p-1', fen: START, playerColor: 'WHITE', targetMove: 'e4', openingTitle: 'Line puzzle',
   acceptableMoves: [], movesPlayed: [], priority: 1, timesReached: 5, mistakeCount: 2, mistakeRate: 40,
 };
 /** After 1.e4 the line still forces one more White move: ...e5, Nf3, ...Nc6. */

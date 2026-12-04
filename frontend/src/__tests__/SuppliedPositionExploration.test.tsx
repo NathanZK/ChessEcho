@@ -332,6 +332,7 @@ describe('user-supplied position exploration', () => {
   it('restores the selected puzzle board history and feedback after Long Decisions exploration', async () => {
     const puzzle = {
       puzzleId: 'preserved-puzzle',
+      positionId: 'preserved-puzzle',
       fen: START_FEN,
       playerColor: 'WHITE' as const,
       targetMove: 'e4',

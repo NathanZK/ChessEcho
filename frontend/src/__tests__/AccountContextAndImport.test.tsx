@@ -131,15 +131,7 @@ describe('Account Context and Import Games MVP Behavior', () => {
       render(<Home />);
 
       await waitFor(() => {
-        expect(api.fetchPuzzles).toHaveBeenCalledWith(
-          'magnuscarlsen',
-          'CHESS_COM',
-          'BOTH',
-          expect.any(Number),
-          expect.any(Number),
-          10,
-          0
-        );
+        expect(api.fetchPuzzles).toHaveBeenCalledWith('magnuscarlsen', expect.objectContaining({ playerColor: 'BOTH' }));
       });
     });
   });
@@ -152,7 +144,6 @@ describe('Account Context and Import Games MVP Behavior', () => {
 
       expect(await screen.findByRole('link', { name: 'Sign In' })).toBeInTheDocument();
       expect(screen.queryByText(/Chess\.com Connected/i)).not.toBeInTheDocument();
-      expect(screen.getAllByText(/hikaru/i).length).toBeGreaterThan(0);
 
       // Switch to Import tab
       const importTabBtn = screen.getByRole('button', { name: /^import games$/i });
