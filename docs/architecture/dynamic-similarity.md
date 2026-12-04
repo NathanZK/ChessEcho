@@ -4,12 +4,22 @@
 
 The dynamic FEN similarity subsystem extends arbitrary-FEN similarity retrieval (`GET /api/positions/similar`) by combining static relational BM25 retrieval with engine-generated tactical continuations.
 
+## Query Tokens
+
+`DynamicQueryResolver` builds the query the way the corpus is built, so a position scores the same as a query and as a candidate.
+
+- A `position_continuation_artifact` that is `COMPLETED` and fully resolved under the current configuration hash is read as it is; no engine and no permit.
+- Anything else is resolved live (depth-10 nominal search plus forcing continuation) under the row's lease and saved to the shared `position` row, created for a FEN never seen (4-field canonical FEN plus `0 1`).
+- A second search for the same position waits for the lease holder, holding no permit.
+- The user-search claim ignores the retry limit, does not change the retry count and never downgrades a `COMPLETED` row.
+- A line that stays incomplete gives no tokens and is resolved again by the next search.
+
 ## Two-Stage Retrieval Pipeline
 
 1. **Stage 1: Inverted Index Retrieval & Pre-Qualification**
    - Retrieves candidates from the user's personal game corpus using `PositionInvertedIndex` and static BM25 scoring.
    - Filters candidate positions to ensure `playerColor == activeTurn`.
-   - Requires verified personal occurrences in the user's games.
+   - Requires personal occurrences whose played move lost at least an inaccuracy (0.30 pawns).
    - Clamps the pre-qualified shortlist to at most 100 candidates.
 
 2. **Stage 2: Stockfish Batch Session & Dynamic BM25 Scoring**
@@ -26,7 +36,8 @@ The dynamic FEN similarity subsystem extends arbitrary-FEN similarity retrieval 
 - `SimilarityConcurrencyManager` manages engine session capacity with an in-memory `Semaphore`.
 - Configuration: `chess.similarity.dynamic.max-concurrent-sessions` (default 2, must be >= 1).
 - Permit acquisition and release is managed strictly inside `try ... finally` in `withPermitOrFallback()`.
-- On capacity saturation, requests immediately fall back to static similarity ranking.
+- The live query and the candidate batch each take their own permit.
+- Without a permit, a query that needs the engine returns nothing with `CAPACITY_EXCEEDED`; an unchecked candidate list is returned with the same reason. Dynamic never becomes structural.
 
 ## Watchdog & Recovery Lifecycle
 
@@ -46,6 +57,7 @@ The dynamic FEN similarity subsystem extends arbitrary-FEN similarity retrieval 
   - `depth`: integer in `4..12` (default 8).
   - `multiPv`: integer in `1..5` (default 1).
 - Response exposes:
+  - `queryTokensSource` (`STORED`, `ENGINE` or `null`).
   - `candidatesEvaluated`, `shortlistedCandidatesCount`, `engineCompletedCount`.
   - `dynamicSimilarityApplied`, `fallbackReason`.
   - `queryStatus`, `queryAchievedDepth`, `queryPrincipalVariations`.

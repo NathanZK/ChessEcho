@@ -42,10 +42,12 @@ export interface BoardCardGridProps {
   loadingMessage: string;
   isLoading: boolean;
   failed: boolean;
+  failureMessage?: string;
   onRetry?: () => void;
   isEmpty: boolean;
   emptyMessage: string;
-  onClearFilters: () => void;
+  /** Offered on the empty state of a filtered list. */
+  onClearFilters?: () => void;
   hasMore: boolean;
   isLoadingMore: boolean;
   loadMoreFailed: boolean;
@@ -95,7 +97,7 @@ export function BoardCardGrid(props: BoardCardGridProps) {
   if (props.isLoading) return <StatusBanner variant="loading" message={props.loadingMessage} />;
   if (props.failed) {
     return (
-      <Panel alert message="We couldn't load your positions.">
+      <Panel alert message={props.failureMessage ?? "We couldn't load your positions."}>
         <PanelButton label="Retry" onClick={props.onRetry} />
       </Panel>
     );
@@ -103,7 +105,7 @@ export function BoardCardGrid(props: BoardCardGridProps) {
   if (props.isEmpty) {
     return (
       <Panel testId="board-grid-empty" message={props.emptyMessage}>
-        <PanelButton label="Clear filters" onClick={props.onClearFilters} />
+        {props.onClearFilters && <PanelButton label="Clear filters" onClick={props.onClearFilters} />}
       </Panel>
     );
   }

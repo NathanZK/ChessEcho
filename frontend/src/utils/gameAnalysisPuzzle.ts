@@ -10,6 +10,7 @@ export function buildMistakePracticePuzzle(
   const playerColor = derivePositionPlayerColor(ply.preMoveFen, ply.playerColor);
   return {
     puzzleId: `game-analysis-${analysis.gameId}-ply-${ply.plyNumber}`,
+    sourceGameId: analysis.gameId,
     source: 'weakness',
     fen: ply.preMoveFen,
     playerColor,

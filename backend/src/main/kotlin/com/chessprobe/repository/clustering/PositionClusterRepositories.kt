@@ -19,6 +19,27 @@ import org.springframework.data.repository.query.Param
 import java.time.Instant
 import java.util.UUID
 
+/** What a search needs to know about one stored continuation; see `findState`. */
+interface ContinuationState {
+    /** The artifact's id. */
+    val id: UUID
+
+    /** Whether the continuation is pending, completed or failed. */
+    val status: PositionContinuationStatus
+
+    /** How the forcing line ended; `null` until one has been computed. */
+    val resolutionStatus: TacticalResolutionStatus?
+
+    /** The resolved line as space-separated UCI moves; `null` until computed. */
+    val resolvedMoves: String?
+
+    /** Depth (plies) of the nominal search; `null` until computed. */
+    val achievedDepth: Int?
+
+    /** When the current worker's lease ends; `null` when no one holds it. */
+    val leaseExpiresAt: Instant?
+}
+
 /**
  * Persistence for [PositionClusterSnapshot]s, versioned per (account, [ClusterType]); the schema allows at most one
  * ACTIVE snapshot per pair.
@@ -290,6 +311,66 @@ interface PositionContinuationArtifactRepository : JpaRepository<PositionContinu
         @Param("leaseToken") leaseToken: String,
         @Param("leaseExpiresAt") leaseExpiresAt: Instant,
         @Param("maxRetries") maxRetries: Int,
+        @Param("now") now: Instant,
+    ): Int
+
+    /**
+     * The current state of the artifact for [positionId] and [configHash], or `null` if none. A projection, so it is
+     * read from the database every time and never served from a request's persistence context.
+     */
+    @Query(
+        "SELECT a.id AS id, a.status AS status, a.resolutionStatus AS resolutionStatus, a.resolvedMoves AS resolvedMoves, " +
+            "a.achievedDepth AS achievedDepth, a.leaseExpiresAt AS leaseExpiresAt " +
+            "FROM PositionContinuationArtifact a WHERE a.positionId = :positionId AND a.configHash = :configHash",
+    )
+    fun findState(
+        @Param("positionId") positionId: UUID,
+        @Param("configHash") configHash: String,
+    ): ContinuationState?
+
+    /**
+     * A user search's claim on an artifact it cannot use: leases it to [leaseToken] until [leaseExpiresAt].
+     *
+     * Succeeds (returns 1) only when the row is not COMPLETED and resolved, has no live lease, and, unless PENDING, was
+     * not written since [requestedAt] (so a result another search just saved is not computed again). The retry limit
+     * does not apply and the retry count is not changed. A COMPLETED row stays COMPLETED, so a search never lowers a
+     * preparation count; any other row becomes PENDING.
+     */
+    @Modifying
+    @Query(
+        value =
+            "UPDATE position_continuation_artifact " +
+                "SET status = CASE WHEN status = 'COMPLETED' THEN 'COMPLETED' ELSE 'PENDING' END, " +
+                "    lease_token = :leaseToken, " +
+                "    lease_expires_at = :leaseExpiresAt, " +
+                "    updated_at = :now " +
+                "WHERE position_id = :positionId " +
+                "  AND config_hash = :configHash " +
+                "  AND NOT (status = 'COMPLETED' " +
+                "           AND COALESCE(resolution_status, '') IN ('RESOLVED_QUIET', 'RESOLVED_TERMINAL')) " +
+                "  AND (lease_expires_at IS NULL OR lease_expires_at < :now) " +
+                // An expired lease means its holder died, so nothing it started will be saved.
+                "  AND (status = 'PENDING' OR lease_expires_at IS NOT NULL OR updated_at < :requestedAt)",
+        nativeQuery = true,
+    )
+    fun claimForQuery(
+        @Param("positionId") positionId: UUID,
+        @Param("configHash") configHash: String,
+        @Param("leaseToken") leaseToken: String,
+        @Param("leaseExpiresAt") leaseExpiresAt: Instant,
+        @Param("requestedAt") requestedAt: Instant,
+        @Param("now") now: Instant,
+    ): Int
+
+    /** Releases the lease [leaseToken] holds on artifact [id], changing nothing else; returns 0 when it was lost. */
+    @Modifying
+    @Query(
+        "UPDATE PositionContinuationArtifact a SET a.leaseToken = NULL, a.leaseExpiresAt = NULL, a.updatedAt = :now " +
+            "WHERE a.id = :id AND a.leaseToken = :leaseToken",
+    )
+    fun releaseLease(
+        @Param("id") id: UUID,
+        @Param("leaseToken") leaseToken: String,
         @Param("now") now: Instant,
     ): Int
 

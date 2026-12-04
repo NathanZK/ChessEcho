@@ -17,7 +17,7 @@ export function useKeptList(activeTab: TabValue, mainRef: React.RefObject<HTMLEl
     setPracticeOpeners((tabs) => (tabs.includes(tab) ? tabs : [...tabs, tab]));
   }, []);
   /** The position Similar Positions was asked about, and the page that asked: its one way back. */
-  const [similarLink, setSimilarLink] = useState<{ fen: string; from: ListTab | 'puzzles' } | null>(null);
+  const [similarLink, setSimilarLink] = useState<{ fen: string; excludeGameId?: string; from: ListTab | 'puzzles'; visit: number } | null>(null);
 
   // Restore the list's scroll offset when returning to it.
   React.useLayoutEffect(() => {
@@ -38,15 +38,17 @@ export function useKeptList(activeTab: TabValue, mainRef: React.RefObject<HTMLEl
     setKeptList(tab);
   };
 
-  const findSimilar = (from: ListTab | 'puzzles', fen: string) => {
+  const findSimilar = (from: ListTab | 'puzzles', fen: string, excludeGameId?: string) => {
     // The practice view keeps its own state, so only a list page needs holding; a list already held stays held.
     if (from !== 'puzzles') keepList(from);
-    setSimilarLink({ fen, from });
+    const link = { fen, excludeGameId, from, visit: Date.now() };
+    setSimilarLink(link);
     // Similar Positions opens at its top, where its way back is.
     if (mainRef.current) mainRef.current.scrollTop = 0;
     activeTabStore.set('similar-positions');
     // The entry remembers who asked, so going back to it later shows that page's way back again.
-    window.history.pushState({ similarLink: { fen, from } }, '', `#similar-positions?${new URLSearchParams({ fen })}`);
+    const query = new URLSearchParams({ fen, ...(excludeGameId ? { excludeGameId } : {}) });
+    window.history.pushState({ similarLink: link }, '', `#similar-positions?${query}`);
   };
 
   React.useEffect(() => {

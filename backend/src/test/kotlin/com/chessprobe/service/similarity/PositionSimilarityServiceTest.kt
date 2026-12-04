@@ -68,6 +68,7 @@ class PositionSimilarityServiceTest {
                 dynamicCache = dynamicCache,
                 personalDynamicCorpusProvider = personalDynamicCorpusProvider,
                 engineAnalysisRepository = engineAnalysisRepository,
+                queryResolver = org.mockito.kotlin.mock(),
             )
     }
 

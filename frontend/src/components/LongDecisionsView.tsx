@@ -20,7 +20,7 @@ interface LongDecisionsViewProps {
   onRetryAccountLoad?: () => void;
   onNavigateImport?: () => void;
   onExplorePosition?: (occurrence: LongDecisionOccurrence) => boolean | void;
-  onFindSimilar?: (fen: string) => void;
+  onFindSimilar?: (fen: string, excludeGameId?: string) => void;
 }
 
 const PAGE_SIZE = 20;

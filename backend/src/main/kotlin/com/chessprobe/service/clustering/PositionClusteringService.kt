@@ -76,6 +76,10 @@ class PositionClusteringService(
 
     /** Snapshot statuses whose clusters and assignments are served; any other snapshot reads as empty. */
     companion object {
+        /** Black to move after 1. e4 or 1. d4: book replies that would pile up as an opening "weakness" (#829). */
+        private val OPENING_REPLY_PLACEMENTS =
+            setOf("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR", "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR")
+
         private val COMPLETED_STATUSES =
             setOf(
                 PositionClusterSnapshotStatus.ACTIVE,
@@ -161,7 +165,7 @@ class PositionClusteringService(
                 when (clusterType) {
                     ClusterType.STRUCTURAL -> corpusProvider.loadPersonalPositions(account)
                     ClusterType.DYNAMIC -> dynamicCorpusProvider.loadPersonalDynamicPositions(account)
-                }
+                }.filterNot { it.canonicalFen.substringBefore(" ") in OPENING_REPLY_PLACEMENTS }
             if (positions.isEmpty()) {
                 txTemplate.execute {
                     publishEmptySnapshot(snapshot.id, accountId, promoteToActive)

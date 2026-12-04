@@ -55,8 +55,10 @@ export type PracticePuzzlesViewProps = {
   onWeaknessCountChange?: (count: number) => void;
   /** Leaves practice for the page that opened it. */
   onReturnToTab?: (tab: TabType) => void;
-  /** Opens Similar Positions for the position on the board. */
-  onFindSimilar?: (fen: string) => void;
+  /** Opens Similar Positions for the position on the board, leaving out the game it came from. */
+  onFindSimilar?: (fen: string, excludeGameId?: string) => void;
+  /** A linked "Explore a position" to restore once, given only after the account has settled (F151). */
+  restoredExploration?: { fen: string; from: TabType } | null;
 };
 
 /** One opened position. Its key is new every time the position is opened, which is what starts it over. */
@@ -69,7 +71,13 @@ type Opened = {
 };
 
 /** Practice another page started. `opener` is the page it goes back to; `practiceKey` names its history entry. */
-type OneOff = Opened & { practiceKey: string; opener: TabType | null; list: Puzzle[] };
+type OneOff = Opened & {
+  practiceKey: string;
+  opener: TabType | null;
+  list: Puzzle[];
+  /** Restored from the link: history may hold nothing to go back to, so the way back opens the page. */
+  restored?: boolean;
+};
 
 const turnOf = (fen: string) => (fen.split(' ')[1] === 'b' ? 'BLACK' : 'WHITE');
 
@@ -770,6 +778,7 @@ export function PracticePuzzlesView({
   onWeaknessCountChange,
   onReturnToTab,
   onFindSimilar,
+  restoredExploration,
 }: PracticePuzzlesViewProps) {
   const [puzzlesList, setPuzzlesList] = useState<Puzzle[]>([]);
   /** The Practice Puzzles queue's open position. */
@@ -865,7 +874,10 @@ export function PracticePuzzlesView({
   }, [nextKey]);
 
   const openOneOff = React.useCallback(
-    (puzzle: Puzzle, from: { opener: TabType | null; list?: Puzzle[]; index?: number; sanHistory?: string[]; historyStartFen?: string }) => {
+    (
+      puzzle: Puzzle,
+      from: { opener: TabType | null; list?: Puzzle[]; index?: number; sanHistory?: string[]; historyStartFen?: string; restored?: boolean }
+    ) => {
       const practiceKey = nextKey('practice');
       setOneOff({
         key: practiceKey,
@@ -876,6 +888,7 @@ export function PracticePuzzlesView({
         opener: from.opener === 'puzzles' ? null : from.opener,
         sanHistory: from.sanHistory,
         historyStartFen: from.historyStartFen,
+        restored: from.restored,
       });
       onNavigateTab('puzzles');
       window.history.replaceState({ ...window.history.state, practiceKey }, '');
@@ -884,7 +897,7 @@ export function PracticePuzzlesView({
   );
 
   const handleExplorePosition = React.useCallback(
-    (position: PositionExplorationStart, originatingTab?: TabType): boolean => {
+    (position: PositionExplorationStart, originatingTab?: TabType, restored?: boolean): boolean => {
       if (!isLegalFen(position.fen)) return false;
       const puzzle = singlePosition(`supplied-position-${openCountRef.current + 1}`, position.fen, {
         source: 'supplied',
@@ -893,14 +906,25 @@ export function PracticePuzzlesView({
         openingTitle: 'Custom Position',
         prompt: 'best move in this position.',
       });
-      openOneOff(puzzle, {
-        opener: originatingTab ?? null,
-        sanHistory: position.sanHistory,
-        historyStartFen: position.historyStartFen,
-      });
+      // A second "Explore a position" replaces the first and keeps the way back to where the first was opened (F152).
+      const replaced = originatingTab === 'puzzles' && oneOff?.puzzle.typedIn ? oneOff : null;
+      const open = () =>
+        openOneOff(puzzle, {
+          opener: replaced ? replaced.opener : (originatingTab ?? null),
+          restored: replaced ? replaced.restored : restored,
+          sanHistory: position.sanHistory,
+          historyStartFen: position.historyStartFen,
+        });
+      if (replaced && window.history.state?.dialog) {
+        // The dialog's history entry is taken out first, so the new position takes the old one's place.
+        window.addEventListener('popstate', open, { once: true });
+        window.history.back();
+      } else {
+        open();
+      }
       return true;
     },
-    [openOneOff]
+    [openOneOff, oneOff]
   );
 
   const handleLongDecisionExplore = React.useCallback(
@@ -919,6 +943,7 @@ export function PracticePuzzlesView({
       };
       const puzzle = singlePosition(`decision-${occurrence?.id ?? openCountRef.current + 1}`, fen, {
         source: 'long-decision',
+        sourceGameId: occurrence?.gameId,
         positionId: occurrence?.positionId,
         eyebrow: 'Decision Timing',
         openingTitle: 'Key game moment',
@@ -1010,6 +1035,29 @@ export function PracticePuzzlesView({
     handleSimilarPositionsExplore,
     invalidatePuzzleRequests,
   ]);
+
+  const restoredRef = React.useRef(false);
+
+  // The explored position is carried in the link, so a reload restores it (F151).
+  React.useEffect(() => {
+    // Until the link has been restored it must not be rewritten.
+    if ((restoredExploration && !restoredRef.current) || hidden || !window.location.hash.startsWith('#puzzles')) return;
+    const link = oneOff?.puzzle.typedIn
+      ? `#puzzles?${new URLSearchParams({ fen: oneOff.puzzle.fen, from: oneOff.opener ?? 'puzzles' })}`
+      : '#puzzles';
+    // Only the entry's own mark is passed on: with Next's marks it would not record the address and would undo it.
+    if (window.location.hash !== link) {
+      window.history.replaceState({ practiceKey: window.history.state?.practiceKey }, '', link);
+    }
+  }, [hidden, oneOff, restoredExploration]);
+
+  React.useEffect(() => {
+    if (restoredRef.current || !restoredExploration) return;
+    restoredRef.current = true;
+    // The person may have gone elsewhere while the account loaded.
+    if (!window.location.hash.startsWith('#puzzles')) return;
+    queueMicrotask(() => handleExplorePosition({ fen: restoredExploration.fen, sanHistory: [] }, restoredExploration.from, true));
+  }, [restoredExploration, handleExplorePosition]);
 
   const [trackedUsername, setTrackedUsername] = useState<{ value?: string } | null>(null);
   if (!trackedUsername || trackedUsername.value !== activeUsername) {
@@ -1140,7 +1188,7 @@ export function PracticePuzzlesView({
   const findSimilar = (fen: string) => {
     setParked(oneOff);
     setOneOff(null);
-    onFindSimilar?.(fen);
+    onFindSimilar?.(fen, shown?.puzzle.sourceGameId);
   };
 
   let queueStatus: 'loading' | 'error' | 'empty' | null = null;
@@ -1224,7 +1272,9 @@ export function PracticePuzzlesView({
               covered={!isOneOff && queueStatus !== null}
               ready={shownReady}
               backLabel={opener ? TAB_NAMES[opener] : null}
-              onBack={() => opener && onReturnToTab?.(opener)}
+              onBack={() => {
+                if (opener) (isOneOff && oneOff.restored ? onNavigateTab : onReturnToTab)?.(opener);
+              }}
               queueLabel={hasQueue ? `Puzzle ${opened.index + 1} of ${list.length}` : null}
               onPreviousPuzzle={hasQueue ? () => step(-1) : undefined}
               onNextPuzzle={hasQueue ? () => step(1) : undefined}

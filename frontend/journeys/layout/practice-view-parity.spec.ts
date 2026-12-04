@@ -56,7 +56,7 @@ const ENTRIES: Entry[] = [
     open: async (page) => {
       await page.goto('/#similar-positions', { waitUntil: 'domcontentloaded' });
       await page.getByRole('button', { name: 'Sicilian Defense' }).click();
-      await page.getByRole('button', { name: /Explore this position/i }).click();
+      await page.getByRole('button', { name: 'Practice', exact: true }).click();
     },
   },
   {
@@ -66,7 +66,7 @@ const ENTRIES: Entry[] = [
       await page.getByRole('button', { name: /Explore \/ Tools/i }).click();
       await page.getByRole('menuitem', { name: /Explore a position/i }).click();
       await page.locator('#position-fen').fill(DEFAULT_MOCK_PUZZLE.fen);
-      await page.getByRole('button', { name: /Continue from FEN/i }).click();
+      await page.getByRole('button', { name: 'Continue' }).click();
     },
   },
   {

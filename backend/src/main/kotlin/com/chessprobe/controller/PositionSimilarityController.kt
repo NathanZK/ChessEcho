@@ -13,6 +13,7 @@ import com.chessprobe.service.auth.AuthenticatedPrincipal
 import com.chessprobe.service.auth.UnauthenticatedException
 import com.chessprobe.service.similarity.FenPositionValidator
 import com.chessprobe.service.similarity.PositionSimilarityService
+import com.chessprobe.service.similarity.SimilarPositionMatch
 import com.chessprobe.service.similarity.SimilarPositionsResult
 import com.chessprobe.web.OptionalAuthenticatedPrincipal
 import com.chessprobe.web.SessionAuthenticationFilter
@@ -38,7 +39,8 @@ class PositionSimilarityController(
      *
      * Signed-in callers must pass an [accountId] they are connected to (403 otherwise, 404 if unknown;
      * passing [username] gives 400 `ACCOUNT_SELECTION_REQUIRED`). Guests must pass a Chess.com [username]
-     * instead (401 with [accountId], 404 if unknown). [limit] is clamped to 1..100.
+     * instead (401 with [accountId], 404 if unknown). [limit] is clamped to 1..100. [includeQueryPosition] makes a
+     * `STRUCTURAL` search list [fen]'s own position first when the account has played it.
      *
      * 400 `VALIDATION_ERROR` for an invalid FEN or mode, negative [minScore], [depth] outside 4..12,
      * [multiPv] outside 1..5, [maxPositionsPerGame] < 1, [alpha] outside [0.0, 1.0], or neither selector.
@@ -57,6 +59,7 @@ class PositionSimilarityController(
         @RequestParam(required = false) excludeGameId: UUID?,
         @RequestParam(defaultValue = "1") maxPositionsPerGame: Int,
         @RequestParam(defaultValue = "0.60") alpha: Double,
+        @RequestParam(defaultValue = "false") includeQueryPosition: Boolean,
         @OptionalAuthenticatedPrincipal
         @RequestAttribute(name = SessionAuthenticationFilter.PRINCIPAL_ATTRIBUTE, required = false)
         principal: AuthenticatedPrincipal?,
@@ -93,6 +96,7 @@ class PositionSimilarityController(
                 alpha = alpha,
                 maxPositionsPerGame = maxPositionsPerGame,
                 excludeGameId = excludeGameId,
+                includeQueryPosition = includeQueryPosition,
             )
 
         return toResponse(result)
@@ -146,46 +150,48 @@ class PositionSimilarityController(
                         achievedDepth = pv.achievedDepth,
                     )
                 },
-            results =
-                result.results.map { match ->
-                    SimilarPositionResult(
-                        rank = match.rank,
-                        score = match.score,
-                        staticScore = match.staticScore,
-                        dynamicScore = match.dynamicScore,
-                        positionId = match.positionId,
-                        fen = match.fen,
-                        canonicalFen = match.canonicalFen,
-                        searchStatus = match.searchStatus?.name,
-                        achievedDepth = match.achievedDepth,
-                        principalVariations =
-                            match.principalVariations.map { pv ->
-                                PrincipalVariationDto(
-                                    rank = pv.rank,
-                                    moves = pv.moves,
-                                    achievedDepth = pv.achievedDepth,
-                                )
-                            },
-                        occurrences =
-                            match.occurrences.map { occ ->
-                                SimilarPositionOccurrenceDto(
-                                    id = occ.id,
-                                    platformGameId = occ.platformGameId,
-                                    playedMove = occ.playedMove,
-                                    plyNumber = occ.plyNumber,
-                                    playerColor = occ.playerColor,
-                                    playedAt = occ.playedAt,
-                                    opponentUsername = occ.opponentUsername,
-                                    timeControl = occ.timeControl,
-                                    gameResult = occ.gameResult,
-                                    chessComUrl = occ.chessComUrl,
-                                )
-                            },
-                    )
-                },
+            results = result.results.map { toResult(it) },
             mode = result.mode,
             preparationState = result.preparation?.state?.name,
             preparedPositions = result.preparation?.preparedPositions,
             totalPositions = result.preparation?.totalPositions,
+            queryTokensSource = result.queryTokensSource,
+        )
+
+    private fun toResult(match: SimilarPositionMatch): SimilarPositionResult =
+        SimilarPositionResult(
+            rank = match.rank,
+            score = match.score,
+            staticScore = match.staticScore,
+            dynamicScore = match.dynamicScore,
+            positionId = match.positionId,
+            fen = match.fen,
+            canonicalFen = match.canonicalFen,
+            searchStatus = match.searchStatus?.name,
+            achievedDepth = match.achievedDepth,
+            principalVariations =
+                match.principalVariations.map { pv ->
+                    PrincipalVariationDto(
+                        rank = pv.rank,
+                        moves = pv.moves,
+                        achievedDepth = pv.achievedDepth,
+                    )
+                },
+            timesReached = match.timesReached,
+            occurrences =
+                match.occurrences.map { occ ->
+                    SimilarPositionOccurrenceDto(
+                        id = occ.id,
+                        platformGameId = occ.platformGameId,
+                        playedMove = occ.playedMove,
+                        plyNumber = occ.plyNumber,
+                        playerColor = occ.playerColor,
+                        playedAt = occ.playedAt,
+                        opponentUsername = occ.opponentUsername,
+                        timeControl = occ.timeControl,
+                        gameResult = occ.gameResult,
+                        chessComUrl = occ.chessComUrl,
+                    )
+                },
         )
 }

@@ -1,5 +1,6 @@
 import { AccountSummary, JobStatusResponse } from '../services/api';
 import type { DecisionSeverityCategory } from './severityNames';
+import { parseFenInput } from './positionImport';
 
 type Listener = () => void;
 
@@ -130,7 +131,7 @@ const RETIRED_KEYS = [
   'chessprobe_active_tab',
 ];
 
-const isTab = (value: string | null): value is TabValue =>
+export const isTab = (value: string | null): value is TabValue =>
   value === 'puzzles' ||
   value === 'weaknesses' ||
   value === 'weakness-analysis' ||
@@ -144,6 +145,16 @@ const readHashTab = (): TabValue | null => {
   // A link may carry parameters after the tab ("#similar-positions?fen=…").
   const hash = window.location.hash.replace('#', '').split('?')[0];
   return isTab(hash) ? hash : null;
+};
+
+/** The explored position a `#puzzles?fen=…&from=…` link carries, or null when there is none that can be played. */
+export const readExplorationLink = (): { fen: string; from: TabValue } | null => {
+  if (typeof window === 'undefined') return null;
+  const [tab, query] = window.location.hash.slice(1).split('?');
+  const params = new URLSearchParams(query);
+  const parsed = tab === 'puzzles' ? parseFenInput(params.get('fen') ?? '') : null;
+  const from = params.get('from');
+  return parsed?.ok ? { fen: parsed.fen, from: isTab(from) ? from : DEFAULT_TAB } : null;
 };
 
 /** The tab the app opens on when the address names none. The last tab is not stored. */
@@ -358,3 +369,13 @@ export const gameAnalysisReturnStore = createStore<GameAnalysisReturnSnapshot | 
 });
 
 export const DEFAULT_SIMILARITY_ALPHA = 0.6;
+
+/** The results menu of Similar Positions; the choice is remembered, also across sign-out (PO-DEC-17). */
+export const SIMILAR_COUNTS = [10, 20];
+const SIMILAR_COUNT_KEY = 'chessecho_similar_count';
+
+export const similarCountStore = createStore<number>({
+  read: () => SIMILAR_COUNTS.find((count) => String(count) === window.localStorage.getItem(SIMILAR_COUNT_KEY)) ?? SIMILAR_COUNTS[0],
+  fallback: () => SIMILAR_COUNTS[0],
+  persist: (value) => window.localStorage.setItem(SIMILAR_COUNT_KEY, String(value)),
+});

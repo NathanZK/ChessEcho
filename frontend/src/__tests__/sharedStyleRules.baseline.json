@@ -5,9 +5,6 @@
   "components/ChessBoardArea.tsx": {
     "source branch": 1
   },
-  "components/ExplorePositionModal.tsx": {
-    "own position input": 2
-  },
   "components/GameAnalysisMoveDetail.tsx": {
     "own board import": 1
   },
@@ -22,12 +19,5 @@
   },
   "components/PracticePuzzlesView.tsx": {
     "own card markup": 2
-  },
-  "components/SimilarPositionCard.tsx": {
-    "own board import": 1
-  },
-  "components/SimilarPositionsView.tsx": {
-    "own card markup": 2,
-    "own position input": 1
   }
 }

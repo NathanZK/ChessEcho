@@ -186,6 +186,28 @@ Representative tests:
 and
 [`LongDecisionsView.test.tsx`](../../frontend/src/__tests__/LongDecisionsView.test.tsx).
 
+## Position input, Explore a position and Similar Positions
+
+`components/PositionInput.tsx` (with `usePositionInput`) is the only FEN and PGN
+input: sample chips, preview board and editor, side to move and the plain
+messages of `utils/positionImport.ts`. `ExplorePositionModal` and
+`SimilarPositionsView` both use it.
+
+The position travels in the link: `#puzzles?fen=…&from=<tab>` for an explored
+position and `#similar-positions?fen=…[&excludeGameId=…]` for a search, so a
+reload restores it once the account has settled. A restored exploration's way
+back opens the page, since history may hold nothing before it. Both links are
+written with `history.replaceState` carrying only the entry's own mark
+(`practiceKey`, `similarLink`): given Next's state, Next would not record the
+address and would write the old one back. Sign-out strips them. A search from a
+practice position taken from a game leaves that game out (`sourceGameId`).
+
+`useSimilarSearch` keeps the newest answer only. A change of account clears the
+results, the typed position and the link. `SimilarResults` says what happened:
+engine unavailable, matches unchecked, games still being prepared
+(`useSimilarityPreparation`, Dynamic only), failed or nothing found. Results are
+shared `BoardCard`s, with `OccurrenceList` for "Show all n times".
+
 ## Exact-Position Analysis and position progress
 
 ```mermaid

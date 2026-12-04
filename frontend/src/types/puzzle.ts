@@ -37,6 +37,8 @@ export interface Puzzle {
   source?: PuzzleSource;
   /** The stored position row, when there is one. Without it the position is identified by `fen` and `playerColor`. */
   positionId?: string;
+  /** The game the position was taken from; left out of its own similar positions. */
+  sourceGameId?: string;
   /** Typed in by the user: it has no timer and does not feed scheduling. */
   typedIn?: boolean;
   /** The small line above the heading, and the sentence shown before the first move. */

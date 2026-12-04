@@ -424,6 +424,7 @@ export type DecisionSeverity = 'NO_CONCERN' | 'MINOR' | 'SIGNIFICANT' | 'CRITICA
 
 export interface LongDecisionOccurrence {
   id: string;
+  gameId?: string;
   positionId: string;
   fen: string;
   playerColor: 'WHITE' | 'BLACK';
@@ -1173,6 +1174,12 @@ export interface SimilarPositionsResponse {
   queryStatus: string | null;
   queryAchievedDepth: number;
   queryPrincipalVariations: PrincipalVariationDto[];
+  /** Where a Dynamic search's query tokens came from; null for Structural or when the engine did not answer. */
+  queryTokensSource?: 'STORED' | 'ENGINE' | null;
+  /** How far the account's games were prepared when a Dynamic search read them; RUNNING means a partial answer. */
+  preparationState?: SimilarityPreparation['state'] | null;
+  preparedPositions?: number | null;
+  totalPositions?: number | null;
   results: SimilarPositionResult[];
 }
 
@@ -1188,6 +1195,8 @@ export interface SimilarPositionResult {
   achievedDepth: number;
   principalVariations: PrincipalVariationDto[];
   occurrences: SimilarPositionOccurrenceDto[];
+  /** Every time the account reached this position with this colour; `occurrences` may list fewer. */
+  timesReached?: number;
 }
 
 export interface SimilarPositionOccurrenceDto {
@@ -1215,6 +1224,8 @@ export async function fetchSimilarPositions(params: {
   mode?: 'STRUCTURAL' | 'DYNAMIC';
   alpha?: number;
   maxPositionsPerGame?: number;
+  /** Structural only: list the searched position itself first when the account has played it. */
+  includeQueryPosition?: boolean;
 }): Promise<SimilarPositionsResponse> {
   const queryParams = new URLSearchParams();
   queryParams.set('fen', params.fen);
@@ -1226,6 +1237,7 @@ export async function fetchSimilarPositions(params: {
   if (params.depth !== undefined) queryParams.set('depth', params.depth.toString());
   if (params.multiPv !== undefined) queryParams.set('multiPv', params.multiPv.toString());
   if (params.mode) queryParams.set('mode', params.mode);
+  if (params.includeQueryPosition) queryParams.set('includeQueryPosition', 'true');
   if (params.alpha !== undefined) queryParams.set('alpha', params.alpha.toString());
   if (params.maxPositionsPerGame !== undefined) queryParams.set('maxPositionsPerGame', params.maxPositionsPerGame.toString());
 

@@ -2,6 +2,7 @@ package com.chessprobe.service.similarity
 
 import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.EngineAnalysis
+import com.chessprobe.domain.MoveEvaluation
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.SimilarityRetrievalMode
 import com.chessprobe.domain.continuation.ContinuationResult
@@ -10,8 +11,6 @@ import com.chessprobe.domain.continuation.SearchStatus
 import com.chessprobe.repository.EngineAnalysisRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.service.BatchContinuationResult
-import com.chessprobe.service.EngineCandidate
-import com.chessprobe.service.EvalScore
 import com.chessprobe.service.GameOutcomeNormalizer
 import com.chessprobe.service.PgnHeaderTagReader
 import com.chessprobe.service.StockfishService
@@ -23,6 +22,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.kotlin.any
@@ -50,6 +50,94 @@ class PositionSimilarityServiceDynamicTest {
     private val dynamicCache = DynamicSimilarityCache()
     private val personalDynamicCorpusProvider: PersonalDynamicCorpusProvider = mock()
     private val engineAnalysisRepository: EngineAnalysisRepository = mock()
+    private val queryResolver: DynamicQueryResolver = mock()
+
+    private fun queryResolves(
+        fen: String,
+        move: String,
+    ) {
+        val tokens = dynamicScorer.extractDynamicTokens(fen, listOf(move))
+        whenever(queryResolver.resolve(fen)).thenReturn(QueryTokens(tokens, listOf(move), 10, QueryTokensSource.STORED))
+    }
+
+    /** An analysis of position [posId] in which each of [losses]' moves lost that many pawns (`null`: not evaluated). */
+    private fun analysis(
+        posId: UUID,
+        vararg losses: Pair<String, Double?>,
+        depth: Int = 10,
+        bestMove: String? = null,
+    ): EngineAnalysis {
+        val analysis =
+            EngineAnalysis(position = Position(id = posId, fen = candidateFen1, hash = "hash-$posId"), depth = depth, bestMove = bestMove)
+        losses.forEach { (move, loss) ->
+            if (loss != null) analysis.moveEvaluations.add(MoveEvaluation(engineAnalysis = analysis, move = move, evalLossFromBest = loss))
+        }
+        return analysis
+    }
+
+    private fun analyses(vararg analyses: EngineAnalysis) {
+        whenever(engineAnalysisRepository.findByPositionIdInWithMoveEvaluations(any())).thenReturn(analyses.toList())
+    }
+
+    @Test
+    fun `dynamic matches keep only the times the move was an inaccuracy or worse`() {
+        val posId = UUID.randomUUID()
+        queryResolves(queryFen, "e2e4")
+        whenever(personalDynamicCorpusProvider.loadPersonalDynamicPositions(account)).thenReturn(
+            listOf(
+                PositionDocument(
+                    positionId = posId,
+                    fen = candidateFen1,
+                    canonicalFen = PositionDocument.canonicalizeFen(candidateFen1),
+                    sideToMove = "w",
+                    terms = dynamicScorer.extractDynamicTokens(queryFen, listOf("e2e4")),
+                ),
+            ),
+        )
+        val occurrences =
+            listOf("best", "small", "unevaluated", "inaccuracy", "blunder").map { move ->
+                createTestOccurrence(account, createTestGame(account), posId, candidateFen1, "WHITE", move, 1)
+            }
+        whenever(occurrenceRepository.findAllByChessAccountIdAndPositionIdIn(eq(account.id), any())).thenReturn(occurrences)
+        analyses(analysis(posId, "best" to 0.0, "small" to 0.29, "unevaluated" to null, "inaccuracy" to 0.30, "blunder" to 2.0))
+
+        val result = service.findSimilarPositions(queryFen = queryFen, account = account, mode = SimilarityRetrievalMode.DYNAMIC)
+
+        assertEquals(
+            listOf("inaccuracy", "blunder"),
+            result.results
+                .single()
+                .occurrences
+                .map { it.playedMove },
+        )
+        assertEquals(5, result.results.single().timesReached, "every time the position was reached, not only the mistakes")
+    }
+
+    @Test
+    fun `an analysis read that fails is an error, not an empty result`() {
+        val posId = UUID.randomUUID()
+        queryResolves(queryFen, "e2e4")
+        whenever(personalDynamicCorpusProvider.loadPersonalDynamicPositions(account)).thenReturn(
+            listOf(
+                PositionDocument(
+                    positionId = posId,
+                    fen = candidateFen1,
+                    canonicalFen = PositionDocument.canonicalizeFen(candidateFen1),
+                    sideToMove = "w",
+                    terms = dynamicScorer.extractDynamicTokens(queryFen, listOf("e2e4")),
+                ),
+            ),
+        )
+        whenever(engineAnalysisRepository.findByPositionIdInWithMoveEvaluations(any())).thenThrow(IllegalStateException("db down"))
+
+        assertThrows<IllegalStateException> {
+            service.findSimilarPositions(queryFen = queryFen, account = account, mode = SimilarityRetrievalMode.DYNAMIC)
+        }
+    }
+
+    private fun queryFails(reason: String) {
+        whenever(queryResolver.resolve(queryFen)).thenReturn(QueryTokens(fallbackReason = reason))
+    }
 
     private lateinit var service: PositionSimilarityService
 
@@ -60,6 +148,10 @@ class PositionSimilarityServiceDynamicTest {
 
     @BeforeEach
     fun setUp() {
+        // By default every move these tests play is a recorded mistake, with no cached best line.
+        whenever(engineAnalysisRepository.findByPositionIdInWithMoveEvaluations(any())).thenAnswer { invocation ->
+            invocation.getArgument<Collection<UUID>>(0).map { analysis(it, "e4" to 1.0, "c5" to 1.0, "e6" to 1.0) }
+        }
         whenever(stockfishService.batchResolveContinuations(any(), any(), any(), anyOrNull())).thenAnswer { invocation ->
             val candsArg = invocation.getArgument<List<Pair<UUID, String>>>(1)
             BatchContinuationResult(
@@ -101,11 +193,12 @@ class PositionSimilarityServiceDynamicTest {
                 dynamicCache = dynamicCache,
                 personalDynamicCorpusProvider = personalDynamicCorpusProvider,
                 engineAnalysisRepository = engineAnalysisRepository,
+                queryResolver = queryResolver,
             )
     }
 
     @Test
-    fun `dynamic mode invokes Stockfish at D10 MultiPV 1, retrieves from DynamicSimilarityCache and qualifies candidates`() {
+    fun `dynamic mode takes the query tokens from the resolver, retrieves from DynamicSimilarityCache and qualifies candidates`() {
         val posId = UUID.randomUUID()
         val dynTokens = dynamicScorer.extractDynamicTokens(queryFen, listOf("g1f3"))
         val dynDoc =
@@ -119,8 +212,7 @@ class PositionSimilarityServiceDynamicTest {
         whenever(personalDynamicCorpusProvider.loadPersonalDynamicPositions(account))
             .thenReturn(listOf(dynDoc))
 
-        whenever(stockfishService.analyzeMultiPv(eq(queryFen), eq(16), eq(1)))
-            .thenReturn(listOf(EngineCandidate(move = "g1f3", score = EvalScore(cp = 50, mate = null))))
+        queryResolves(queryFen, "g1f3")
 
         val game = createTestGame(account)
         val occ = createTestOccurrence(account, game, posId, candidateFen1, playerColor = "WHITE", movePlayed = "e4", plyNumber = 1)
@@ -140,7 +232,7 @@ class PositionSimilarityServiceDynamicTest {
         assertEquals(posId, result.results[0].positionId)
         assertEquals(1, result.results[0].rank)
         assertTrue(result.results[0].dynamicScore > 0.0)
-        verify(stockfishService).analyzeMultiPv(eq(queryFen), eq(16), eq(1))
+        verify(queryResolver).resolve(queryFen)
         verify(personalDynamicCorpusProvider).loadPersonalDynamicPositions(account)
     }
 
@@ -159,8 +251,7 @@ class PositionSimilarityServiceDynamicTest {
         whenever(personalDynamicCorpusProvider.loadPersonalDynamicPositions(account))
             .thenReturn(listOf(dynDoc1))
 
-        whenever(stockfishService.analyzeMultiPv(eq(queryFen), eq(16), eq(1)))
-            .thenReturn(listOf(EngineCandidate(move = "e2e4", score = EvalScore(cp = 50, mate = null))))
+        queryResolves(queryFen, "e2e4")
 
         val game = createTestGame(account)
         val occ1 = createTestOccurrence(account, game, posId1, candidateFen1, playerColor = "BLACK", movePlayed = "c5", plyNumber = 3)
@@ -193,8 +284,7 @@ class PositionSimilarityServiceDynamicTest {
         whenever(personalDynamicCorpusProvider.loadPersonalDynamicPositions(account))
             .thenReturn(listOf(dynDoc1))
 
-        whenever(stockfishService.analyzeMultiPv(eq(queryFen), eq(16), eq(1)))
-            .thenReturn(listOf(EngineCandidate(move = "e2e4", score = EvalScore(cp = 50, mate = null))))
+        queryResolves(queryFen, "e2e4")
 
         whenever(occurrenceRepository.findAllByChessAccountIdAndPositionIdIn(eq(account.id), any()))
             .thenReturn(emptyList())
@@ -212,8 +302,7 @@ class PositionSimilarityServiceDynamicTest {
 
     @Test
     fun `dynamic mode engine failure returns clean fallbackReason without running structural search`() {
-        whenever(stockfishService.analyzeMultiPv(eq(queryFen), any(), eq(1)))
-            .thenThrow(RuntimeException("Stockfish process crashed"))
+        queryFails("ENGINE_FAILED")
 
         val result =
             service.findSimilarPositions(
@@ -231,44 +320,15 @@ class PositionSimilarityServiceDynamicTest {
     }
 
     @Test
-    fun `dynamic mode concurrency capacity exceeded returns clean fallbackReason without structural fallback`() {
-        val saturatingManager = SimilarityConcurrencyManager(maxConcurrentSessions = 1)
-        val constrainedService =
-            PositionSimilarityService(
-                corpusProvider = corpusProvider,
-                occurrenceRepository = occurrenceRepository,
-                tokenExtractor = tokenExtractor,
-                scorer = scorer,
-                urlBuilder = urlBuilder,
-                validator = validator,
-                cache = cache,
-                stockfishService = stockfishService,
-                concurrencyManager = saturatingManager,
-                dynamicScorer = dynamicScorer,
-                gameOutcomeNormalizer = gameOutcomeNormalizer,
-                dynamicCache = dynamicCache,
-                personalDynamicCorpusProvider = personalDynamicCorpusProvider,
-                engineAnalysisRepository = engineAnalysisRepository,
-            )
+    fun `dynamic mode with no permit for the query returns the reason without reading the corpus`() {
+        queryFails("CAPACITY_EXCEEDED")
 
-        saturatingManager.withPermitOrFallback(
-            onPermitAcquired = {
-                val result =
-                    constrainedService.findSimilarPositions(
-                        queryFen = queryFen,
-                        account = account,
-                        mode = SimilarityRetrievalMode.DYNAMIC,
-                    )
+        val result = service.findSimilarPositions(queryFen = queryFen, account = account, mode = SimilarityRetrievalMode.DYNAMIC)
 
-                assertEquals("DYNAMIC", result.mode)
-                assertTrue(result.dynamicSimilarityApplied)
-                assertEquals("CAPACITY_EXCEEDED", result.fallbackReason)
-                assertTrue(result.results.isEmpty())
-                verifyNoInteractions(stockfishService)
-                verifyNoInteractions(corpusProvider)
-            },
-            onCapacityExceeded = { error("Should acquire first permit") },
-        )
+        assertEquals("CAPACITY_EXCEEDED", result.fallbackReason)
+        assertTrue(result.results.isEmpty())
+        verifyNoInteractions(stockfishService)
+        verifyNoInteractions(corpusProvider)
     }
 
     @Test
@@ -286,22 +346,14 @@ class PositionSimilarityServiceDynamicTest {
         whenever(personalDynamicCorpusProvider.loadPersonalDynamicPositions(account))
             .thenReturn(listOf(dynDoc))
 
-        whenever(stockfishService.analyzeMultiPv(eq(queryFen), eq(16), eq(1)))
-            .thenReturn(listOf(EngineCandidate(move = "e2e4", score = EvalScore(cp = 50, mate = null))))
+        queryResolves(queryFen, "e2e4")
 
         val game = createTestGame(account)
         val occ = createTestOccurrence(account, game, posId, candidateFen1, playerColor = "WHITE", movePlayed = "e4", plyNumber = 1)
         whenever(occurrenceRepository.findAllByChessAccountIdAndPositionIdIn(eq(account.id), any()))
             .thenReturn(listOf(occ))
 
-        val cachedAnalysis =
-            EngineAnalysis(
-                position = Position(id = posId, fen = candidateFen1, hash = "hash-$posId"),
-                depth = 16,
-                bestMove = "g1f3",
-            )
-        whenever(engineAnalysisRepository.findByPositionIdInWithMoveEvaluations(setOf(posId)))
-            .thenReturn(listOf(cachedAnalysis))
+        analyses(analysis(posId, "e4" to 1.0, depth = 16, bestMove = "g1f3"))
 
         val result =
             service.findSimilarPositions(
@@ -332,16 +384,12 @@ class PositionSimilarityServiceDynamicTest {
         whenever(personalDynamicCorpusProvider.loadPersonalDynamicPositions(account))
             .thenReturn(listOf(dynDoc))
 
-        whenever(stockfishService.analyzeMultiPv(eq(queryFen), eq(16), eq(1)))
-            .thenReturn(listOf(EngineCandidate(move = "e2e4", score = EvalScore(cp = 50, mate = null))))
+        queryResolves(queryFen, "e2e4")
 
         val game = createTestGame(account)
         val occ = createTestOccurrence(account, game, posId, candidateFen1, playerColor = "WHITE", movePlayed = "e4", plyNumber = 1)
         whenever(occurrenceRepository.findAllByChessAccountIdAndPositionIdIn(eq(account.id), any()))
             .thenReturn(listOf(occ))
-
-        whenever(engineAnalysisRepository.findByPositionIdInWithMoveEvaluations(setOf(posId)))
-            .thenReturn(emptyList())
 
         whenever(stockfishService.batchResolveContinuations(eq(queryFen), any(), any(), anyOrNull())).thenReturn(
             BatchContinuationResult(
@@ -385,16 +433,12 @@ class PositionSimilarityServiceDynamicTest {
         whenever(personalDynamicCorpusProvider.loadPersonalDynamicPositions(account))
             .thenReturn(listOf(dynDoc))
 
-        whenever(stockfishService.analyzeMultiPv(eq(queryFen), eq(16), eq(1)))
-            .thenReturn(listOf(EngineCandidate(move = "e2e4", score = EvalScore(cp = 50, mate = null))))
+        queryResolves(queryFen, "e2e4")
 
         val game = createTestGame(account)
         val occ = createTestOccurrence(account, game, posId, candidateFen1, playerColor = "WHITE", movePlayed = "e4", plyNumber = 1)
         whenever(occurrenceRepository.findAllByChessAccountIdAndPositionIdIn(eq(account.id), any()))
             .thenReturn(listOf(occ))
-
-        whenever(engineAnalysisRepository.findByPositionIdInWithMoveEvaluations(setOf(posId)))
-            .thenReturn(emptyList())
 
         service.findSimilarPositions(
             queryFen = queryFen,
@@ -402,14 +446,14 @@ class PositionSimilarityServiceDynamicTest {
             mode = SimilarityRetrievalMode.DYNAMIC,
         )
 
-        verify(stockfishService, times(1)).analyzeMultiPv(eq(queryFen), eq(16), eq(1))
+        verify(queryResolver, times(1)).resolve(queryFen)
         verify(stockfishService).batchResolveContinuations(
             eq(queryFen),
             eq(listOf(posId to dynDoc.canonicalFen)),
             any(),
             check { continuation ->
                 assertEquals(SearchStatus.COMPLETED, continuation?.status)
-                assertEquals(16, continuation?.achievedDepth)
+                assertEquals(10, continuation?.achievedDepth)
                 assertEquals(listOf("e2e4"), continuation?.principalVariations?.firstOrNull()?.moves)
             },
         )
@@ -430,16 +474,12 @@ class PositionSimilarityServiceDynamicTest {
         whenever(personalDynamicCorpusProvider.loadPersonalDynamicPositions(account))
             .thenReturn(listOf(dynDoc))
 
-        whenever(stockfishService.analyzeMultiPv(eq(queryFen), eq(16), eq(1)))
-            .thenReturn(listOf(EngineCandidate(move = "e2e4", score = EvalScore(cp = 50, mate = null))))
+        queryResolves(queryFen, "e2e4")
 
         val game = createTestGame(account)
         val occ = createTestOccurrence(account, game, posId, candidateFen1, playerColor = "WHITE", movePlayed = "e4", plyNumber = 1)
         whenever(occurrenceRepository.findAllByChessAccountIdAndPositionIdIn(eq(account.id), any()))
             .thenReturn(listOf(occ))
-
-        whenever(engineAnalysisRepository.findByPositionIdInWithMoveEvaluations(setOf(posId)))
-            .thenReturn(emptyList())
 
         whenever(stockfishService.batchResolveContinuations(eq(queryFen), any(), any(), anyOrNull())).thenReturn(
             BatchContinuationResult(
@@ -482,8 +522,7 @@ class PositionSimilarityServiceDynamicTest {
         whenever(personalDynamicCorpusProvider.loadPersonalDynamicPositions(account))
             .thenReturn(listOf(dynDoc))
 
-        whenever(stockfishService.analyzeMultiPv(eq(testFen), eq(16), eq(1)))
-            .thenReturn(listOf(EngineCandidate(move = "e6", score = EvalScore(cp = 50, mate = null))))
+        queryResolves(testFen, "e6")
 
         val game = createTestGame(account)
         val occ = createTestOccurrence(account, game, posId, candidateFen1, playerColor = "BLACK", movePlayed = "e6", plyNumber = 2)
@@ -542,8 +581,7 @@ class PositionSimilarityServiceDynamicTest {
         whenever(personalDynamicCorpusProvider.loadPersonalDynamicPositions(account))
             .thenReturn(listOf(dynDoc))
 
-        whenever(stockfishService.analyzeMultiPv(eq(queryFen), eq(16), eq(1)))
-            .thenReturn(listOf(EngineCandidate(move = "g1f3", score = EvalScore(cp = 50, mate = null))))
+        queryResolves(queryFen, "g1f3")
 
         val game = createTestGame(account)
         val occ = createTestOccurrence(account, game, posId, candidateFen1, playerColor = "WHITE", movePlayed = "e4", plyNumber = 1)

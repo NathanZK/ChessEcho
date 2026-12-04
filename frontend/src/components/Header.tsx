@@ -50,6 +50,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
   const [isMobileToolsOpen, setIsMobileToolsOpen] = useState(false);
   const toolsDropdownRef = useRef<HTMLDivElement | null>(null);
+  const toolsButtonRef = useRef<HTMLButtonElement | null>(null);
   const mobileToolsDropdownRef = useRef<HTMLDivElement | null>(null);
   const closeExplorePosition = useDialogHistory(isExplorePositionOpen, () => setIsExplorePositionOpen(false));
 
@@ -180,6 +181,7 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Secondary Tools Dropdown */}
             <div className="relative h-full flex items-center" ref={toolsDropdownRef}>
               <button
+                ref={toolsButtonRef}
                 type="button"
                 aria-haspopup="true"
                 aria-expanded={isToolsMenuOpen}
@@ -471,7 +473,10 @@ export const Header: React.FC<HeaderProps> = ({
 
       {isExplorePositionOpen && (
         <ExplorePositionModal
-          onClose={closeExplorePosition}
+          onClose={() => {
+            closeExplorePosition();
+            toolsButtonRef.current?.focus();
+          }}
           onSubmit={(position) => {
             onExplorePosition?.(position);
             setIsExplorePositionOpen(false);
