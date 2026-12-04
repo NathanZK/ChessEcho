@@ -341,7 +341,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                   onClick={() => onTimerModeChange?.(option.key)}
                   className={`px-2 py-0.5 text-caption font-bold rounded-lg transition cursor-pointer ${
                     timerMode === option.key
-                      ? 'bg-emerald-600 text-white shadow-sm'
+                      ? 'bg-emerald-700 text-white shadow-sm'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -377,7 +377,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
               <Timer className="w-3.5 h-3.5" />
               <span>{formatTimerMs(timerElapsedMs)}</span>
               {timerMode === 'COUNTDOWN' && (
-                <span className="text-slate-500 font-sans font-normal text-caption">
+                <span className="text-slate-400 font-sans font-normal text-caption">
                   / {formatTimerMs(timerAllowedMs)}
                 </span>
               )}
@@ -582,10 +582,10 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
               )}
               <button
                 onClick={onNextPuzzle}
-                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-caption rounded-xl transition shadow-lg shadow-emerald-900/50 flex items-center justify-center space-x-1.5 group cursor-pointer"
+                className="flex-1 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-caption rounded-xl transition shadow-lg shadow-emerald-900/50 flex items-center justify-center space-x-1.5 group cursor-pointer"
               >
                 <span>{nextLabel ?? 'Next Puzzle'}</span>
-                <span className="text-caption font-normal text-emerald-200 bg-emerald-700/60 px-1.5 py-0.5 rounded">
+                <span className="text-caption font-normal text-white bg-emerald-800 px-1.5 py-0.5 rounded">
                   Enter ↵
                 </span>
                 <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition" />
@@ -744,7 +744,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
               </button>
             </div>
           )}
-          <p className="mt-1 text-caption text-slate-500">Your submitted answers to this puzzle.</p>
+          <p className="mt-1 text-caption text-slate-400">Your submitted answers to this puzzle.</p>
           {attemptRecording && <p className="mt-2 text-caption text-slate-400">Recording your answer...</p>}
           {pendingAttempts.map((attempt, index) => (
             <div key={attempt.id} className="mt-2 flex items-center justify-between gap-2 text-caption">

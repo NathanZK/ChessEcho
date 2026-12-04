@@ -756,6 +756,15 @@ function PracticeSession({
         </>
       }
     >
+      {(isEvaluatingMove || lineExploration.isMoveEvaluationPending) && (
+        // Laid over the board's top edge, so the board does not move while a move is judged.
+        <div className="relative z-10 h-0 !mt-0">
+          <p role="status" className="absolute left-1/2 top-2 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-high px-3 py-1.5 text-caption font-semibold text-on-surface shadow-lg">
+            <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+            Evaluating…
+          </p>
+        </div>
+      )}
       <ChessBoardArea
         key={boardKey}
         puzzleId={opened.key}
@@ -808,7 +817,7 @@ function PracticeSession({
       />
 
       {/* Keyboard Shortcuts Micro-Bar */}
-      <div className="flex flex-wrap items-center justify-between text-caption text-on-surface-variant/70 border-t border-outline-variant/60 pt-2 px-1">
+      <div className="flex flex-wrap items-center justify-between text-caption text-on-surface-variant border-t border-outline-variant/60 pt-2 px-1">
         <span>&larr; Prev Move &bull; &rarr; Next Move &bull; X Flip{onNextPuzzle && <> &bull; &crarr; {nextLabel ?? 'Next Puzzle'}</>}</span>
         <span className="hidden sm:inline text-primary/80">&bull; Interactive analysis mode active</span>
       </div>

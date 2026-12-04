@@ -48,6 +48,15 @@ export async function api<T = unknown>(page: Page, method: 'GET' | 'POST', path:
   return { status: response.status(), data: data as T };
 }
 
+/** Reads the API from inside the page, so the mocked run answers it too (`api` goes around `page.route`). */
+export async function read<T>(page: Page, path: string): Promise<T> {
+  return page.evaluate(async (url) => {
+    const response = await fetch(url, { credentials: 'include' });
+    if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+    return response.json();
+  }, `${API_BASE}${path}`) as Promise<T>;
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function until<T>(label: string, timeoutMs: number, probe: () => Promise<T | undefined>): Promise<T> {
@@ -141,9 +150,47 @@ async function waitForPreparation(page: Page, accountId: string): Promise<void> 
   });
 }
 
+type ClusterMembers = { positions: { positionId: string }[]; hasNext: boolean };
+
+/** Rebuilds the account's clusters from scratch and describes the result by type and member positions only. */
+async function rebuiltShape(page: Page, accountId: string): Promise<string[]> {
+  const started = await api<{ jobId: string }>(page, 'POST', '/weaknesses/recurring/discover', { accountId, rebuild: true });
+  expect(started.status, 'start a rebuild').toBe(202);
+  const job = await until('the rebuild to finish', 60_000, async () => {
+    const polled = await api<{ status: string; warningMessage?: string | null }>(page, 'GET', `/weaknesses/recurring/jobs/${started.data.jobId}`);
+    return ['COMPLETED', 'FAILED', 'CANCELLED'].includes(polled.data.status) ? polled.data : undefined;
+  });
+  expect(job.status, 'rebuild job').toBe('COMPLETED');
+  expect(job.warningMessage ?? null, 'rebuild warning').toBeNull();
+  const clusters = (await api<Cluster[]>(page, 'GET', `/weaknesses/recurring?accountId=${accountId}`)).data;
+  populated(clusters, 'rebuilt clusters');
+  expect(new Set(clusters.map((c) => c.clusterType)), 'rebuilt cluster types').toEqual(new Set(['STRUCTURAL', 'DYNAMIC']));
+  // Every member is read before the next rebuild supersedes these clusters.
+  const shape: string[] = [];
+  for (const cluster of clusters) {
+    const members: string[] = [];
+    for (let index = 0, more = true; more; index += 1) {
+      const answer = await api<ClusterMembers>(page, 'GET', `/weaknesses/recurring/${cluster.clusterId}/positions?accountId=${accountId}&size=100&page=${index}`);
+      expect(answer.status, 'cluster positions').toBe(200);
+      members.push(...answer.data.positions.map((p) => p.positionId));
+      more = answer.data.hasNext;
+    }
+    populated(members, 'cluster members');
+    shape.push(`${cluster.clusterType}: ${members.sort().join(',')}`);
+  }
+  return shape.sort();
+}
+
+/** Two builds of the same fixture give the same types, counts per type and members per cluster (#911, AC1). */
+export async function expectDeterministicBuilds(page: Page): Promise<void> {
+  const accounts = (await api<Account[]>(page, 'GET', '/accounts')).data;
+  populated(accounts, 'accounts');
+  const first = await rebuiltShape(page, accounts[0].id);
+  expect(await rebuiltShape(page, accounts[0].id), 'a second build of the same games').toEqual(first);
+}
+
 /** Builds clusters until both types are populated: stored continuations for the Dynamic type arrive in the background. */
 async function buildClusters(page: Page, accountId: string): Promise<Cluster[]> {
-  await waitForPreparation(page, accountId);
   let seen = 'no build finished';
   try {
     return await until('both cluster types to be populated', 60_000, async () => {
@@ -170,8 +217,9 @@ async function buildClusters(page: Page, accountId: string): Promise<Cluster[]> 
   }
 }
 
-export type Stage = 'signedIn' | 'connected' | 'imported' | 'analysed' | 'clustered';
-const ORDER: Stage[] = ['signedIn', 'connected', 'imported', 'analysed', 'clustered'];
+/** `prepared`: analysed, with the stored continuations ready, so a build gives both types. */
+export type Stage = 'signedIn' | 'connected' | 'imported' | 'analysed' | 'prepared' | 'clustered';
+const ORDER: Stage[] = ['signedIn', 'connected', 'imported', 'analysed', 'prepared', 'clustered'];
 
 /**
  * Brings the journey to the state its happy path starts from.
@@ -192,6 +240,8 @@ export async function prepare(page: Page, upTo: Stage, mocks: HappyMocks = {}): 
   await importGames(page, account);
   if (!reach('analysed')) return;
   await analyseGames(page, account.id);
+  if (!reach('prepared')) return;
+  await waitForPreparation(page, account.id);
   if (!reach('clustered')) return;
   const clusters = await buildClusters(page, account.id);
   populated(clusters, 'clusters of both types');

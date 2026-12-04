@@ -248,7 +248,7 @@ export const LineExplorationWorkbench: React.FC<LineExplorationWorkbenchProps> =
                     type="button"
                     onClick={() => onExplorationPlayModeChange('CHESSPROBE')}
                     className={`px-2 py-0.5 text-caption font-bold rounded transition cursor-pointer ${
-                      explorationPlayMode === 'CHESSPROBE' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+                      explorationPlayMode === 'CHESSPROBE' ? 'bg-emerald-700 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
                     vs ChessProbe
@@ -434,7 +434,7 @@ export const LineExplorationWorkbench: React.FC<LineExplorationWorkbenchProps> =
                                   aria-label={`Candidate move ${index + 1}`}
                                   placeholder="e.g. Nf3"
                                   disabled={isChallengeLoading}
-                                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-caption text-slate-200 focus:outline-none focus:border-purple-500 placeholder:text-slate-600"
+                                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-caption text-slate-200 focus:outline-none focus:border-purple-500 placeholder:text-slate-400"
                                   autoComplete="off"
                                 />
                               ))}
@@ -586,7 +586,7 @@ export const LineExplorationWorkbench: React.FC<LineExplorationWorkbenchProps> =
 
                       {lastContinuationCandidates.candidates.length > 1 && (
                         <div className="pt-1 space-y-1.5">
-                          <div className="text-caption font-semibold text-slate-500 uppercase tracking-wider">Alternative responses</div>
+                          <div className="text-caption font-semibold text-slate-400 uppercase tracking-wider">Alternative responses</div>
                           <div className="flex flex-col space-y-1.5">
                             {lastContinuationCandidates.candidates.filter(c => c.move !== lastContinuationCandidates.selected.move).map(alt => (
                               // The whole row picks the reply; the button inside keeps it reachable by keyboard.

@@ -47,7 +47,7 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
           <button
             type="button"
             onClick={action.onClick}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-xl text-body transition cursor-pointer"
+            className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-medium rounded-xl text-body transition cursor-pointer"
           >
             {action.label}
           </button>

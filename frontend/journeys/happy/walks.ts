@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { playSanMove } from '../support/practiceDom';
-import { E2E_USERNAME, REAL, observe, observeWhere, populated } from '../support/journeyEnv';
+import { E2E_USERNAME, REAL, observe, observeWhere, populated, read } from '../support/journeyEnv';
 
 /*
  * The happy path of each journey that the real backend also runs (issue #911). One function per tab, called by
@@ -10,12 +10,22 @@ import { E2E_USERNAME, REAL, observe, observeWhere, populated } from '../support
  */
 
 type Account = { id: string; platform: string; username: string };
-type Job = { status: string; gamesImported: number; gamesSkipped: number };
-type Game = { id: string; whiteUsername: string; blackUsername: string; result?: string | null; pgn: string };
+type Job = { status: string; gamesImported: number; gamesSkipped: number; fromDate?: string | null; toDate?: string | null };
+type Game = {
+  id: string;
+  platformGameId: string;
+  whiteUsername: string;
+  blackUsername: string;
+  result?: string | null;
+  pgn: string;
+  playedAt?: string | null;
+  analysisStatus?: string;
+};
 type GamePage = { content: Game[]; totalElements: number };
-type Ply = { movePlayed: string; playerColor: string; evalLoss?: number | null };
-type GameAnalysis = { analysisStatus: string; blackUsername: string; plies: Ply[] };
+type Ply = { plyNumber: number; movePlayed: string; playerColor: string; evalLoss?: number | null };
+type GameAnalysis = { gameId: string; analysisStatus: string; blackUsername: string; plies: Ply[] };
 type Cluster = { clusterId: string; clusterType: 'STRUCTURAL' | 'DYNAMIC' };
+type Members = { positions: { positionId: string }[]; hasNext: boolean };
 type Puzzle = { puzzleId: string; fen: string; targetMove: string };
 
 /** A mistake is a loss of at least this many pawns (J04, flowchart: Mistake 0.80). */
@@ -44,6 +54,19 @@ export async function walkImport(page: Page): Promise<void> {
   expect(job.status, 'import job').toBe('COMPLETED');
   expect(job.gamesImported + job.gamesSkipped, 'games imported').toBeGreaterThan(0);
   await expect(page.getByText('Import finished')).toBeVisible();
+  for (const [label, count] of [['Imported', job.gamesImported], ['Already imported', job.gamesSkipped]] as const) {
+    const tile = page.getByText(label, { exact: true }).locator('..');
+    await expect(tile.locator('[data-mono]'), `${label} on the page`).toHaveText(count.toLocaleString('en-US'));
+  }
+  const stored = await read<GamePage>(page, `/games?accountId=${account.id}`);
+  populated(stored.content, 'games the backend lists');
+  expect(stored.totalElements, 'every listed game is in this one page').toBe(stored.content.length);
+  // The job counts the games of its period; the account may also hold older ones from an earlier import.
+  const inPeriod = stored.content.filter((game) => {
+    const month = (game.playedAt ?? '').slice(0, 7);
+    return (!job.fromDate || month >= job.fromDate.slice(0, 7)) && (!job.toDate || month <= job.toDate.slice(0, 7));
+  });
+  expect(inPeriod.length, 'games the backend lists for the period, as counted by the page').toBe(job.gamesImported + job.gamesSkipped);
 
   // 4. The one next step, and the connected account as fixed text (flowchart 2.5).
   await expect(page.getByRole('button', { name: 'Fetch weaknesses' })).toBeVisible();
@@ -59,12 +82,18 @@ export async function walkMyGames(page: Page): Promise<void> {
   // 1. The list is populated, and the page shows what the backend returned.
   const games = (await listed).data;
   populated(games.content, 'games');
-  expect(games.totalElements, 'the backend total').toBeGreaterThanOrEqual(games.content.length);
-  await expect(page.getByText(games.content[0].blackUsername).first()).toBeVisible();
+  // The archive fits one page, so the cards are the backend's whole total.
+  expect(games.totalElements, 'the backend total').toBe(games.content.length);
 
   // 2. Every game is a shared board card, and the result is the account's own, as the backend sent it (#889).
   const cards = page.locator('[data-testid="board-card"]');
   await expect(cards).toHaveCount(games.content.length);
+  for (const [index, game] of games.content.entries()) {
+    await expect(cards.nth(index)).toContainText(`${game.whiteUsername} vs ${game.blackUsername}`);
+    const gameNumber = game.platformGameId.match(/(\d+)\D*$/)?.[1];
+    expect(gameNumber, 'the stored game url names a game').toBeTruthy();
+    await expect(cards.nth(index).getByRole('link', { name: 'View game' })).toHaveAttribute('href', new RegExp(`/${gameNumber}(\\D|$)`));
+  }
   await expect(page.getByText(/Stockfish/i)).toHaveCount(0);
   const first = games.content[0];
   if (first.result) {
@@ -92,14 +121,39 @@ export async function walkMyGames(page: Page): Promise<void> {
       { timeout: 120_000 }
     )
     .then(async (r) => (await r.json()) as GameAnalysis);
-  await page.getByRole('button', { name: /^(Analyze|View analysis|Continue analysis)$/ }).first().click();
+  // A game the backend has not fully analysed (as on a new database) makes the page ask for its analysis; one already
+  // analysed, or in the queue, is only viewed.
+  const starts = !['ANALYZED', 'WAITING', 'IN_PROGRESS'].includes(first.analysisStatus ?? '');
+  const requested = starts
+    ? page.waitForRequest((r) => r.url().endsWith(`/api/games/${first.id}/analyze`) && r.method() === 'POST')
+    : undefined;
+  const action = starts ? /^(Analyze|Continue analysis)$/ : /^View analysis$/;
+  await cards.first().getByRole('button', { name: action }).click();
+  await requested;
   await expect(page.getByText('Qualifying Mistake Moves')).toBeVisible();
   const analysis = await analysed;
   populated(analysis.plies, 'analysed moves');
   const side = analysis.blackUsername.toLowerCase() === E2E_USERNAME ? 'BLACK' : 'WHITE';
   const mistakes = analysis.plies.filter((p) => p.playerColor === side && (p.evalLoss ?? 0) >= MISTAKE_LOSS);
   populated(mistakes, 'your mistakes in the analysed game');
-  await expect(page.getByText(mistakes[0].movePlayed).first()).toBeVisible();
+  const stored = await read<GameAnalysis>(page, `/games/${analysis.gameId}/analysis`);
+  expect(stored.plies.filter((p) => p.playerColor === side && (p.evalLoss ?? 0) >= MISTAKE_LOSS)).toEqual(mistakes);
+  const listedMoves = page.locator('[data-testid="analysis-ply"]');
+  await expect(listedMoves).toHaveCount(mistakes.length);
+  for (const [index, mistake] of mistakes.entries()) {
+    await expect(listedMoves.nth(index)).toContainText(`#${mistake.plyNumber} ${mistake.movePlayed}`);
+  }
+
+  // 4. A reload keeps the state: the card says what the backend now stores for that game.
+  const relisted = observe<GamePage>(page, /\/api\/games(\?.*)?$/);
+  await page.goto('about:blank');
+  await page.goto('/#game-analysis', { waitUntil: 'domcontentloaded' });
+  const after = (await relisted).data.content;
+  const index = after.findIndex((g) => g.id === analysis.gameId);
+  expect(index, 'the analysed game is still listed').toBeGreaterThanOrEqual(0);
+  if (REAL) expect(after[index].analysisStatus).toBe('ANALYZED');
+  const offered = after[index].analysisStatus === 'ANALYZED' ? 'View analysis' : 'Analyze';
+  await expect(cards.nth(index).getByRole('button', { name: offered, exact: true })).toBeVisible();
 }
 
 /**
@@ -107,19 +161,50 @@ export async function walkMyGames(page: Page): Promise<void> {
  * opens, and Practice opens the queue scoped to the weakness. Starts signed in with clusters built.
  */
 export async function walkLibrary(page: Page): Promise<void> {
-  const listed = observe<Cluster[]>(page, /\/api\/weaknesses\/recurring\?/);
+  let listed: Promise<{ data: Cluster[] }> = observe<Cluster[]>(page, /\/api\/weaknesses\/recurring\?/);
+  const freshness = observe<{ built: boolean }>(page, /\/api\/weaknesses\/recurring\/freshness/);
   await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: /Recurring Weakness Library/i })).toBeVisible();
 
-  // 1. One list, both types, populated, one card for each cluster the backend returned.
+  // 1. Build the clusters from the page when none exist yet. Clusters belong to the Chess.com account, so a
+  // second run on one database finds them built and the page offers no build.
+  if (!(await freshness).data.built) {
+    await listed;
+    const finished = observeWhere<Job>(page, /\/api\/weaknesses\/recurring\/jobs\/[^/?]+$/, (job) =>
+      ['COMPLETED', 'FAILED', 'CANCELLED'].includes(job.status)
+    );
+    listed = observeWhere<Cluster[]>(page, /\/api\/weaknesses\/recurring\?/, (list) => list.length > 0).then((data) => ({ data }));
+    await page.getByRole('button', { name: 'Build clusters' }).click();
+    expect((await finished).status, 'cluster build job').toBe('COMPLETED');
+  }
+
+  // 2. One list, both types, populated, one card for each cluster the backend returned, in its order.
   const clusters = (await listed).data;
   populated(clusters, 'clusters');
   expect(new Set(clusters.map((c) => c.clusterType)), 'cluster types in the list').toEqual(new Set(['STRUCTURAL', 'DYNAMIC']));
-  await expect(page.locator('[data-testid="weakness-cluster-card"]')).toHaveCount(clusters.length);
+  const clusterCards = page.locator('[data-testid="weakness-cluster-card"]');
+  await expect(clusterCards).toHaveCount(clusters.length);
+  expect(await clusterCards.evaluateAll((els) => els.map((el) => el.getAttribute('data-cluster-id')))).toEqual(
+    clusters.map((c) => c.clusterId)
+  );
 
-  // 2. Practice sends the cluster id, so the queue is the weakness's own.
+  // 3. The variations are the backend's positions for that cluster.
+  const members = observe<Members>(page, new RegExp(`/api/weaknesses/recurring/${clusters[0].clusterId}/positions`));
+  await clusterCards.first().getByRole('button', { name: /See variations/i }).click();
+  const { positions, hasNext } = (await members).data;
+  populated(positions, 'cluster positions');
+  expect(hasNext, 'the cluster fits one page').toBe(false);
+  const variations = page.getByRole('dialog').locator('[data-variation-id]');
+  await expect(variations).toHaveCount(positions.length);
+  expect(await variations.evaluateAll((els) => els.map((el) => el.getAttribute('data-variation-id')))).toEqual(
+    positions.map((p) => p.positionId)
+  );
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // 4. Practice sends the cluster id, so the queue is the weakness's own.
   const scoped = page.waitForRequest((r) => /\/api\/puzzles\?/.test(r.url()) && r.url().includes(`clusterId=${clusters[0].clusterId}`));
-  await page.locator('[data-testid="weakness-cluster-card"]').first().getByRole('button', { name: /^Practice$/ }).click();
+  await clusterCards.first().getByRole('button', { name: /^Practice$/ }).click();
   await scoped;
 }
 
@@ -139,6 +224,7 @@ export async function walkPractice(page: Page): Promise<void> {
   await expect(page.getByText(/(Structural|Dynamic) weakness \d+/)).toBeVisible();
   await expect(page.getByText(/Stockfish|depth \d+/i)).toHaveCount(0);
   const solvedBefore = (await before).data.solvedCount;
+  expect(solvedBefore, 'a new user has solved nothing').toBe(0);
 
   // 2. Play the target move: the backend accepts it and its solved count goes up by one.
   const after = observeWhere<{ solvedCount: number }>(

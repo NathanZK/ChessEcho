@@ -101,7 +101,7 @@ export function usePositionInput(initialFen = '') {
 
 export type PositionInputState = ReturnType<typeof usePositionInput>;
 
-const BOX = 'w-full rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-body text-on-surface placeholder:text-on-surface-variant/60 focus:border-primary focus:outline-none';
+const BOX = 'w-full rounded-xl border border-outline-variant bg-surface-container-lowest p-3 text-body text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none';
 const CHIP = 'rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 text-caption text-on-surface-variant hover:text-on-surface hover:border-primary/50 cursor-pointer';
 const toggleClass = (pressed: boolean) =>
   `rounded-lg border px-3 py-1.5 text-caption font-semibold cursor-pointer ${

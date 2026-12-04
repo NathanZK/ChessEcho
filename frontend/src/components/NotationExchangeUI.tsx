@@ -62,7 +62,7 @@ export const NotationExchangeUI: React.FC<NotationExchangeUIProps> = ({
         <button
           type="submit"
           disabled={isInputDisabled || !value.trim()}
-          className="rounded-lg bg-emerald-600 px-3 py-2 text-caption font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-lg bg-emerald-700 px-3 py-2 text-caption font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
         >
           Send
         </button>

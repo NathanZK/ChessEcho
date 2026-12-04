@@ -612,7 +612,9 @@ test.describe('J05: header progress badge', () => {
 // Runs on the mocked API by default and on the real backend with JOURNEY_BACKEND=real (issue #911).
 test.describe('J05 happy path @real', () => {
   test('connect the Chess.com account, import its games, and see the import finish', async ({ page }) => {
-    await prepare(page, 'signedIn', { accounts: [], jobStatusSequence: FINISHED_AFTER_ONE_POLL });
+    // The counts the job reports add up to the games the mock lists, as on the real backend.
+    const finished = [FINISHED_AFTER_ONE_POLL[0], { ...FINISHED_AFTER_ONE_POLL[1], gamesImported: 1, gamesSkipped: 0 }];
+    await prepare(page, 'signedIn', { accounts: [], jobStatusSequence: finished });
     await walkImport(page);
   });
 });

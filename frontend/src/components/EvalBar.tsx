@@ -52,7 +52,7 @@ export const EvalBar: React.FC<EvalBarProps> = ({ evalCp = 0, isExploring = fals
       <div className="absolute inset-x-0 bottom-2 flex justify-center pointer-events-none">
         <span data-mono className={`text-caption font-bold px-1.5 py-0.5 rounded-md border shadow-md ${
           isUnknown
-            ? 'bg-slate-800/90 text-slate-500 border-slate-600'
+            ? 'bg-slate-800/90 text-slate-400 border-slate-600'
             : 'bg-slate-900/90 text-slate-100 border-slate-700'
         }`}>
           {isUnknown ? '?' : displayEval}
