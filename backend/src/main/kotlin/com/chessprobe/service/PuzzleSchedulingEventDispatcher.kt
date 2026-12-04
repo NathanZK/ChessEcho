@@ -8,42 +8,45 @@ import com.chessprobe.domain.SchedulingEventType
 import com.chessprobe.repository.EngineAnalysisRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.repository.PuzzleSchedulingEventRepository
-import com.chessprobe.repository.UserPositionWeaknessRepository
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Component
 import java.util.UUID
 
-/** Records puzzle-scheduling events when newly imported games revisit positions already tracked as weaknesses. */
+/** Records puzzle-scheduling events when newly imported games revisit positions the importing user has practised. */
 @Component
 class PuzzleSchedulingEventDispatcher(
     private val positionOccurrenceRepository: PositionOccurrenceRepository,
-    private val userPositionWeaknessRepository: UserPositionWeaknessRepository,
     private val engineAnalysisRepository: EngineAnalysisRepository,
     private val puzzleSchedulingEventRepository: PuzzleSchedulingEventRepository,
 ) {
     /**
-     * For each occurrence in [savedGames] (all from one account) at one of [affectedPositionIds] where the account
-     * already has a weakness record, persists a `GAME_REENCOUNTERED` event and, when the move has an engine
-     * evaluation, a `GAME_MISTAKE` (loss >= [WeaknessCalculationService.DEFAULT_MIN_EVAL_LOSS] pawns) or
-     * `GAME_HANDLED_SUCCESSFULLY` event, attributed to [initiatingUser] (`null` for guest imports) and dated by the
-     * game's `playedAt` (else `createdAt`). Idempotent per occurrence and event type; no-op on empty input.
+     * For each occurrence in [savedGames] (all from one account) at one of [affectedPositionIds] whose position and
+     * colour [initiatingUser] has practised on that account (a `SOLVED` or `FAILED` event), persists a
+     * `GAME_REENCOUNTERED` event and, when the move has an engine evaluation, a `GAME_MISTAKE` (loss >=
+     * [WeaknessCalculationService.DEFAULT_MIN_EVAL_LOSS] pawns) or `GAME_HANDLED_SUCCESSFULLY` event, attributed to
+     * [initiatingUser] and dated by the game's `playedAt` (else `createdAt`). A guest import (`null` user) has no
+     * practice and emits nothing. Idempotent per occurrence and event type; no-op on empty input.
      */
     fun emitSchedulingEvents(
         savedGames: List<Game>,
         initiatingUser: AppUser?,
         affectedPositionIds: Set<UUID>,
     ) {
-        if (savedGames.isEmpty() || affectedPositionIds.isEmpty()) return
+        if (initiatingUser == null || savedGames.isEmpty() || affectedPositionIds.isEmpty()) return
 
         val savedGameIds = savedGames.map { it.id }.toSet()
         val accountId = savedGames.first().chessAccount.id
-        val occurrences = fetchRelevantOccurrences(accountId, affectedPositionIds)
+        val practised =
+            puzzleSchedulingEventRepository
+                .findHistory(initiatingUser.id, accountId, affectedPositionIds, "BOTH")
+                .filter { it.eventType == SchedulingEventType.SOLVED || it.eventType == SchedulingEventType.FAILED }
+                .map { it.position.id to it.playerColor }
+                .toSet()
+        if (practised.isEmpty()) return
 
-        occurrences
-            .filter { it.game.id in savedGameIds }
-            .forEach { occurrence ->
-                dispatchEventsForOccurrence(occurrence, initiatingUser)
-            }
+        fetchRelevantOccurrences(accountId, practised.map { it.first }.toSet())
+            .filter { it.game.id in savedGameIds && (it.position.id to it.playerColor) in practised }
+            .forEach { occurrence -> dispatchEventsForOccurrence(occurrence, initiatingUser) }
     }
 
     private fun fetchRelevantOccurrences(
@@ -63,15 +66,8 @@ class PuzzleSchedulingEventDispatcher(
 
     private fun dispatchEventsForOccurrence(
         occurrence: PositionOccurrence,
-        initiatingUser: AppUser?,
+        initiatingUser: AppUser,
     ) {
-        val weakness =
-            userPositionWeaknessRepository.findByChessAccountIdAndPositionIdAndPlayerColor(
-                occurrence.chessAccount.id,
-                occurrence.position.id,
-                occurrence.playerColor,
-            ) ?: return
-
         val occurredAt = occurrence.game.playedAt ?: occurrence.game.createdAt
         claimSchedulingEvent(
             PuzzleSchedulingEvent(

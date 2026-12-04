@@ -19,7 +19,6 @@ import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.repository.PositionRepository
 import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.repository.UserPositionStatsRepository
-import com.chessprobe.repository.UserPositionWeaknessRepository
 import com.chessprobe.service.auth.AuthenticatedPrincipal
 import com.chessprobe.service.similarity.SimilarityPreparationService
 import org.slf4j.LoggerFactory
@@ -60,7 +59,6 @@ class GameImportService(
     private val transactionTemplate: TransactionTemplate,
     private val accountOwnershipService: AccountOwnershipService,
     private val engineAnalysisRepository: EngineAnalysisRepository,
-    private val userPositionWeaknessRepository: UserPositionWeaknessRepository,
     private val puzzleSchedulingEventRepository: PuzzleSchedulingEventRepository,
     private val dataSource: DataSource,
     @Value("\${chessprobe.import.derived-game-batch-size:1000}")
@@ -91,7 +89,6 @@ class GameImportService(
     private val puzzleSchedulingEventDispatcher =
         puzzleSchedulingEventDispatcher ?: PuzzleSchedulingEventDispatcher(
             positionOccurrenceRepository = positionOccurrenceRepository,
-            userPositionWeaknessRepository = userPositionWeaknessRepository,
             engineAnalysisRepository = engineAnalysisRepository,
             puzzleSchedulingEventRepository = puzzleSchedulingEventRepository,
         )

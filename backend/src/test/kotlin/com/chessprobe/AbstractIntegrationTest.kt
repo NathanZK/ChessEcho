@@ -232,7 +232,6 @@ abstract class AbstractIntegrationTest {
         accountIds: Set<UUID>,
         archiveIds: List<UUID>,
     ) {
-        deleteWhereAccount("user_position_weakness", accountIds)
         deleteWhereAccount("user_position_stats", accountIds)
         deleteWhereAccount("position_occurrence", accountIds)
         deleteWhereAccount("game", accountIds)
@@ -416,7 +415,6 @@ abstract class AbstractIntegrationTest {
         accountIds: Set<UUID>,
         archiveIds: List<UUID>,
     ) {
-        checkZeroWhereAccount("user_position_weakness", accountIds)
         checkZeroWhereAccount("user_position_stats", accountIds)
         checkZeroWhereAccount("position_occurrence", accountIds)
         checkZeroWhereAccount("game", accountIds)

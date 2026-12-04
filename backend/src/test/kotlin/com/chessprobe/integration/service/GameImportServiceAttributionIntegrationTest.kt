@@ -7,8 +7,9 @@ import com.chessprobe.domain.EngineAnalysis
 import com.chessprobe.domain.MoveEvaluation
 import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
+import com.chessprobe.domain.PuzzleSchedulingEvent
+import com.chessprobe.domain.SchedulingEventType
 import com.chessprobe.domain.TimeControl
-import com.chessprobe.domain.UserPositionWeakness
 import com.chessprobe.dto.AccountAssociationRequest
 import com.chessprobe.dto.ImportGamesRequest
 import com.chessprobe.repository.AppUserRepository
@@ -22,7 +23,6 @@ import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.repository.PositionRepository
 import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.repository.UserPositionStatsRepository
-import com.chessprobe.repository.UserPositionWeaknessRepository
 import com.chessprobe.service.AccountOwnershipService
 import com.chessprobe.service.ChessComClient
 import com.chessprobe.service.EngineAnalysisOrchestrator
@@ -79,8 +79,6 @@ class GameImportServiceAttributionIntegrationTest {
 
     @Autowired private lateinit var userPositionStatsRepository: UserPositionStatsRepository
 
-    @Autowired private lateinit var userPositionWeaknessRepository: UserPositionWeaknessRepository
-
     @Autowired private lateinit var engineAnalysisRepository: EngineAnalysisRepository
 
     @Autowired private lateinit var puzzleSchedulingEventRepository: PuzzleSchedulingEventRepository
@@ -110,7 +108,6 @@ class GameImportServiceAttributionIntegrationTest {
     fun tearDown() {
         puzzleSchedulingEventRepository.deleteAll()
         engineAnalysisRepository.deleteAll()
-        userPositionWeaknessRepository.deleteAll()
         userPositionStatsRepository.deleteAll()
         positionOccurrenceRepository.deleteAll()
         positionRepository.deleteAll()
@@ -146,8 +143,8 @@ class GameImportServiceAttributionIntegrationTest {
         val job = runImport(AuthenticatedPrincipal(userA.id, false))
 
         assertEquals("COMPLETED", awaitTerminal(job.id).status)
-        val events = puzzleSchedulingEventRepository.findAll()
-        assertTrue(events.isNotEmpty(), "the seeded weakness must produce source-linked events")
+        val events = gameEvents()
+        assertTrue(events.isNotEmpty(), "the practised positions must produce source-linked events")
         assertEquals(
             setOf(userA.id),
             events.map { it.appUser?.id }.toSet(),
@@ -165,7 +162,7 @@ class GameImportServiceAttributionIntegrationTest {
         val seedJob = gameImportService.createImportJob(importRequest(account.id), principal)
         gameImportService.executeImportJob(seedJob.id)
         awaitTerminal(seedJob.id)
-        seedWeaknessesForOccurrences(account)
+        seedPracticeForOccurrences(account, userA)
         reopenDerivedProcessing(account)
 
         val job = gameImportService.createImportJob(importRequest(account.id), principal)
@@ -174,8 +171,8 @@ class GameImportServiceAttributionIntegrationTest {
         gameImportService.executeImportJob(job.id)
 
         assertEquals("COMPLETED", awaitTerminal(job.id).status)
-        val events = puzzleSchedulingEventRepository.findAll()
-        assertTrue(events.isNotEmpty(), "the seeded weakness must produce source-linked events")
+        val events = gameEvents()
+        assertTrue(events.isNotEmpty(), "the practised positions must produce source-linked events")
         assertEquals(
             setOf(userA.id),
             events.map { it.appUser?.id }.toSet(),
@@ -184,13 +181,11 @@ class GameImportServiceAttributionIntegrationTest {
     }
 
     @Test
-    fun `a guest job emits unattributed scheduling events`() {
-        val job = runImport(null)
+    fun `positions another user practised produce no game events for the importing user`() {
+        val job = runImport(AuthenticatedPrincipal(userA.id, false), practisedBy = userB)
 
         assertEquals("COMPLETED", awaitTerminal(job.id).status)
-        val events = puzzleSchedulingEventRepository.findAll()
-        assertTrue(events.isNotEmpty())
-        assertEquals(setOf<UUID?>(null), events.map { it.appUser?.id }.toSet())
+        assertTrue(gameEvents().isEmpty(), "only the importing user's own practice makes a position scheduling news")
     }
 
     @Test
@@ -229,32 +224,27 @@ class GameImportServiceAttributionIntegrationTest {
     }
 
     /**
-     * Runs a first import to materialise occurrences, seeds the weakness/analysis rows that
-     * `emitSchedulingEvents` requires, then re-runs so events are actually emitted.
+     * Runs a first import to materialise occurrences, seeds [practisedBy]'s practice and the analysis rows
+     * `emitSchedulingEvents` reads, then re-runs so the practised positions are met again.
      */
-    private fun runImport(principal: AuthenticatedPrincipal?): com.chessprobe.domain.AsyncJob {
-        val account = principal?.let { connectedAccount(userA) }
-
-        fun create() =
-            if (principal == null) {
-                gameImportService.createImportJob(importRequest())
-            } else {
-                gameImportService.createImportJob(importRequest(account!!.id), principal)
-            }
-
-        val first = create()
+    private fun runImport(
+        principal: AuthenticatedPrincipal,
+        practisedBy: AppUser = userA,
+    ): com.chessprobe.domain.AsyncJob {
+        val account = connectedAccount(userA)
+        val first = gameImportService.createImportJob(importRequest(account.id), principal)
         gameImportService.executeImportJob(first.id)
         awaitTerminal(first.id)
-        val resolved =
-            account
-                ?: assertNotNull(chessAccountRepository.findByPlatformAndUsernameIgnoreCase("CHESS_COM", "hikaru"))
-        seedWeaknessesForOccurrences(resolved)
-        reopenDerivedProcessing(resolved)
+        seedPracticeForOccurrences(account, practisedBy)
+        reopenDerivedProcessing(account)
 
-        val second = create()
+        val second = gameImportService.createImportJob(importRequest(account.id), principal)
         gameImportService.executeImportJob(second.id)
         return second
     }
+
+    /** The events derived from games, leaving out the seeded practice. */
+    private fun gameEvents() = puzzleSchedulingEventRepository.findAll().filter { it.sourceOccurrence != null }
 
     /**
      * Returns the account's derived-processing record to FAILED so the next job re-derives it.
@@ -284,23 +274,20 @@ class GameImportServiceAttributionIntegrationTest {
         ownership.associate(AuthenticatedPrincipal(user.id, false), AccountAssociationRequest(account.platform, account.username))
     }
 
-    private fun seedWeaknessesForOccurrences(account: ChessAccount) {
+    private fun seedPracticeForOccurrences(
+        account: ChessAccount,
+        user: AppUser,
+    ) {
         positionOccurrenceRepository.findByChessAccountIdAndPlayerColor(account.id, "WHITE").forEach { occurrence ->
-            if (userPositionWeaknessRepository.findByChessAccountIdAndPositionIdAndPlayerColor(
-                    account.id,
-                    occurrence.position.id,
-                    occurrence.playerColor,
-                ) == null
-            ) {
-                userPositionWeaknessRepository.save(
-                    UserPositionWeakness(
-                        chessAccount = account,
-                        position = occurrence.position,
-                        playerColor = occurrence.playerColor,
-                        mistakeCount = 1,
-                    ),
-                )
-            }
+            puzzleSchedulingEventRepository.save(
+                PuzzleSchedulingEvent(
+                    appUser = user,
+                    chessAccount = account,
+                    position = occurrence.position,
+                    playerColor = occurrence.playerColor,
+                    eventType = SchedulingEventType.SOLVED,
+                ),
+            )
             if (engineAnalysisRepository.findByPositionIdWithMoveEvaluations(occurrence.position.id) != null) {
                 return@forEach
             }

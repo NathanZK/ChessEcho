@@ -17,7 +17,6 @@ import com.chessprobe.domain.TrainingAttempt
 import com.chessprobe.domain.TrainingAttemptMode
 import com.chessprobe.domain.TrainingAttemptOutcome
 import com.chessprobe.domain.UserPositionStats
-import com.chessprobe.domain.UserPositionWeakness
 import com.chessprobe.repository.ArchiveDerivedProcessingRepository
 import com.chessprobe.repository.GameRepository
 import com.chessprobe.repository.ImportedArchiveRepository
@@ -26,7 +25,6 @@ import com.chessprobe.repository.PositionRepository
 import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.repository.TrainingAttemptRepository
 import com.chessprobe.repository.UserPositionStatsRepository
-import com.chessprobe.repository.UserPositionWeaknessRepository
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -46,9 +44,6 @@ class DualTenantRepositoryIsolationTest : AbstractIntegrationTest() {
 
     @Autowired
     private lateinit var positionOccurrenceRepository: PositionOccurrenceRepository
-
-    @Autowired
-    private lateinit var userPositionWeaknessRepository: UserPositionWeaknessRepository
 
     @Autowired
     private lateinit var userPositionStatsRepository: UserPositionStatsRepository
@@ -184,20 +179,11 @@ class DualTenantRepositoryIsolationTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `weakness and position stats repositories isolate tenant state`() {
+    fun `position stats repository isolates tenant state`() {
         val tenantA = createTenantFixture("tenantA")
         val tenantB = createTenantFixture("tenantB")
         val position = createPosition()
 
-        val weaknessA =
-            userPositionWeaknessRepository.saveAndFlush(
-                UserPositionWeakness(
-                    chessAccount = tenantA.account,
-                    position = position,
-                    playerColor = "WHITE",
-                    mistakeCount = 3,
-                ),
-            )
         val statsA =
             userPositionStatsRepository.saveAndFlush(
                 UserPositionStats(
@@ -208,15 +194,6 @@ class DualTenantRepositoryIsolationTest : AbstractIntegrationTest() {
                 ),
             )
 
-        val weaknessB =
-            userPositionWeaknessRepository.saveAndFlush(
-                UserPositionWeakness(
-                    chessAccount = tenantB.account,
-                    position = position,
-                    playerColor = "WHITE",
-                    mistakeCount = 1,
-                ),
-            )
         val statsB =
             userPositionStatsRepository.saveAndFlush(
                 UserPositionStats(
@@ -227,21 +204,11 @@ class DualTenantRepositoryIsolationTest : AbstractIntegrationTest() {
                 ),
             )
 
-        val retrievedWeaknessesA =
-            userPositionWeaknessRepository
-                .findByChessAccountIdAndPlayerColorAndMistakeCountGreaterThanEqualOrderByPriorityDesc(
-                    tenantA.account.id,
-                    "WHITE",
-                    1,
-                )
         val retrievedStatsA =
             userPositionStatsRepository.findByChessAccountIdAndPlayerColor(tenantA.account.id, "WHITE")
 
-        assertEquals(listOf(weaknessA.id), retrievedWeaknessesA.map { it.id })
         assertEquals(listOf(statsA.id), retrievedStatsA.map { it.id })
-        assertFalse(retrievedWeaknessesA.any { it.chessAccount.id == tenantB.account.id })
         assertFalse(retrievedStatsA.any { it.chessAccount.id == tenantB.account.id })
-        assertEquals(1, userPositionWeaknessRepository.findAllById(listOf(weaknessB.id)).size)
         assertEquals(1, userPositionStatsRepository.findAllById(listOf(statsB.id)).size)
     }
 

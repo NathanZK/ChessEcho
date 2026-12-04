@@ -290,28 +290,6 @@ CREATE TABLE engine_move_evaluation
 
 CREATE INDEX idx_engine_move_evaluation_analysis_id ON engine_move_evaluation (engine_analysis_id);
 
-CREATE TABLE user_position_weakness
-(
-    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    chess_account_id UUID             NOT NULL REFERENCES chess_account (id) ON DELETE CASCADE,
-    position_id      UUID             NOT NULL REFERENCES position (id) ON DELETE CASCADE,
-    player_color     VARCHAR(10)      NOT NULL,
-    mistake_count    INT              NOT NULL DEFAULT 0,
-    mistake_rate     DOUBLE PRECISION,
-    average_loss     DOUBLE PRECISION,
-    priority         DOUBLE PRECISION,
-    moves_played     TEXT,
-    game_urls        TEXT,
-    updated_at       TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uk_user_position_weakness_scope UNIQUE (chess_account_id, position_id, player_color),
-    CONSTRAINT ck_user_position_weakness_color CHECK (player_color IN ('WHITE', 'BLACK', 'BOTH'))
-);
-
-CREATE INDEX idx_user_position_weakness_chess_account_id ON user_position_weakness (chess_account_id);
-CREATE INDEX idx_user_position_weakness_query
-    ON user_position_weakness (chess_account_id, player_color, mistake_count, priority DESC);
-CREATE INDEX idx_user_position_weakness_position_id ON user_position_weakness (position_id);
-
 CREATE TABLE user_position_stats
 (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),

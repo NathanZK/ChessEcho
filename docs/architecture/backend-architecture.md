@@ -253,8 +253,7 @@ evaluations. `WeaknessCalculationService` combines objective move loss with
 optional account-scoped practical outcome evidence. The weakness list is ordered
 by cost, independently of practice history. `ClusterPuzzleService` builds puzzles from the recurring-weakness rows and
 schedules positions within each. These read routes do not invoke Stockfish or persist
-a weakness materialization; the reserved `UserPositionWeakness` model is not
-the active read path. See [precomputed weakness analysis](precomputed-weakness-analysis.md)
+a weakness materialization. See [precomputed weakness analysis](precomputed-weakness-analysis.md)
 and [practical weakness prioritization](practical-weakness-prioritization.md).
 
 | Method and path | Controller inputs and execution/data path | Response | Access boundary |
