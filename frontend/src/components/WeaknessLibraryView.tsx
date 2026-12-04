@@ -9,11 +9,10 @@ import { StatusBanner } from './StatusBanner';
 import { WeaknessClusterCard } from './WeaknessClusterCard';
 import { useClusterLibrary } from '@/hooks/useClusterLibrary';
 import { useSimilarityPreparation } from '@/hooks/useSimilarityPreparation';
-import type { RecurringWeaknessResponse } from '@/services/api';
+import { fetchPuzzles, type RecurringWeaknessResponse } from '@/services/api';
 import type { Puzzle } from '@/types/puzzle';
 import { errorMessageOf } from '@/utils/errorMessage';
 import { authPageHref } from '@/utils/postAuthRedirect';
-import { clusterPositionToPuzzle, fetchAllClusterPositions } from '@/utils/weaknessPuzzle';
 
 /** What the library needs back after practice or Similar Positions took the user away from it. */
 export interface LibraryPracticeContext {
@@ -44,6 +43,7 @@ export interface WeaknessLibraryViewProps {
 const REBUILT = 'These clusters were rebuilt.';
 const REBUILT_WHILE_PRACTISING = 'These clusters were rebuilt while you were practising.';
 const LOADING = 'Loading Weakness Clusters...';
+const NOTHING_TO_PRACTISE = 'No verified engine solutions available to practice for this cluster.';
 
 /** The open variations dialog is a history entry (same address), so browser Back closes it. */
 function useDialogEntry(restored?: string) {
@@ -122,26 +122,40 @@ function Library({
     void state.load();
   }, [state]);
 
-  const practise = (puzzle: Puzzle, list: Puzzle[], clusterId: string) =>
-    onSelectPractice(puzzle, list, { practisedClusterId: clusterId, openClusterId: dialog.openId ?? undefined });
+  // An answer for a Library or a dialog the user has since left must not take them to practice.
+  const mountedRef = useRef(false);
+  const openIdRef = useRef(openId);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    openIdRef.current = openId;
+  }, [openId]);
 
-  const handlePracticeCluster = async (cluster: RecurringWeaknessResponse) => {
-    // A guest may not read a cluster's positions; the dialog says to sign in.
-    if (isGuest) return dialog.open(cluster.clusterId);
+  /** Opens Practice Puzzles on this weakness alone, at `positionId` or at its first puzzle. */
+  const practise = async (clusterId: string, positionId?: string) => {
+    if (practisingId) return;
+    const from = openIdRef.current;
+    const isStale = () => !mountedRef.current || openIdRef.current !== from;
     setPracticeError(null);
-    setPractisingId(cluster.clusterId);
+    setPractisingId(clusterId);
     try {
-      const positions = await fetchAllClusterPositions(cluster.clusterId, { accountId, playableOnly: true });
-      const puzzles = positions.filter((position) => position.targetMove?.trim()).map(clusterPositionToPuzzle);
-      if (puzzles.length === 0) {
-        setPracticeError('No verified engine solutions available to practice for this cluster.');
-        return;
-      }
-      practise(puzzles[0], puzzles, cluster.clusterId);
+      const queue = await fetchPuzzles((accountId ?? username) as string, { clusterId });
+      if (isStale()) return;
+      const puzzle = queue[positionId ? queue.findIndex((item) => item.puzzleId === positionId) : 0];
+      if (!puzzle) setPracticeError(NOTHING_TO_PRACTISE);
+      else onSelectPractice(puzzle, queue, { practisedClusterId: clusterId, openClusterId: from ?? undefined });
     } catch (err: unknown) {
+      if (isStale()) return;
       const message = errorMessageOf(err) ?? 'Failed to launch practice for this cluster.';
-      if (message === 'CLUSTER_SUPERSEDED') handleSuperseded();
-      else setPracticeError(message);
+      if (message !== 'CLUSTER_SUPERSEDED') setPracticeError(message);
+      else {
+        if (from) dialog.close();
+        handleSuperseded();
+      }
     } finally {
       setPractisingId(null);
     }
@@ -205,7 +219,7 @@ function Library({
         />
       )}
       {note && <StatusBanner variant="warning" message={note} onDismiss={() => setNote(null)} />}
-      {practiceError && (
+      {practiceError && !openCluster && (
         <div role="alert" className="p-4 rounded-xl border border-error/30 bg-error/10 text-error text-caption flex items-center justify-between shadow-sm">
           <span>{practiceError}</span>
           <button type="button" onClick={() => setPracticeError(null)} className="text-error hover:text-error/80 cursor-pointer p-1" aria-label="Dismiss error">
@@ -247,8 +261,11 @@ function Library({
                     key={cluster.clusterId}
                     cluster={cluster}
                     isStartingPractice={practisingId === cluster.clusterId}
-                    onSeeVariations={() => dialog.open(cluster.clusterId)}
-                    onPractice={() => void handlePracticeCluster(cluster)}
+                    onSeeVariations={() => {
+                      setPracticeError(null);
+                      dialog.open(cluster.clusterId);
+                    }}
+                    onPractice={() => void practise(cluster.clusterId)}
                   />
                 ))}
               </div>
@@ -264,7 +281,8 @@ function Library({
           accountId={accountId}
           signInHref={isGuest ? authPageHref('/login', '/#weaknesses') : undefined}
           onClose={dialog.close}
-          onPractice={(puzzle) => practise(puzzle, [puzzle], openCluster.clusterId)}
+          onPractice={(positionId) => void practise(openCluster.clusterId, positionId)}
+          practiceError={practiceError}
           onFindSimilar={onFindSimilar}
           onSuperseded={() => {
             dialog.close();

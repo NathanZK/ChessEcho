@@ -20,7 +20,7 @@ const COLORS: Array<{ value: ColorFilter; label: string }> = [
   { value: 'BLACK', label: 'Black' },
 ];
 
-function Select({ label, value, onChange, children }: { label: string; value: string | number; onChange: (value: string) => void; children: React.ReactNode }) {
+export function FilterSelect({ label, value, onChange, children }: { label: string; value: string | number; onChange: (value: string) => void; children: React.ReactNode }) {
   return (
     <div className="relative">
       <select
@@ -36,6 +36,26 @@ function Select({ label, value, onChange, children }: { label: string; value: st
   );
 }
 
+export function SideButtons({ value, onChange }: { value: ColorFilter; onChange: (color: ColorFilter) => void }) {
+  return (
+    <div className="flex rounded-lg border border-outline-variant bg-surface-container-lowest p-0.5 text-caption">
+      {COLORS.map((color) => (
+        <button
+          key={color.value}
+          type="button"
+          aria-pressed={value === color.value}
+          onClick={() => onChange(color.value)}
+          className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
+            value === color.value ? 'bg-surface-container text-primary' : 'text-on-surface-variant hover:text-on-surface'
+          }`}
+        >
+          {color.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export interface ExactPositionFilters {
   color: ColorFilter;
   phase: PhaseFilter;
@@ -47,46 +67,32 @@ export interface ExactPositionFilters {
 export function ExactPositionFilterBar({ value, onChange }: { value: ExactPositionFilters; onChange: (change: Partial<ExactPositionFilters>) => void }) {
   return (
     <section role="region" aria-label="Filter positions" className="flex flex-wrap items-center gap-3 rounded-xl border border-outline-variant/80 bg-surface-container-low p-4 shadow-sm">
-      <div className="flex rounded-lg border border-outline-variant bg-surface-container-lowest p-0.5 text-caption">
-        {COLORS.map((color) => (
-          <button
-            key={color.value}
-            type="button"
-            aria-pressed={value.color === color.value}
-            onClick={() => onChange({ color: color.value })}
-            className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
-              value.color === color.value ? 'bg-surface-container text-primary' : 'text-on-surface-variant hover:text-on-surface'
-            }`}
-          >
-            {color.label}
-          </button>
-        ))}
-      </div>
-      <Select label="Filter by Phase" value={value.phase} onChange={(phase) => onChange({ phase: phase as PhaseFilter })}>
+      <SideButtons value={value.color} onChange={(color) => onChange({ color })} />
+      <FilterSelect label="Filter by Phase" value={value.phase} onChange={(phase) => onChange({ phase: phase as PhaseFilter })}>
         <option value="ALL">Phase: All Phases</option>
         <option value="OPENING">Opening</option>
         <option value="MIDDLEGAME">Middlegame</option>
         <option value="ENDGAME">Endgame</option>
-      </Select>
-      <Select label="Filter by Speed" value={value.speed} onChange={(speed) => onChange({ speed: speed as SpeedFilter })}>
+      </FilterSelect>
+      <FilterSelect label="Filter by Speed" value={value.speed} onChange={(speed) => onChange({ speed: speed as SpeedFilter })}>
         <option value="ALL">Speed: All Speeds</option>
         <option value="BULLET">Bullet</option>
         <option value="BLITZ">Blitz</option>
         <option value="RAPID">Rapid</option>
         <option value="CLASSICAL">Classical</option>
-      </Select>
-      <Select label="Filter by Threshold" value={value.minEvalLoss} onChange={(next) => onChange({ minEvalLoss: Number(next) })}>
+      </FilterSelect>
+      <FilterSelect label="Filter by Threshold" value={value.minEvalLoss} onChange={(next) => onChange({ minEvalLoss: Number(next) })}>
         {THRESHOLDS.map((option) => (
           <option key={option.value} value={option.value}>{option.label}</option>
         ))}
-      </Select>
+      </FilterSelect>
       <span className="flex items-center gap-1.5 text-caption text-on-surface-variant">
         Min mistakes
-        <Select label="Filter by Min Mistakes" value={value.minMistakeCount} onChange={(next) => onChange({ minMistakeCount: Number(next) })}>
+        <FilterSelect label="Filter by Min Mistakes" value={value.minMistakeCount} onChange={(next) => onChange({ minMistakeCount: Number(next) })}>
           <option value={1}>1</option>
           <option value={3}>3</option>
           <option value={5}>5+</option>
-        </Select>
+        </FilterSelect>
       </span>
     </section>
   );

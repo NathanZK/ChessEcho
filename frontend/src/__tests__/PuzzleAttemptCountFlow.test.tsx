@@ -27,7 +27,7 @@ vi.mock('react-chessboard', () => ({
 }));
 
 const puzzle = {
-  puzzleId: 'puzzle-a', playerColor: 'WHITE' as const,
+  puzzleId: 'puzzle-a', positionId: 'puzzle-a', playerColor: 'WHITE' as const,
   fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
   targetMove: 'e4', acceptableMoves: [{ move: 'Nf3', evalLoss: 0.1 }],
   movesPlayed: [{ move: 'd4', timesPlayed: 2, averageLoss: 1.5 }],
@@ -65,18 +65,24 @@ describe('submitted-answer count in the production puzzle page', () => {
   });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-  it('reaches failed-only then mixed outcome counts through incorrect, reset, correct, and remount', async () => {
+  const events = () => vi.mocked(api.recordPuzzleEvent).mock.calls.map(([request]) => request.eventType);
+  const attempts = () => vi.mocked(api.submitTrainingAttempt).mock.calls.map(([payload]) => [payload.outcome, payload.solved]);
+
+  it('keeps a miss a miss when the retry is solved, and counts a solve once the position is opened again', async () => {
     await open();
     await waitFor(() => expectCounts(0, 0));
     fireEvent.click(screen.getByRole('button', { name: 'Submit historical mistake' }));
     await waitFor(() => expectCounts(0, 1));
     fireEvent.click(screen.getByTitle('Reset Position'));
-    expect(counts).toEqual({ solvedCount: 0, failedCount: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit best answer' }));
+    await waitFor(() => expect(attempts()).toEqual([['SUBMITTED', false], ['CANCELLED', false]]));
+    expectCounts(0, 1);
+    expect(events()).toEqual(['FAILED']);
+    cleanup(); await open();
+    await waitFor(() => expectCounts(0, 1));
     fireEvent.click(screen.getByRole('button', { name: 'Submit best answer' }));
     await waitFor(() => expectCounts(1, 1));
-    cleanup(); await open();
-    await waitFor(() => expectCounts(1, 1));
-    expect(api.recordPuzzleEvent).toHaveBeenCalledTimes(2);
+    expect(events()).toEqual(['FAILED', 'SOLVED']);
   });
 
   it('counts acceptable alternatives and other incorrect answers but not illegal moves or resets', async () => {
@@ -85,10 +91,35 @@ describe('submitted-answer count in the production puzzle page', () => {
     expect(api.recordPuzzleEvent).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Submit other incorrect answer' }));
     await waitFor(() => expectCounts(0, 1));
-    fireEvent.click(screen.getByTitle('Reset Position'));
+    cleanup(); await open();
+    await waitFor(() => expectCounts(0, 1));
     fireEvent.click(screen.getByRole('button', { name: 'Submit alternative' }));
     await waitFor(() => expectCounts(1, 1));
-    expect(vi.mocked(api.recordPuzzleEvent).mock.calls.map(([request]) => request.eventType)).toEqual(['FAILED', 'SOLVED']);
+    expect(events()).toEqual(['FAILED', 'SOLVED']);
+  });
+
+  it('records a solve after Hint as a miss and tells scheduling it failed', async () => {
+    await open();
+    await waitFor(() => expectCounts(0, 0));
+    fireEvent.click(screen.getByRole('button', { name: /Hint/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit best answer' }));
+    await waitFor(() => expectCounts(0, 1));
+    expect(attempts()).toEqual([['SUBMITTED', false]]);
+    await waitFor(() => expect(events()).toEqual(['FAILED']));
+  });
+
+  it("tells scheduling once that a position solved after Time's up was missed", async () => {
+    await open();
+    await waitFor(() => expectCounts(0, 0));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+    await act(async () => { vi.advanceTimersByTime(10); });
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Countdown' }));
+    await act(async () => { vi.advanceTimersByTime(30_100); });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit best answer' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(attempts()).toEqual([['EXPIRED', false], ['CANCELLED', false]]);
+    expect(events()).toEqual(['FAILED']);
   });
 
   it('does not fetch or display a personal count for a guest', async () => {

@@ -73,7 +73,7 @@ Browser storage is display and recovery context, not proof of identity:
 | Active tab and URL hash | Restore and navigate among the home views. | Client display state. |
 | Username and selected account summary | Reopen a guest selection or show a previously selected connected account. | The server session and `GET /api/accounts` determine authenticated identity and valid account selection. |
 | Active import job snapshot | Restore job progress after a page/tab revisit. | `GET /api/jobs/{id}` supplies current status and is rechecked by the server. |
-| Puzzle ID | Restore the selected practice item. | The puzzle response and current in-memory interaction determine the rendered board; persisted values do not grant access. |
+| Puzzle ID and weakness | Restore the practised queue item after a reload. | The puzzle response and current in-memory interaction determine the rendered board; persisted values do not grant access. |
 | Session user marker | Detect a changed authenticated owner and clear account-scoped browser context. | The user ID from `GET /api/me`; the marker itself is not authentication. |
 
 When bootstrap identifies a different authenticated user, or returns
@@ -318,10 +318,41 @@ flowchart TB
   board -->|"after an acceptable move"| line["GET /api/puzzles/<br/>continuation"]
 ```
 
-The first ten puzzles come from `GET /api/puzzles`, using the connected account
-UUID or guest username; near the end of the list the next page is appended. A
-stale response cannot change the current board or loading state. The view shows
-loading, retryable load failure and an empty result separately.
+### The practice queue
+
+Practice Puzzles is the one queue of the account's recurring weaknesses.
+`GET /api/puzzles` (connected account UUID or guest username) is read whole, in
+one page, so nothing is re-ranked between pages; `utils/puzzleQueue.ts` holds
+the rules over that list. A weakness is a run of neighbouring items with one
+cluster id. The label is "Puzzle i of n · <Type> weakness <rank> ·
+<criticality>", with the item's tags under it.
+
+- Next and Prev Puzzle never wrap. Next on a weakness's last puzzle continues
+  into the next weakness; past the last one is the finish screen. Prev / Next
+  Weakness jump to a weakness's first puzzle.
+- A miss appends the puzzle at the end of its weakness unless a copy already
+  waits there. A late verdict finds its item by identity, so it cannot change a
+  queue that has since been replaced.
+- The filters (type, tag, speed, side, minimum mistakes) are page state sent as
+  query parameters. They survive tab switches and reset on reload, on an account
+  change and when the Library opens a weakness.
+- With nothing to practise the page says why: no filter match, no games
+  (`GET /api/games`, or a guest username the backend has no account for), or no
+  weaknesses. Showing the tab again in the last two
+  states reads the queue again.
+- `GET /api/weaknesses/recurring/freshness` is read with the queue and after
+  every move; a new build time restarts the queue and says so.
+- An account's first queue opens the saved item, or the same puzzle under
+  another weakness, or the top. Any other new queue starts at the top.
+
+"Practice" on a Library card, or "Practice position" on a variation, reads the
+queue of that `clusterId` and opens it as practice another page started: no
+filters, no weakness buttons, no wrap, and "Done" on its last puzzle leaves the
+same way as "Back to Weakness Library". An answer that arrives after the user
+left the Library or its dialog is dropped.
+
+A stale response cannot change the current board or loading state. The view
+shows loading, retryable load failure and an empty result separately.
 
 A move at the starting position is judged from the stored target and acceptable
 moves; later moves of a forcing line, and positions with no target, are judged
@@ -340,11 +371,13 @@ history, which Previous / Next Move step through.
 
 `usePuzzleAttemptCount` sends every answer (a solve, a miss, a countdown
 expiry) as one `POST /api/puzzles/attempt` with a fresh attempt UUID, whether it
-was solved, and the timer mode and elapsed time. A solve after Hint or after
-"Time's up" is not solved; a move after "Time's up" is sent as `CANCELLED`, so
-Failed rises once. For a stored, weakness-backed position the scheduling event
-(`POST /api/puzzles/events`) follows. A retry resends only what was not stored;
-network and 5xx failures are retryable, 4xx are not. "Failed", "Solved" and the
+was solved, and the timer mode and elapsed time. A miss stays a miss until the
+position is opened again: a solve after a wrong move, after Hint or after
+"Time's up" is not solved. A move after "Time's up", and a correct retry after a
+miss, are sent as `CANCELLED`, so Failed does not rise again; scheduling is told
+`FAILED`, never `SOLVED`. For a stored, weakness-backed position the scheduling
+event (`POST /api/puzzles/events`) follows. A retry resends only what was not
+stored; network and 5xx failures are retryable, 4xx are not. "Failed", "Solved" and the
 best time come from the recorded attempts: read once when the position opens,
 advanced by each stored attempt, then re-read and merged so nothing is counted
 twice. Guests and signed-in users with no connected account record nothing
@@ -390,7 +423,8 @@ engine's coordinate moves are converted to SAN in `fetchPuzzleContinuation`.
 Representative tests:
 [`SessionBootstrap.test.tsx`](../../frontend/src/__tests__/SessionBootstrap.test.tsx),
 [`PuzzleLoadErrorStates.test.tsx`](../../frontend/src/__tests__/PuzzleLoadErrorStates.test.tsx),
-[`PuzzlePrefetchStates.test.tsx`](../../frontend/src/__tests__/PuzzlePrefetchStates.test.tsx),
+[`PracticeQueue.test.tsx`](../../frontend/src/__tests__/PracticeQueue.test.tsx),
+[`puzzleQueue.test.ts`](../../frontend/src/__tests__/puzzleQueue.test.ts),
 [`ContinuationFrontend.test.ts`](../../frontend/src/__tests__/ContinuationFrontend.test.ts),
 [`ContinuationIntegration.test.tsx`](../../frontend/src/__tests__/ContinuationIntegration.test.tsx),
 [`ExplorationEvaluation.test.tsx`](../../frontend/src/__tests__/ExplorationEvaluation.test.tsx),

@@ -6,11 +6,10 @@ import { BoardCard, CARD_BUTTON, CARD_PRIMARY_BUTTON } from './BoardCard';
 import { formatLastPlayed } from './ExactPositionCard';
 import { OccurrenceList } from './OccurrenceList';
 import { StatusBanner } from './StatusBanner';
-import { clusterTypeName } from './WeaknessClusterCard';
 import type { ClusterMemberPosition, PositionOccurrence, RecurringWeaknessResponse } from '@/services/api';
-import type { Puzzle } from '@/types/puzzle';
 import { errorMessageOf } from '@/utils/errorMessage';
-import { clusterPositionToPuzzle, fetchAllClusterPositions } from '@/utils/weaknessPuzzle';
+import { clusterTypeName } from '@/utils/puzzleQueue';
+import { fetchAllClusterPositions } from '@/utils/weaknessPuzzle';
 
 /** Newest first, undated last. */
 const newestFirst = (rows: PositionOccurrence[]) => {
@@ -58,7 +57,9 @@ export interface ClusterVariationsModalProps {
   /** Set for a guest, who may not read a cluster's positions: the dialog asks them to sign in instead. */
   signInHref?: string;
   onClose: () => void;
-  onPractice: (puzzle: Puzzle) => void;
+  onPractice: (positionId: string) => void;
+  /** Why the last "Practice position" did not open practice. */
+  practiceError?: string | null;
   onFindSimilar?: (fen: string) => void;
   /** A rebuild replaced this cluster. */
   onSuperseded: () => void;
@@ -89,7 +90,7 @@ function useDialogFocus(dialogRef: React.RefObject<HTMLDivElement | null>, close
   }, [dialogRef, closeRef]);
 }
 
-export function ClusterVariationsModal({ cluster, accountId, signInHref, onClose, onPractice, onFindSimilar, onSuperseded }: ClusterVariationsModalProps) {
+export function ClusterVariationsModal({ cluster, accountId, signInHref, onClose, onPractice, practiceError, onFindSimilar, onSuperseded }: ClusterVariationsModalProps) {
   const [positions, setPositions] = useState<ClusterMemberPosition[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -143,6 +144,7 @@ export function ClusterVariationsModal({ cluster, accountId, signInHref, onClose
             <X className="h-5 w-5" />
           </button>
         </div>
+        {practiceError && <StatusBanner variant="error" message={practiceError} />}
         {signInHref ? (
           <div className="space-y-3 py-10 text-center">
             <p className="text-body text-on-surface-variant">Sign in to see variations.</p>
@@ -177,7 +179,7 @@ export function ClusterVariationsModal({ cluster, accountId, signInHref, onClose
               <Variation
                 key={position.positionId}
                 position={position}
-                onPractice={() => onPractice(clusterPositionToPuzzle(position))}
+                onPractice={() => onPractice(position.positionId)}
                 onFindSimilar={onFindSimilar && (() => onFindSimilar(position.fen))}
               />
             ))}

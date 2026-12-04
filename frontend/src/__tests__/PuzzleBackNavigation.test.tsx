@@ -271,7 +271,11 @@ describe('Task 3 — Puzzle Back Navigation Regression Test', () => {
       hasNext: false,
       positions: [mockMemberPos],
     });
-    vi.spyOn(api, 'fetchPuzzles').mockResolvedValue([]);
+    vi.spyOn(api, 'fetchPuzzles').mockResolvedValue([{
+      puzzleId: mockMemberPos.positionId, positionId: mockMemberPos.positionId, fen: mockMemberPos.fen, playerColor: 'BLACK',
+      targetMove: 'Nc6', openingTitle: 'Weakness Position', acceptableMoves: [], movesPlayed: [], priority: 1,
+      timesReached: 1, mistakeCount: 1, mistakeRate: 100,
+    }]);
 
     localStorage.setItem('chessecho_username', 'testuser');
     localStorage.setItem('chessecho_session_user', 'user-1');

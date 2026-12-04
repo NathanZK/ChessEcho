@@ -164,7 +164,7 @@ export const DEFAULT_MOCK_GAME_ANALYSIS = {
   timeControl: 'RAPID',
   playedAt: '2026-11-01T12:00:00Z',
   result: 'win',
-  analysisStatus: 'COMPLETE',
+  analysisStatus: 'ANALYZED',
   plies: [
     {
       plyNumber: 5,
@@ -272,6 +272,16 @@ export const DYNAMIC_EVAL_MOCK_PUZZLE = {
   mistakeRate: 0.0,
   gameUrls: [],
   evalCp: 40,
+};
+
+/** The `weakness` of a queue puzzle (`GET /api/puzzles`): the only puzzle of the most costly Structural weakness. */
+export const DEFAULT_MOCK_PUZZLE_WEAKNESS = {
+  clusterId: 'cluster-uuid-1',
+  clusterType: 'STRUCTURAL',
+  rank: 1,
+  criticality: 'MISTAKE',
+  puzzleCount: 1,
+  indexInWeakness: 1,
 };
 
 export const WEAKNESS_BACKED_MOCK_PUZZLE = {

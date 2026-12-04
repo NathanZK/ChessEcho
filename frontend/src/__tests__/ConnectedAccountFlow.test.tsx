@@ -77,6 +77,7 @@ const serverAccount: api.AccountSummary = {
 
 const accountScopedPuzzle = {
   puzzleId: 'account-puzzle',
+  positionId: 'account-puzzle',
   fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
   playerColor: 'WHITE' as const,
   targetMove: 'e4',
@@ -718,7 +719,7 @@ describe('connected Chess.com account flow', () => {
       userId: 'user-1',
     });
     vi.mocked(api.fetchAccounts).mockResolvedValueOnce([serverAccount]);
-    vi.mocked(api.fetchPuzzles).mockResolvedValueOnce([accountScopedPuzzle]);
+    vi.mocked(api.fetchPuzzles).mockResolvedValueOnce([accountScopedPuzzle, { ...accountScopedPuzzle, puzzleId: 'second-puzzle', positionId: 'second-puzzle', openingTitle: 'Second puzzle' }]);
     window.history.replaceState(null, '', '#puzzles');
 
     render(<Home />);

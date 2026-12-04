@@ -6,6 +6,8 @@ import {
   BLACK_TO_MOVE_MOCK_PUZZLE,
   DYNAMIC_EVAL_MOCK_PUZZLE,
   WEAKNESS_BACKED_MOCK_PUZZLE,
+  DEFAULT_MOCK_PUZZLE_WEAKNESS,
+  DEFAULT_MOCK_RECURRING_WEAKNESS,
   type MockOptions,
 } from './fixtures/mockApi';
 import { playSanMove, playSquareMove } from './support/practiceDom';
@@ -15,18 +17,8 @@ import { walkPractice } from './happy/walks';
 /*
  * Journey J02: Practice Puzzles (docs/testing/journey-registry.md, flowchart 2.2).
  *
- * The first describe checks the shared practice board as reached from Practice Puzzles (today's behavior). The
- * "weakness queue" describes encode the design the product owner agreed in the #851 walkthrough and are
- * EXPECTED TO FAIL until it lands (findings F42–F44): puzzles come from Structural and Dynamic clusters ranked by
- * cost, labelled with their weakness and criticality, with weakness tags, filters on the practice page, Prev /
- * Next Weakness, and no catalog. A failure there means "not built yet", not a broken test.
- *
- * Tests marked test.fail() fail on purpose; each says what is not built yet. Playwright counts them as passing
- * while they fail and reports them as failures once they pass, which is the signal to remove the marker.
- *
- * Fields and parameters marked PROVISIONAL are the cluster-puzzle contract #888 is expected to
- * add to `GET /api/puzzles` (weakness group, rank, criticality, tags, and filters). Align them with its DTOs
- * once it defines them.
+ * The first describe checks the shared practice board as reached from Practice Puzzles. The "weakness queue"
+ * describes check the queue built from Structural and Dynamic clusters (`GET /api/puzzles`, `weakness` and `tags`).
  *
  * Not encoded: "Time's up" counting as a miss (see flowchart 2.3); it needs the Countdown driven by a mocked clock.
  */
@@ -358,26 +350,28 @@ test.describe('Journey J02: the shared practice board from Practice Puzzles', ()
   });
 });
 
-// --- Weakness queue (agreed, not built yet) ---
+// --- Weakness queue ---
 
-// PROVISIONAL: each puzzle names the cluster it belongs to, its rank within its type, the cluster's criticality
-// (EvaluationLossPolicy band of its typical loss), and its weakness tags.
+// Each puzzle names its cluster, its rank within its type, the cluster's criticality (EvaluationLossPolicy band of
+// its mean mistake loss), its place among the weakness's puzzles, and why it hurt.
+const DYNAMIC = { clusterId: 'cluster-uuid-2', clusterType: 'DYNAMIC', rank: 1, criticality: 'BLUNDER', puzzleCount: 2, indexInWeakness: 1 };
+const STRUCTURAL = DEFAULT_MOCK_PUZZLE_WEAKNESS;
 const DYNAMIC_PUZZLE = {
   ...WEAKNESS_BACKED_MOCK_PUZZLE,
   puzzleId: 'puzzle-dyn-1',
-  weakness: { clusterId: 'cluster-uuid-2', clusterType: 'DYNAMIC', rank: 1, criticality: 'BLUNDER' },
+  weakness: DYNAMIC,
   tags: ['LOSS', 'DECISION_TIME'],
 };
 const DYNAMIC_PUZZLE_2 = {
   ...BLACK_TO_MOVE_MOCK_PUZZLE,
   puzzleId: 'puzzle-dyn-2',
-  weakness: { clusterId: 'cluster-uuid-2', clusterType: 'DYNAMIC', rank: 1, criticality: 'BLUNDER' },
+  weakness: { ...DYNAMIC, indexInWeakness: 2 },
   tags: ['DECISION_TIME'],
 };
 const STRUCTURAL_PUZZLE = {
   ...DEFAULT_MOCK_PUZZLE,
   puzzleId: 'puzzle-str-1',
-  weakness: { clusterId: 'cluster-uuid-1', clusterType: 'STRUCTURAL', rank: 1, criticality: 'MISTAKE' },
+  weakness: STRUCTURAL,
   tags: [],
 };
 // Ranked by cost across types: Dynamic weakness 1 first, then Structural weakness 1.
@@ -385,7 +379,7 @@ const QUEUE = [DYNAMIC_PUZZLE, DYNAMIC_PUZZLE_2, STRUCTURAL_PUZZLE];
 
 async function openQueue(page: Page, puzzles = QUEUE, extra: MockOptions = {}) {
   await setupJourneyApiMocks(page, { authenticated: true, accounts: [DEFAULT_MOCK_ACCOUNT], puzzles, ...extra });
-  // PROVISIONAL (#887 AC1): whether clusters have been built, and when.
+  // Whether clusters have been built, and when.
   await page.route(/\/api\/weaknesses\/recurring\/freshness(\?|$)/, async (route) => {
     const built = puzzles.length > 0;
     await route.fulfill({ json: { built, completedAt: built ? freshness.completedAt : null, newAnalyzedGames: 0 } });
@@ -398,7 +392,6 @@ const freshness = { completedAt: '2026-11-30T12:00:00Z' };
 
 test.describe('Journey J02: weakness queue', () => {
   test('step 1: Practice Puzzles opens on puzzle 1 of the most important weakness, labelled with its type, rank and criticality', async ({ page }) => {
-    test.fail(true, 'Not built: J02 weakness queue from clusters (F43; backend #888)');
     await openQueue(page);
     await expect(page.locator('[data-testid="practice-board-area"]')).toHaveAttribute('data-puzzle-id', DYNAMIC_PUZZLE.puzzleId);
     await expect(page.getByText('Puzzle 1 of 2 · Dynamic weakness 1 · Blunder')).toBeVisible();
@@ -414,14 +407,12 @@ test.describe('Journey J02: weakness queue', () => {
   });
 
   test('step 1: each puzzle shows its weakness tags', async ({ page }) => {
-    test.fail(true, 'Not built: J02 weakness queue from clusters (F43; backend #888)');
     await openQueue(page);
     await expect(page.getByText('Loss weakness')).toBeVisible();
     await expect(page.getByText('Decision timing weakness')).toBeVisible();
   });
 
   test('step 3: Next and Prev Weakness move between weaknesses', async ({ page }) => {
-    test.fail(true, 'Not built: J02 weakness queue from clusters (F43; backend #888)');
     await openQueue(page);
     const board = page.locator('[data-testid="practice-board-area"]');
     await page.getByRole('button', { name: /^Next Puzzle/i }).click();
@@ -436,7 +427,6 @@ test.describe('Journey J02: weakness queue', () => {
   });
 
   test('step 4: the practice page filters by type, weakness tag, speed, side and minimum mistakes, with no threshold', async ({ page }) => {
-    test.fail(true, 'Not built: J02 weakness queue from clusters (F43; backend #888)');
     await openQueue(page);
     await expect(page.locator('[data-testid="practice-board-area"]')).toBeVisible();
 
@@ -448,7 +438,6 @@ test.describe('Journey J02: weakness queue', () => {
     }
     await expect(page.getByLabel('Filter by Threshold')).toHaveCount(0);
 
-    // PROVISIONAL query parameters (#888).
     const structuralOnly = page.waitForRequest((r) => /\/api\/puzzles\?/.test(r.url()) && r.url().includes('clusterType=STRUCTURAL'));
     await page.getByLabel('Filter by Type').selectOption('STRUCTURAL');
     await structuralOnly;
@@ -462,13 +451,12 @@ test.describe('Journey J02: weakness queue', () => {
 });
 
 // Two more puzzles of Structural weakness 1, for end-of-weakness, miss and reload checks.
-const STRUCTURAL_PUZZLE_2 = { ...STRUCTURAL_PUZZLE, puzzleId: 'puzzle-str-2' };
-const STRUCTURAL_ONLY = [STRUCTURAL_PUZZLE, STRUCTURAL_PUZZLE_2];
+const STRUCTURAL_PUZZLE_2 = { ...STRUCTURAL_PUZZLE, puzzleId: 'puzzle-str-2', weakness: { ...STRUCTURAL, puzzleCount: 2, indexInWeakness: 2 } };
+const STRUCTURAL_ONLY = [{ ...STRUCTURAL_PUZZLE, weakness: { ...STRUCTURAL, puzzleCount: 2 } }, STRUCTURAL_PUZZLE_2];
 const board = (page: Page) => page.locator('[data-testid="practice-board-area"]');
 
 test.describe('Journey J02: moving through the queue', () => {
   test('step 4: Next Puzzle continues into the next weakness, and the end of the queue shows a finish screen', async ({ page }) => {
-    test.fail(true, 'Not built: J02 weakness queue from clusters (F43; backend #888)');
     await openQueue(page);
     await page.getByRole('button', { name: /^Next Puzzle/i }).click();
     await expect(board(page)).toHaveAttribute('data-puzzle-id', DYNAMIC_PUZZLE_2.puzzleId);
@@ -483,7 +471,6 @@ test.describe('Journey J02: moving through the queue', () => {
   });
 
   test('step 4: a missed puzzle comes back at the end of its weakness, before the next weakness', async ({ page }) => {
-    test.fail(true, 'Not built: J02 weakness queue from clusters (F43; backend #888)');
     await openQueue(page);
     await expect(board(page)).toHaveAttribute('data-puzzle-id', DYNAMIC_PUZZLE.puzzleId);
     await playSquareMove(page, 'a2', 'a3');
@@ -496,32 +483,29 @@ test.describe('Journey J02: moving through the queue', () => {
   });
 
   test('step 4: your game\'s move is a miss even if you solve on Try again', async ({ page }) => {
-    test.fail(true, 'Not built: J02 weakness queue from clusters (F43; backend #888)');
     await openQueue(page);
     await playSquareMove(page, 'h2', 'h4');
     await expect(page.getByRole('heading', { name: /Recurring Weakness Detected/i })).toBeVisible();
     await page.getByRole('button', { name: /^Try again$/i }).click();
     await playSquareMove(page, 'd2', 'd4');
     await expect(board(page)).toHaveAttribute('data-feedback-status', 'CORRECT');
-    await page.getByRole('button', { name: /^Next Puzzle/i }).click();
-    await page.getByRole('button', { name: /^Next Puzzle/i }).click();
+    await page.getByRole('button', { name: /^Next Puzzle/i }).first().click();
+    await page.getByRole('button', { name: /^Next Puzzle/i }).first().click();
     await expect(board(page)).toHaveAttribute('data-puzzle-id', DYNAMIC_PUZZLE.puzzleId);
   });
 
   test('step 4: a solve after pressing Hint is a miss', async ({ page }) => {
-    test.fail(true, 'Not built: J02 weakness queue from clusters (F43; backend #888)');
     await openQueue(page);
     await page.getByRole('button', { name: /Hint/i }).click();
     await playSquareMove(page, 'd2', 'd4');
     await expect(board(page)).toHaveAttribute('data-feedback-status', 'CORRECT');
-    await page.getByRole('button', { name: /^Next Puzzle/i }).click();
-    await page.getByRole('button', { name: /^Next Puzzle/i }).click();
+    await page.getByRole('button', { name: /^Next Puzzle/i }).first().click();
+    await page.getByRole('button', { name: /^Next Puzzle/i }).first().click();
     await expect(board(page)).toHaveAttribute('data-puzzle-id', DYNAMIC_PUZZLE.puzzleId);
   });
 
   test('step 4: a position in two weaknesses appears under each', async ({ page }) => {
-    test.fail(true, 'Not built: J02 weakness queue from clusters (F43; backend #888 AC4)');
-    const shared = { ...STRUCTURAL_PUZZLE, puzzleId: 'puzzle-shared', weakness: DYNAMIC_PUZZLE.weakness };
+    const shared = { ...STRUCTURAL_PUZZLE, puzzleId: 'puzzle-shared', weakness: { ...DYNAMIC, puzzleCount: 1 } };
     const sharedStructural = { ...STRUCTURAL_PUZZLE, puzzleId: 'puzzle-shared' };
     await openQueue(page, [shared, sharedStructural]);
     await expect(page.getByText('Puzzle 1 of 1 · Dynamic weakness 1 · Blunder')).toBeVisible();
@@ -531,7 +515,6 @@ test.describe('Journey J02: moving through the queue', () => {
   });
 
   test('step 5: filters that match nothing offer Clear filters; filters survive a tab switch but not a reload', async ({ page }) => {
-    test.fail(true, 'Not built: J02 filters on the practice page (F43; backend #888)');
     await openQueue(page);
     await page.route(/\/api\/puzzles\?/, async (route) => {
       const bullet = route.request().url().includes('timeControl=BULLET');
@@ -562,7 +545,6 @@ test.describe('Journey J02: moving through the queue', () => {
   });
 
   test('a rebuild that finishes mid-puzzle refreshes the queue when you move on', async ({ page }) => {
-    test.fail(true, 'Not built: J02 queue refresh after a rebuild (backend #887)');
     await openQueue(page);
     await expect(board(page)).toHaveAttribute('data-puzzle-id', DYNAMIC_PUZZLE.puzzleId);
     freshness.completedAt = '2026-12-01T18:00:00Z';
@@ -577,8 +559,7 @@ test.describe('Journey J02: moving through the queue', () => {
 
 test.describe('Journey J02: opened from the Weakness Library', () => {
   test('a queue opened on one weakness stays on it, and Done returns to the Weakness Library', async ({ page }) => {
-    test.fail(true, 'Not built: J01 practice through a scoped J02 queue (flowchart 2.2; backend #888)');
-    await openQueue(page, STRUCTURAL_ONLY);
+    await openQueue(page, STRUCTURAL_ONLY, { recurringWeaknesses: [DEFAULT_MOCK_RECURRING_WEAKNESS] });
     await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
     await page.locator('[data-testid="weakness-cluster-card"]').first().getByRole('button', { name: /^Practice$/ }).click();
     await expect(page).toHaveURL(/#puzzles/);
@@ -591,7 +572,6 @@ test.describe('Journey J02: opened from the Weakness Library', () => {
 
 test.describe('Journey J02: nothing to practise', () => {
   test('with no games imported the page points to Import Games', async ({ page }) => {
-    test.fail(true, 'Not built: separate "no games" and "no weaknesses" empty states (flowchart 2.2)');
     await openQueue(page, [], { games: [] });
     await expect(page.getByText('Import your games to start practising.')).toBeVisible();
     await page.getByRole('button', { name: /^Import Your Games Now$/ }).click();
@@ -599,7 +579,6 @@ test.describe('Journey J02: nothing to practise', () => {
   });
 
   test('with games but no weaknesses the page points to the Weakness Library, and offers no exact-position puzzles', async ({ page }) => {
-    test.fail(true, 'Not built: J02 weakness queue from clusters (F43; backend #888)');
     await openQueue(page, []);
     await expect(page.getByText('No weaknesses to practise yet.')).toBeVisible();
     await expect(page.getByRole('button', { name: /Browse Puzzles|Build/i })).toHaveCount(0);
@@ -611,7 +590,7 @@ test.describe('Journey J02: nothing to practise', () => {
 // Runs on the mocked API by default and on the real backend with JOURNEY_BACKEND=real (issue #911).
 test.describe('J02 happy path @real', () => {
   test('the first puzzle is the backend\'s, solving it is recorded, and a reload keeps the place', async ({ page }) => {
-    await prepare(page, 'clustered', { accounts: [DEFAULT_MOCK_ACCOUNT], puzzles: [DEFAULT_MOCK_PUZZLE] });
+    await prepare(page, 'clustered', { accounts: [DEFAULT_MOCK_ACCOUNT], puzzles: [STRUCTURAL_PUZZLE] });
     await walkPractice(page);
   });
 });

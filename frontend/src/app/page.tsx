@@ -166,20 +166,8 @@ export default function Home() {
   const [minMistakeCount, setMinMistakeCount] = useState<number>(3);
   const [puzzleColorFilter, setPuzzleColorFilter] = useState<'BOTH' | 'WHITE' | 'BLACK'>('BOTH');
 
-  const handleMinEvalLossChange = (val: number) => {
-    practiceActionsRef.current?.invalidatePuzzleRequests();
-    setMinEvalLoss(val);
-  };
-
-  const handleMinMistakeCountChange = (val: number) => {
-    practiceActionsRef.current?.invalidatePuzzleRequests();
-    setMinMistakeCount(val);
-  };
-
   const handleColorFilterChange = (color: ColorFilter | 'ALL') => {
-    const normalized: ColorFilter = color === 'ALL' ? 'BOTH' : color;
-    practiceActionsRef.current?.invalidatePuzzleRequests();
-    setPuzzleColorFilter(normalized);
+    setPuzzleColorFilter(color === 'ALL' ? 'BOTH' : color);
   };
 
   const handleExplorePosition = (position: PositionExplorationStart): boolean => {
@@ -224,7 +212,8 @@ export default function Home() {
     const returnTab = activeTab === 'weakness-analysis' ? 'weakness-analysis' : 'weaknesses';
     if (returnTab === 'weakness-analysis') keepList(returnTab);
     changeTab('puzzles');
-    practiceActionsRef.current?.selectPracticeFromLibrary(puzzle, fullList, returnTab);
+    // The Library hands over one weakness's queue; Exact-Position hands over its own list.
+    practiceActionsRef.current?.selectPracticeFromLibrary(puzzle, fullList, returnTab, returnTab === 'weaknesses');
   };
 
   const handleGameAnalysisPracticeMistake = (
@@ -429,9 +418,9 @@ export default function Home() {
                 onNavigateImport={() => changeTab('import')}
                 onFindSimilar={(fen) => openSimilar('weakness-analysis', fen)}
                 minEvalLoss={minEvalLoss}
-                onMinEvalLossChange={handleMinEvalLossChange}
+                onMinEvalLossChange={setMinEvalLoss}
                 minMistakeCount={minMistakeCount}
-                onMinMistakeCountChange={handleMinMistakeCountChange}
+                onMinMistakeCountChange={setMinMistakeCount}
                 onSelectPractice={handleSelectPracticeFromLibrary}
                 onWeaknessCountChange={setWeaknessCount}
                 activeColorFilter={puzzleColorFilter}

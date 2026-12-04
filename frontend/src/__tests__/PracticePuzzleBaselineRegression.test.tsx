@@ -68,6 +68,7 @@ const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 const MOCK_NORMAL_PUZZLE = {
   puzzleId: 'puzzle-normal-1',
+  positionId: 'puzzle-normal-1',
   fen: START_FEN,
   playerColor: 'WHITE' as const,
   targetMove: 'e4',
@@ -109,7 +110,6 @@ describe('Practice Puzzles baseline regression tests', () => {
     expect(screen.getByRole('button', { name: 'Reset' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Flip' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Hint' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Prev' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Next Puzzle' })).toBeInTheDocument();
 
     // Feedback panel components

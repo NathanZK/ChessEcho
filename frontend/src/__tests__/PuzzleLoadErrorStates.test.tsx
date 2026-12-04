@@ -158,11 +158,12 @@ describe('Puzzle load error states (Issue #86)', () => {
   it('T7: renders the empty state (not an error) on a successful empty response', async () => {
     localStorage.setItem('chessecho_username', 'hikaru');
     vi.mocked(api.fetchPuzzles).mockResolvedValue([]);
+    vi.spyOn(api, 'fetchGames').mockResolvedValue({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 1 });
 
     render(<Home />);
 
     await waitFor(() => {
-      expect(screen.getByText(/No Practice Puzzles Available/i)).toBeInTheDocument();
+      expect(screen.getByText('Import your games to start practising.')).toBeInTheDocument();
     });
     expect(screen.queryByText(/We couldn't load your puzzles/i)).not.toBeInTheDocument();
   });

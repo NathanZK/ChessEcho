@@ -54,6 +54,7 @@ interface ChessBoardAreaProps {
   ) => void;
   onPreviousPuzzle?: () => void;
   onNextPuzzle?: () => void;
+  nextLabel?: string;
   /** Previous / Next Move have stepped the board to `fen`. */
   onUndo?: (fen: string) => void;
   onRedo?: (fen: string) => void;
@@ -109,6 +110,7 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
   onMoveAttempt,
   onPreviousPuzzle,
   onNextPuzzle,
+  nextLabel,
   onUndo,
   onRedo,
   hintMove,
@@ -684,6 +686,7 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
         onFindSimilar={onFindSimilar}
         onPreviousPuzzle={onPreviousPuzzle}
         onNextPuzzle={onNextPuzzle}
+        nextLabel={nextLabel}
         canUndo={!isInputLocked && historyIndex > 0}
         canRedo={!isInputLocked && historyIndex < fenHistory.length - 1}
         canReset={!isInputLocked}

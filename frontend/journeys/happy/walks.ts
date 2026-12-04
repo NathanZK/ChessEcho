@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { playSanMove } from '../support/practiceDom';
-import { E2E_USERNAME, observe, observeWhere, pending, populated } from '../support/journeyEnv';
+import { E2E_USERNAME, api, observe, observeWhere, pending, populated } from '../support/journeyEnv';
 
 /*
  * The happy path of each journey that the real backend also runs (issue #911). One function per tab, called by
@@ -14,7 +14,7 @@ type Job = { status: string; gamesImported: number; gamesSkipped: number };
 type Game = { id: string; whiteUsername: string; blackUsername: string };
 type GamePage = { content: Game[]; totalElements: number };
 type Ply = { movePlayed: string; evalLoss?: number | null };
-type GameAnalysis = { analysisStatus: string; plies: Ply[] };
+type GameAnalysis = { gameId: string; analysisStatus: string; plies: Ply[] };
 type Cluster = { clusterId: string; clusterType: 'STRUCTURAL' | 'DYNAMIC' };
 type Puzzle = { puzzleId: string; fen: string; targetMove: string };
 
@@ -74,8 +74,20 @@ export async function walkMyGames(page: Page): Promise<void> {
   await pending('analysis opens at once with progress, "Analysing your game…" (F48; backend #889)', async () => {
     await expect(page.getByText(/Analysing your game…/)).toBeVisible({ timeout: 2_000 });
   });
-  const analysis = (await analysed).data;
-  expect(analysis.analysisStatus, 'analysis status').toBe('COMPLETE');
+  let analysis = (await analysed).data;
+  if (analysis.analysisStatus !== 'ANALYZED') {
+    // The analysis runs in the background (#889) and the page does not follow it yet (#921): wait on the stored
+    // analysis, then open the game again.
+    const stored = `/games/${analysis.gameId}/analysis`;
+    await expect
+      .poll(async () => (await api<GameAnalysis>(page, 'GET', stored)).data.analysisStatus, { timeout: 120_000, intervals: [1_000] })
+      .toBe('ANALYZED');
+    await page.getByRole('button', { name: 'Back to My Games' }).click();
+    const reopened = observe<GameAnalysis>(page, /\/api\/games\/[^/]+\/analyze$/, 'POST');
+    await page.getByRole('button', { name: /Analyze/i }).first().click();
+    analysis = (await reopened).data;
+  }
+  expect(analysis.analysisStatus, 'analysis status').toBe('ANALYZED');
   populated(analysis.plies, 'analysed moves');
   const mistakes = analysis.plies.filter((p) => (p.evalLoss ?? 0) >= MISTAKE_LOSS);
   populated(mistakes, 'mistakes in the analysed game');
@@ -117,10 +129,7 @@ export async function walkPractice(page: Page): Promise<void> {
   const board = page.locator('[data-testid="practice-board-area"]');
   await expect(board).toHaveAttribute('data-puzzle-id', puzzle.puzzleId);
 
-  // The decided journey (flowchart 2.2), not built yet: each waits here and must fail until then.
-  await pending('the puzzle is labelled with its weakness type and rank (J02 step 1; backend #888)', async () => {
-    await expect(page.getByText(/(Structural|Dynamic) weakness \d+/)).toBeVisible({ timeout: 3_000 });
-  });
+  await expect(page.getByText(/(Structural|Dynamic) weakness \d+/)).toBeVisible();
   await expect(page.getByText(/Stockfish|depth \d+/i)).toHaveCount(0);
   const solvedBefore = (await before).data.solvedCount;
 

@@ -171,15 +171,7 @@ describe('Session bootstrap gating (Issue #113)', () => {
     });
 
     await waitFor(() => {
-      expect(api.fetchPuzzles).toHaveBeenCalledWith(
-        'hikaru',
-        'CHESS_COM',
-        'BOTH',
-        expect.any(Number),
-        expect.any(Number),
-        10,
-        0
-      );
+      expect(api.fetchPuzzles).toHaveBeenCalledWith('hikaru', expect.objectContaining({ playerColor: 'BOTH' }));
     });
 
     expect(screen.queryByText(/Chess\.com Connected/i)).not.toBeInTheDocument();

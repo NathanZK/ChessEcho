@@ -25,6 +25,8 @@ export type DecisionSeverity = (typeof DECISION_SEVERITIES)[number];
 
 export const EVALUATION_LOSS_NAMES = { INACCURACY: 'Inaccuracy', MISTAKE: 'Mistake', BLUNDER: 'Blunder' } as const;
 export const DECISION_NAMES = { MINOR: 'Minor', SIGNIFICANT: 'Significant', CRITICAL: 'Critical' } as const;
+/** Why a queue puzzle hurt: the tags of `GET /api/puzzles`. */
+export const PUZZLE_TAG_NAMES = { LOSS: 'Loss weakness', DECISION_TIME: 'Decision timing weakness' } as const;
 
 /** The timing filter choices: "All", the three named bands, and "None" for moves with no timing concern. */
 export type DecisionSeverityCategory = 'All' | (typeof DECISION_NAMES)[keyof typeof DECISION_NAMES] | 'None';

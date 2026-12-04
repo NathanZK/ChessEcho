@@ -75,7 +75,7 @@ const MOCK_GAME_ANALYSIS = {
   timeControl: 'RAPID',
   playedAt: '2026-11-01T12:00:00Z',
   result: 'win',
-  analysisStatus: 'COMPLETE',
+  analysisStatus: 'ANALYZED',
   plies: [
     {
       plyNumber: 5,

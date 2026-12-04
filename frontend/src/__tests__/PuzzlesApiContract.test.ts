@@ -10,7 +10,7 @@ describe('Puzzles API Contract Serialization', () => {
     vi.restoreAllMocks();
   });
 
-  it('serializes platform=CHESS_COM, playerColor in uppercase, and removes acceptableThreshold', async () => {
+  it('asks for the whole queue with every chosen filter and no loss threshold', async () => {
     const mockResponse = [
       {
         puzzleId: 'puzzle-uuid-1',
@@ -32,22 +32,20 @@ describe('Puzzles API Contract Serialization', () => {
       json: async () => mockResponse,
     } as Response);
 
-    const puzzles = await fetchPuzzles('hikaru', 'chess_com', 'white', 0.8, 3, 5, 0);
+    const puzzles = await fetchPuzzles('hikaru', {
+      playerColor: 'WHITE', clusterId: 'c-1', clusterType: 'DYNAMIC', tags: ['LOSS', 'DECISION_TIME'], timeControl: 'RAPID', minMistakeCount: 3,
+    });
 
     expect(global.fetch).toHaveBeenCalledTimes(1);
-    const calledUrl = vi.mocked(global.fetch).mock.calls[0][0] as string;
-
-    // Verify query parameters match backend contract exactly
-    expect(calledUrl).toContain('platform=CHESS_COM');
-    expect(calledUrl).toContain('username=hikaru');
-    expect(calledUrl).toContain('playerColor=WHITE');
-    expect(calledUrl).toContain('minEvalLoss=0.8');
-    expect(calledUrl).toContain('minMistakeCount=3');
-    expect(calledUrl).toContain('limit=5');
-    expect(calledUrl).toContain('page=0');
-
-    // Verify acceptableThreshold is NOT sent in query string
-    expect(calledUrl).not.toContain('acceptableThreshold');
+    const url = new URL(vi.mocked(global.fetch).mock.calls[0][0] as string);
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      platform: 'CHESS_COM', username: 'hikaru', playerColor: 'WHITE', clusterId: 'c-1', clusterType: 'DYNAMIC',
+      timeControl: 'RAPID', minMistakeCount: '3', limit: '1000000', page: '0',
+    });
+    expect(url.searchParams.getAll('tag')).toEqual(['LOSS', 'DECISION_TIME']);
+    expect(url.searchParams.has('minEvalLoss')).toBe(false);
+    // The queue sends no positionId; without it no scheduling event would be recorded.
+    expect(puzzles[0].positionId).toBe('puzzle-uuid-1');
 
     // Verify response parsing and default fallbacks
     expect(puzzles).toHaveLength(1);
@@ -77,7 +75,7 @@ describe('Puzzles API Contract Serialization', () => {
       ],
     } as Response);
 
-    const [puzzle] = await fetchPuzzles('hikaru', 'chess_com', 'white', 0.8, 3, 5, 0);
+    const [puzzle] = await fetchPuzzles('hikaru');
 
     expect(puzzle.evalCp).toBeUndefined();
   });
@@ -100,6 +98,16 @@ describe('Puzzles API Contract Serialization', () => {
     } as Response);
 
     await expect(fetchPuzzles('hikaru')).rejects.toThrow();
+  });
+
+  it('names the backend error of a replaced cluster', async () => {
+    vi.mocked(global.fetch).mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      json: async () => ({ error: 'CLUSTER_SUPERSEDED' }),
+    } as Response);
+
+    await expect(fetchPuzzles('hikaru', { clusterId: 'old' })).rejects.toThrow('CLUSTER_SUPERSEDED');
   });
 
   // T2: A network failure (fetch rejects) must propagate, not resolve [].

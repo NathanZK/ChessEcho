@@ -13,6 +13,8 @@ interface BoardControlsProps {
   /** Prev / Next Puzzle appear only when there is a queue to step through. */
   onPreviousPuzzle?: () => void;
   onNextPuzzle?: () => void;
+  /** Replaces both the name and the text of Next Puzzle. */
+  nextLabel?: string;
   canUndo: boolean;
   canRedo: boolean;
   canReset?: boolean;
@@ -22,6 +24,9 @@ interface BoardControlsProps {
   onToggleSound?: () => void;
 }
 
+/** The accessible name and the visible text of the forward button. */
+const nextNames = (label?: string) => (label ? { name: label, text: label } : { name: 'Next Puzzle', text: 'Next' });
+
 export const BoardControls: React.FC<BoardControlsProps> = ({
   onUndo,
   onRedo,
@@ -30,6 +35,7 @@ export const BoardControls: React.FC<BoardControlsProps> = ({
   onFindSimilar,
   onPreviousPuzzle,
   onNextPuzzle,
+  nextLabel,
   canUndo,
   canRedo,
   canReset = true,
@@ -38,6 +44,7 @@ export const BoardControls: React.FC<BoardControlsProps> = ({
   soundEnabled = true,
   onToggleSound,
 }) => {
+  const next = nextNames(nextLabel);
   return (
     <div className="flex items-center justify-between gap-1.5 p-2.5 whitespace-nowrap bg-slate-900 rounded-xl border border-slate-800 shadow-md">
       {/* < and > Move Navigation with Keyboard Indicator */}
@@ -135,11 +142,11 @@ export const BoardControls: React.FC<BoardControlsProps> = ({
         {onNextPuzzle && (
           <button
             onClick={onNextPuzzle}
-            title="Next Puzzle"
-            aria-label="Next Puzzle"
+            title={next.name}
+            aria-label={next.name}
             className="flex items-center space-x-1 px-2.5 h-9 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-caption font-bold transition shadow-md shadow-emerald-900/40 cursor-pointer"
           >
-            <span>Next</span>
+            <span>{next.text}</span>
             <ChevronRight className="w-3.5 h-3.5" />
           </button>
         )}

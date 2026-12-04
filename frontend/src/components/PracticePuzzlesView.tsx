@@ -16,6 +16,8 @@ import { forcedMoves, moversOwn, repliersOwn, useForcingLine } from '@/hooks/use
 import { PuzzleFeedbackPanel } from '@/components/PuzzleFeedbackPanel';
 import { Puzzle, type LongDecisionContext, type SimilarPositionContext, isWeaknessBacked } from '@/types/puzzle';
 import {
+  fetchClusterFreshness,
+  fetchGames,
   fetchPuzzles,
   fetchPuzzleContinuation,
   evaluateMove,
@@ -25,17 +27,22 @@ import {
 } from '@/services/api';
 import { soundService } from '@/services/soundService';
 import { useLineExploration, type PuzzleFeedbackState } from '@/hooks/useLineExploration';
-import { DEFAULT_EVAL_LOSS_THRESHOLD } from '@/utils/gameAnalysisFilters';
+import { DEFAULT_QUEUE_FILTERS, PuzzleFilterBar, isFiltered, queryOf, sameFilters } from '@/components/PuzzleFilterBar';
+import { nextWeakness, previousWeakness, queueLabel, requeue, resumeIndex, runAt, slotOf } from '@/utils/puzzleQueue';
+import { PUZZLE_TAG_NAMES } from '@/utils/severityNames';
+import { errorMessageOf } from '@/utils/errorMessage';
 
 export const FEEDBACK_DISMISSAL_MIN_DURATION_MS = 1500;
-const PUZZLE_MIN_MISTAKES = 3;
+/** Where the queue was left, to come back to it after a reload. */
+const PUZZLE_ID_KEY = 'chessecho_puzzle_id';
 const ACCOUNT_NEEDED = 'Select a connected Chess.com account before recording this attempt.';
 
 export type PracticePuzzlesViewHandle = {
   explorePosition: (position: PositionExplorationStart, originatingTab?: TabType) => boolean;
   exploreLongDecision: (occurrenceOrFen: LongDecisionOccurrence | string) => boolean;
   exploreSimilarPositions: (position: PositionExplorationStart, metadata?: SimilarPositionContext) => boolean;
-  selectPracticeFromLibrary: (puzzle: Puzzle, fullList?: Puzzle[], originatingTab?: TabType) => void;
+  /** `scoped` marks `fullList` as one weakness's queue: no wrap, Done at the end, and a miss comes back. */
+  selectPracticeFromLibrary: (puzzle: Puzzle, fullList?: Puzzle[], originatingTab?: TabType, scoped?: boolean) => void;
   /** Ends a practice another page started, so the Practice Puzzles tab shows its queue. */
   showQueue: () => void;
   clearAccountUiState: () => void;
@@ -75,6 +82,7 @@ type OneOff = Opened & {
   practiceKey: string;
   opener: TabType | null;
   list: Puzzle[];
+  scoped?: boolean;
   /** Restored from the link: history may hold nothing to go back to, so the way back opens the page. */
   restored?: boolean;
 };
@@ -118,6 +126,28 @@ const singlePosition = (puzzleId: string, fen: string, extra: Partial<Puzzle>): 
 
 const subscribeNever = () => () => {};
 
+const WEAKNESS_BUTTON =
+  'px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container hover:bg-surface-container-high text-caption text-on-surface cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed';
+const MESSAGE_BUTTON =
+  'px-5 py-2.5 bg-primary-container hover:bg-primary text-on-primary-container font-bold text-caption rounded-xl transition shadow-lg cursor-pointer';
+
+/** What the page says when there is no puzzle to show, and the ways on from it. */
+function QueueMessage({ title, detail, actions }: { title: string; detail?: string; actions: Array<[string, () => void]> }) {
+  return (
+    <div className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-xl border border-outline-variant shadow-xl">
+      <div>
+        <h3 className="text-section font-bold text-on-surface">{title}</h3>
+        {detail && <p className="text-caption text-on-surface-variant mt-1">{detail}</p>}
+      </div>
+      <div className="flex justify-center gap-3">
+        {actions.map(([label, onClick]) => (
+          <button key={label} type="button" onClick={onClick} className={MESSAGE_BUTTON}>{label}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 type PracticeSessionProps = {
   opened: Opened;
   /** The user can see this position now: the clock runs and its keys work. */
@@ -131,6 +161,12 @@ type PracticeSessionProps = {
   queueLabel: string | null;
   onPreviousPuzzle?: () => void;
   onNextPuzzle?: () => void;
+  /** Prev / Next Weakness, in the Practice Puzzles queue only; an absent move is disabled. */
+  weaknessNav?: { onPrevious?: () => void; onNext?: () => void };
+  /** What Next Puzzle is called when it ends the queue. */
+  nextLabel?: string;
+  /** Shown under the practice panel. */
+  sidebarExtra?: React.ReactNode;
   timerMode: TimerMode;
   timerAllowedMs: number;
   onTimerModeChange: (mode: TimerMode) => void;
@@ -156,6 +192,9 @@ function PracticeSession({
   queueLabel,
   onPreviousPuzzle,
   onNextPuzzle,
+  weaknessNav,
+  nextLabel,
+  sidebarExtra,
   timerMode,
   timerAllowedMs,
   onTimerModeChange,
@@ -193,9 +232,12 @@ function PracticeSession({
     expired: boolean;
   } | null>(null);
   const [accountNeeded, setAccountNeeded] = useState<boolean>(false);
-  // Both stick until the position is opened again, whatever the timer is changed to afterwards.
+  // These stick until the position is opened again, whatever the timer is changed to afterwards.
   const hintedRef = React.useRef(false);
   const timeUpRef = React.useRef(false);
+  /** A not-solved attempt has been recorded for this opening, and spaced repetition has been told of it. */
+  const missedRef = React.useRef(false);
+  const failedEventRef = React.useRef(false);
   const lineMoveRef = React.useRef<string | null>(null);
   const requestIdRef = React.useRef<number>(0);
 
@@ -270,6 +312,7 @@ function PracticeSession({
 
   const answer = (result: Omit<AnswerAttempt, 'mode' | 'allowedMs'>, move?: { san: string; correct: boolean }) => {
     setAccountNeeded(Boolean(timed) && !recordable);
+    if (!result.solved) missedRef.current = true;
     onAnswer(
       { ...result, mode: timed ?? 'OFF', ...(timed === 'COUNTDOWN' ? { allowedMs } : {}) },
       move,
@@ -287,7 +330,7 @@ function PracticeSession({
     },
   });
 
-  /** How the answer being given now is stored. A move after "Time's up" adds no second miss. */
+  /** How the answer being given now is stored. A miss stays a miss, and a solve after one adds no second Failed. */
   const gradeAnswer = (correct: boolean, move: string): { solveMs: number | null; elapsedMs?: number } => {
     const reading = timed ? timer.read() : null;
     // The allowance ran out before the clock's next tick: that miss is recorded first, as the tick would have.
@@ -296,14 +339,18 @@ function PracticeSession({
       answer({ solved: false, outcome: 'EXPIRED', elapsedMs: reading.elapsedMs });
     }
     const timeUp = timeUpRef.current || Boolean(reading?.expired);
-    const counts = correct && !hintedRef.current && !timeUp;
+    const counts = correct && !hintedRef.current && !timeUp && !missedRef.current;
+    // Scheduling hears of every wrong move, of a solve, and of any other miss only once.
+    const schedule = !correct || counts || !failedEventRef.current;
+    const alreadyFailed = timeUp || (correct && missedRef.current);
+    if (!counts) failedEventRef.current = true;
     answer(
       {
         solved: counts,
-        outcome: timeUp ? 'CANCELLED' : 'SUBMITTED',
+        outcome: alreadyFailed ? 'CANCELLED' : 'SUBMITTED',
         ...(reading ? { elapsedMs: reading.elapsedMs } : {}),
       },
-      { san: lineMoveRef.current ?? move, correct },
+      schedule ? { san: lineMoveRef.current ?? move, correct: counts } : undefined,
     );
     return { solveMs: counts && reading ? reading.elapsedMs : null, elapsedMs: reading?.elapsedMs };
   };
@@ -595,10 +642,22 @@ function PracticeSession({
         </div>
         <div className="flex items-center gap-3 text-caption text-outline">
           {movesLeft && <span data-mono className="font-bold text-on-surface">{movesLeft}</span>}
+          {weaknessNav && (
+            <>
+              <button type="button" className={WEAKNESS_BUTTON} disabled={!weaknessNav.onPrevious} onClick={weaknessNav.onPrevious}>Prev Weakness</button>
+              <button type="button" className={WEAKNESS_BUTTON} disabled={!weaknessNav.onNext} onClick={weaknessNav.onNext}>Next Weakness</button>
+            </>
+          )}
           {queueLabel && (
-            <span className="px-2.5 py-0.5 rounded-full bg-surface-container border border-outline-variant text-primary font-bold">
-              {queueLabel}
-            </span>
+            // Two caption lines are as tall as the Back button, so tags do not move the board.
+            <div className="flex flex-col items-end leading-4">
+              <span className="text-primary font-bold">{queueLabel}</span>
+              {puzzle.tags && puzzle.tags.length > 0 && (
+                <span className="flex gap-2 text-on-surface-variant">
+                  {puzzle.tags.map((tag) => <span key={tag}>{PUZZLE_TAG_NAMES[tag]}</span>)}
+                </span>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -649,6 +708,7 @@ function PracticeSession({
                 isLocked={feedback.status === 'CORRECT' && !isExploring && !isBlindfoldActive}
                 onPreviousPuzzle={onPreviousPuzzle}
                 onNextPuzzle={onNextPuzzle}
+                nextLabel={nextLabel}
                 onUndo={(fen) => handleBoardStep(fen, -1)}
                 onRedo={(fen) => handleBoardStep(fen, 1)}
                 onReset={handleBoardReset}
@@ -679,7 +739,7 @@ function PracticeSession({
 
               {/* Keyboard Shortcuts Micro-Bar */}
               <div className="flex flex-wrap items-center justify-between text-caption text-on-surface-variant/70 border-t border-outline-variant/60 pt-2 px-1">
-                <span>&larr; Prev Move &bull; &rarr; Next Move &bull; X Flip{onNextPuzzle && <> &bull; &crarr; Next Puzzle</>}</span>
+                <span>&larr; Prev Move &bull; &rarr; Next Move &bull; X Flip{onNextPuzzle && <> &bull; &crarr; {nextLabel ?? 'Next Puzzle'}</>}</span>
                 <span className="hidden sm:inline text-primary/80">&bull; Interactive analysis mode active</span>
               </div>
             </div>
@@ -696,6 +756,7 @@ function PracticeSession({
             feedback={feedback}
             onPreviousPuzzle={onPreviousPuzzle}
             onNextPuzzle={onNextPuzzle}
+            nextLabel={nextLabel}
             isExplorationActive={isExploring}
             explorationDecisionMove={lineExploration.explorationDecisionMove}
             onEnterExploration={lineExploration.handleEnterExploration}
@@ -759,11 +820,14 @@ function PracticeSession({
             onTimerModeChange={onTimerModeChange}
             onTimerAllowedMsChange={onTimerAllowedMsChange}
           />
+          {sidebarExtra}
         </div>
       </div>
     </div>
   );
 }
+
+const EMPTY_QUEUE: { items: Puzzle[]; open: null } = { items: [], open: null };
 
 export function PracticePuzzlesView({
   hidden = false,
@@ -780,9 +844,9 @@ export function PracticePuzzlesView({
   onFindSimilar,
   restoredExploration,
 }: PracticePuzzlesViewProps) {
-  const [puzzlesList, setPuzzlesList] = useState<Puzzle[]>([]);
-  /** The Practice Puzzles queue's open position. */
-  const [queued, setQueued] = useState<Opened | null>(null);
+  /** The Practice Puzzles queue and its open item; none is open on the finish screen. */
+  const [queue, setQueue] = useState<{ items: Puzzle[]; open: Opened | null }>(EMPTY_QUEUE);
+  const queued = queue.open;
   /** Practice another page started, and the one set aside while Similar Positions is open from it. */
   const [oneOff, setOneOff] = useState<OneOff | null>(null);
   const [parked, setParked] = useState<OneOff | null>(null);
@@ -794,9 +858,15 @@ export function PracticePuzzlesView({
   const [puzzleLoadError, setPuzzleLoadError] = useState<boolean>(false);
   const [puzzleReloadToken, setPuzzleReloadToken] = useState<number>(0);
   const puzzleLoadSeqRef = React.useRef<number>(0);
-  const [puzzlePage, setPuzzlePage] = useState<number>(0);
-  const [hasMorePuzzles, setHasMorePuzzles] = useState<boolean>(true);
-  const [isFetchingMorePuzzles, setIsFetchingMorePuzzles] = useState<boolean>(false);
+  const [filters, setFilters] = useState(DEFAULT_QUEUE_FILTERS);
+  /** Why an empty queue is empty, as far as the last load could tell. */
+  const [emptyReason, setEmptyReason] = useState<'no-match' | 'no-games' | 'no-weaknesses' | null>(null);
+  const [finished, setFinished] = useState<boolean>(false);
+  const [rebuilt, setRebuilt] = useState<boolean>(false);
+  /** The account whose saved place has been restored: only its first queue starts anywhere but the top. */
+  const restoredQueueRef = React.useRef<string | null>(null);
+  /** When the clusters behind this queue were built; undefined when it could not be read. */
+  const builtAtRef = React.useRef<Promise<string | null | undefined>>(Promise.resolve(undefined));
 
   const [isBoardFlipped, setIsBoardFlipped] = useState<boolean>(false);
   const [timerMode, setTimerMode] = useState<TimerMode>('STOPWATCH');
@@ -810,10 +880,12 @@ export function PracticePuzzlesView({
   );
 
   // Leaving the practice tab ends the practice another page started; Find similar has set it aside first.
+  // Coming back to "nothing to practise" looks again, so a build or an import made elsewhere shows.
   const [wasHidden, setWasHidden] = useState(hidden);
   if (wasHidden !== hidden) {
     setWasHidden(hidden);
     if (hidden) setOneOff(null);
+    else if (emptyReason === 'no-games' || emptyReason === 'no-weaknesses') setPuzzleReloadToken((token) => token + 1);
   }
 
   // The history entry says which practice it shows: a set-aside one comes back, and any other entry ends the one open.
@@ -832,6 +904,13 @@ export function PracticePuzzlesView({
   }, [parked, oneOff]);
 
   const puzzleContextKey = JSON.stringify([sessionUserId, activeAccountId, activeUsername]);
+  // Another account starts with the default filters.
+  const [filtersContext, setFiltersContext] = useState(puzzleContextKey);
+  if (filtersContext !== puzzleContextKey) {
+    setFiltersContext(puzzleContextKey);
+    setFilters(DEFAULT_QUEUE_FILTERS);
+    setRebuilt(false);
+  }
   const sessionSettled =
     sessionStatus === 'unauthenticated' ||
     sessionStatus === 'error' ||
@@ -840,6 +919,14 @@ export function PracticePuzzlesView({
 
   const shown: Opened | null = oneOff ?? queued;
   const shownReady = oneOff ? sessionSettled : queueReady;
+
+  // The saved place is whatever the queue, or a Library queue, has on screen.
+  let placed: Puzzle | null = null;
+  if (!hidden && oneOff?.scoped) placed = oneOff.puzzle;
+  else if (!hidden && !oneOff && queueReady && queued) placed = queued.puzzle;
+  React.useEffect(() => {
+    if (placed) localStorage.setItem(PUZZLE_ID_KEY, slotOf(placed));
+  }, [placed]);
 
   /** Who and what an answer to `puzzle` is stored against; null when it cannot be stored. */
   const contextFor = (puzzle: Puzzle): PuzzleAttemptContext | null => {
@@ -866,17 +953,17 @@ export function PracticePuzzlesView({
 
   const invalidatePuzzleRequests = React.useCallback(() => {
     puzzleLoadSeqRef.current++;
-    setIsFetchingMorePuzzles(false);
   }, []);
 
-  const openQueued = React.useCallback((puzzle: Puzzle, index: number) => {
-    setQueued({ key: nextKey('queue'), puzzle, index });
+  const openQueued = React.useCallback((items: Puzzle[], index: number) => {
+    setFinished(false);
+    setQueue({ items, open: { key: nextKey('queue'), puzzle: items[index], index } });
   }, [nextKey]);
 
   const openOneOff = React.useCallback(
     (
       puzzle: Puzzle,
-      from: { opener: TabType | null; list?: Puzzle[]; index?: number; sanHistory?: string[]; historyStartFen?: string; restored?: boolean }
+      from: { opener: TabType | null; list?: Puzzle[]; scoped?: boolean; index?: number; sanHistory?: string[]; historyStartFen?: string; restored?: boolean }
     ) => {
       const practiceKey = nextKey('practice');
       setOneOff({
@@ -885,6 +972,7 @@ export function PracticePuzzlesView({
         puzzle,
         index: from.index ?? 0,
         list: from.list ?? [puzzle],
+        scoped: from.scoped,
         opener: from.opener === 'puzzles' ? null : from.opener,
         sanHistory: from.sanHistory,
         historyStartFen: from.historyStartFen,
@@ -978,33 +1066,36 @@ export function PracticePuzzlesView({
   );
 
   const handleSelectPractice = React.useCallback(
-    (puzzle: Puzzle, fullList?: Puzzle[], originatingTab?: TabType) => {
+    (puzzle: Puzzle, fullList?: Puzzle[], originatingTab?: TabType, scoped?: boolean) => {
       let list = fullList?.length ? fullList : [puzzle];
       let index = list.findIndex((p) => p.puzzleId === puzzle.puzzleId);
       if (index === -1) {
         list = [...list, puzzle];
         index = list.length - 1;
       }
-      const selected = { ...list[index], gameUrls: puzzle.gameUrls || list[index].gameUrls || [] };
-      puzzleLoadSeqRef.current += 1;
-      setIsFetchingMorePuzzles(false);
-      localStorage.setItem('chessecho_puzzle_id', selected.puzzleId);
-      openOneOff(selected, { opener: originatingTab ?? null, list, index });
+      // A scoped queue's items stay the ones in its list: a miss finds its puzzle by identity.
+      const selected = scoped ? list[index] : { ...list[index], gameUrls: puzzle.gameUrls || list[index].gameUrls || [] };
+      if (scoped) {
+        // The page's filters do not apply here, and start over once a weakness has been opened.
+        setFilters((current) => (isFiltered(current) ? DEFAULT_QUEUE_FILTERS : current));
+      }
+      openOneOff(selected, { opener: originatingTab ?? null, list, index, scoped });
     },
     [openOneOff]
   );
 
   const clearQueue = React.useCallback(() => {
-    setPuzzlesList([]);
-    setQueued(null);
+    setQueue(EMPTY_QUEUE);
     setPuzzleLoadError(false);
     setIsLoadingPuzzles(false);
-    setPuzzlePage(0);
-    setHasMorePuzzles(false);
-    setIsFetchingMorePuzzles(false);
+    setEmptyReason(null);
+    setFinished(false);
+    setRebuilt(false);
+    setFilters(DEFAULT_QUEUE_FILTERS);
   }, []);
 
   const clearAccountUiState = React.useCallback(() => {
+    restoredQueueRef.current = null;
     clearQueue();
     setOneOff(null);
     setParked(null);
@@ -1070,9 +1161,12 @@ export function PracticePuzzlesView({
     onWeaknessCountChangeRef.current = onWeaknessCountChange;
   });
 
-  const loadPage = React.useCallback(
-    (page: number) =>
-      fetchPuzzles(activeAccountId || activeUsername || '', 'CHESS_COM', 'BOTH', DEFAULT_EVAL_LOSS_THRESHOLD, PUZZLE_MIN_MISTAKES, 10, page),
+  const readBuiltAt = React.useCallback(
+    () =>
+      fetchClusterFreshness(activeAccountId, activeAccountId ? undefined : activeUsername).then(
+        (freshness) => freshness?.completedAt,
+        () => undefined
+      ),
     [activeAccountId, activeUsername]
   );
 
@@ -1080,6 +1174,7 @@ export function PracticePuzzlesView({
     if (!activeUsername) {
       return;
     }
+    const username = activeUsername;
     const requestSequence = puzzleLoadSeqRef;
 
     async function loadData() {
@@ -1088,33 +1183,43 @@ export function PracticePuzzlesView({
       if (seq !== puzzleLoadSeqRef.current) return;
       setIsLoadingPuzzles(true);
       setPuzzleLoadError(false);
-      setPuzzlePage(0);
-      setHasMorePuzzles(true);
-      setIsFetchingMorePuzzles(false);
+      setFinished(false);
       try {
-        const data = await loadPage(0);
+        // Asked before the queue, so a rebuild between the two is noticed rather than missed.
+        builtAtRef.current = readBuiltAt();
+        const data = await fetchPuzzles(activeAccountId || username, queryOf(filters));
         if (seq !== puzzleLoadSeqRef.current) return;
 
         if (data && data.length > 0) {
-          const withIds = data.map((p) => ({ ...p, positionId: p.positionId ?? p.puzzleId }));
-          setPuzzlesList(withIds);
-          const savedId = localStorage.getItem('chessecho_puzzle_id');
-          const index = Math.max(0, withIds.findIndex((p) => p.puzzleId === savedId));
-          openQueued(withIds[index], index);
+          const restore = restoredQueueRef.current !== puzzleContextKey;
+          restoredQueueRef.current = puzzleContextKey;
+          openQueued(data, restore ? resumeIndex(data, localStorage.getItem(PUZZLE_ID_KEY)) : 0);
+          setEmptyReason(null);
           setLoadedPuzzleContext(puzzleContextKey);
-          onWeaknessCountChangeRef.current?.(data.length);
+          if (!isFiltered(filters)) {
+            onWeaknessCountChangeRef.current?.(new Set(data.map((p) => p.weakness?.clusterId)).size);
+          }
         } else {
-          setPuzzlesList([]);
-          setQueued(null);
-          onWeaknessCountChangeRef.current?.(0);
+          let reason: 'no-match' | 'no-games' | 'no-weaknesses' = 'no-match';
+          if (!isFiltered(filters)) {
+            const games = await fetchGames(
+              activeAccountId ? { accountId: activeAccountId, size: 1 } : { username, platform: 'CHESS_COM', size: 1 }
+            );
+            if (seq !== puzzleLoadSeqRef.current) return;
+            reason = games.totalElements === 0 ? 'no-games' : 'no-weaknesses';
+            onWeaknessCountChangeRef.current?.(0);
+          }
+          setQueue(EMPTY_QUEUE);
+          setEmptyReason(reason);
         }
       } catch (err) {
         if (seq !== puzzleLoadSeqRef.current) return;
-        console.error('Failed to load puzzles from backend API:', err);
-        setPuzzleLoadError(true);
-        setPuzzlesList([]);
-        setQueued(null);
-        setHasMorePuzzles(false);
+        // A guest's username the backend has never imported has no games: that is not a failed load.
+        const unknownGuest = !activeAccountId && errorMessageOf(err) === 'ACCOUNT_NOT_FOUND';
+        if (!unknownGuest) console.error('Failed to load puzzles from backend API:', err);
+        setPuzzleLoadError(!unknownGuest);
+        setQueue(EMPTY_QUEUE);
+        setEmptyReason(unknownGuest ? 'no-games' : null);
       } finally {
         if (seq === puzzleLoadSeqRef.current) {
           setIsLoadingPuzzles(false);
@@ -1125,42 +1230,62 @@ export function PracticePuzzlesView({
     return () => {
       requestSequence.current++;
     };
-  }, [activeUsername, puzzleReloadToken, puzzleContextKey, sessionGatePromise, loadPage, openQueued]);
+  }, [activeUsername, activeAccountId, puzzleReloadToken, puzzleContextKey, sessionGatePromise, filters, readBuiltAt, openQueued]);
 
-  const handleRetryPuzzleLoad = () => {
+  /** A new pass: the queue is read again and starts from the top. */
+  const startPass = () => {
     invalidatePuzzleRequests();
     setPuzzleReloadToken((token) => token + 1);
   };
 
-  const prefetch = async (nextIndex: number) => {
-    if (!activeUsername || !hasMorePuzzles || isFetchingMorePuzzles || nextIndex < puzzlesList.length - 2) return;
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  /** The filter in use, to focus again: the bar moves while the queue it asked for loads. */
+  const refocusRef = React.useRef<string | null>(null);
+  React.useLayoutEffect(() => {
+    const selector = refocusRef.current;
+    if (!selector) return;
+    containerRef.current?.querySelector<HTMLElement>(selector)?.focus();
+    if (!isLoadingPuzzles) refocusRef.current = null;
+  });
+
+  const changeFilters = (next: typeof filters) => {
+    if (sameFilters(next, filters)) return;
+    const active = document.activeElement;
+    const label = active?.getAttribute('aria-label');
+    if (label) refocusRef.current = `select[aria-label="${label}"]`;
+    else if (active?.hasAttribute('aria-pressed')) refocusRef.current = '[aria-label="Filter puzzles"] [aria-pressed="true"]';
+    // At once, so the bar's first move is to the loading state and not through a stale puzzle.
+    setIsLoadingPuzzles(true);
+    invalidatePuzzleRequests();
+    setRebuilt(false);
+    setFilters(next);
+  };
+
+  /** After a move in the queue: clusters rebuilt since it was read restart it. */
+  const checkRebuilt = async () => {
     const seq = puzzleLoadSeqRef.current;
-    setIsFetchingMorePuzzles(true);
-    const nextPage = puzzlePage + 1;
-    try {
-      const data = await loadPage(nextPage);
-      if (seq !== puzzleLoadSeqRef.current) return;
-      if (data && data.length > 0) {
-        setPuzzlesList((prev) => {
-          const existingIds = new Set(prev.map((p) => p.puzzleId));
-          const newItems = data.filter((p) => !existingIds.has(p.puzzleId));
-          return [...prev, ...newItems.map((p) => ({ ...p, positionId: p.positionId ?? p.puzzleId }))];
-        });
-        setPuzzlePage(nextPage);
-      }
-      if (!data || data.length < 10) setHasMorePuzzles(false);
-    } catch (err) {
-      if (seq !== puzzleLoadSeqRef.current) return;
-      console.error('Failed to prefetch next puzzle page:', err);
-    } finally {
-      if (seq === puzzleLoadSeqRef.current) {
-        setIsFetchingMorePuzzles(false);
-      }
-    }
+    const before = await builtAtRef.current;
+    const after = await readBuiltAt();
+    if (seq !== puzzleLoadSeqRef.current || before === undefined || after === undefined || before === after) return;
+    setRebuilt(true);
+    startPass();
+  };
+
+  /** A missed puzzle comes back at the end of its weakness, in whichever queue it was answered. */
+  const requeueMissed = (puzzle: Puzzle) => {
+    setQueue((previous) => {
+      const next = requeue(previous.items, puzzle, previous.open?.index ?? -1);
+      return next ? { items: next.items, open: previous.open && { ...previous.open, index: next.index } } : previous;
+    });
+    const requeueScoped = (practice: OneOff | null) => {
+      const next = practice?.scoped ? requeue(practice.list, puzzle, practice.index) : null;
+      return practice && next ? { ...practice, list: next.items, index: next.index } : practice;
+    };
+    setOneOff(requeueScoped);
+    setParked(requeueScoped);
   };
 
   // Each position is a new set of controls, so focus is put back on the Prev / Next Puzzle button that was used.
-  const containerRef = React.useRef<HTMLDivElement>(null);
   const focusTitleRef = React.useRef<string | null>(null);
   React.useLayoutEffect(() => {
     const title = focusTitleRef.current;
@@ -1169,20 +1294,32 @@ export function PracticePuzzlesView({
     containerRef.current?.querySelector<HTMLElement>(`button[title="${title}"]`)?.focus();
   }, [shown?.key]);
 
+  /** Opens another item of the queue; past its last item the queue is finished. */
+  const openAt = (index: number) => {
+    setRebuilt(false);
+    if (index < queue.items.length) openQueued(queue.items, index);
+    else {
+      setFinished(true);
+      setQueue((previous) => ({ ...previous, open: null }));
+    }
+    void checkRebuilt();
+  };
+
   /** Prev / Next Puzzle, in the queue or in a list another page handed over. */
   const step = (delta: -1 | 1) => {
     focusTitleRef.current = document.activeElement?.getAttribute('title') ?? null;
-    const list = oneOff ? oneOff.list : puzzlesList;
-    const from = oneOff ?? queued;
-    if (!from || list.length === 0) return;
-    const index = (from.index + delta + list.length) % list.length;
-    localStorage.setItem('chessecho_puzzle_id', list[index].puzzleId);
-    if (oneOff) {
-      setOneOff({ ...oneOff, key: nextKey('practice'), index, puzzle: list[index], sanHistory: undefined, historyStartFen: undefined });
+    if (!oneOff) {
+      if (queued) openAt(queued.index + delta);
       return;
     }
-    openQueued(list[index], index);
-    if (delta > 0) void prefetch(index);
+    const { list, scoped, opener } = oneOff;
+    if (scoped && oneOff.index + delta >= list.length) {
+      // Done: the same way back as the button.
+      if (opener) onReturnToTab?.(opener);
+      return;
+    }
+    const index = (oneOff.index + delta + list.length) % list.length;
+    setOneOff({ ...oneOff, key: nextKey('practice'), index, puzzle: list[index], sanHistory: undefined, historyStartFen: undefined });
   };
 
   const findSimilar = (fen: string) => {
@@ -1191,12 +1328,41 @@ export function PracticePuzzlesView({
     onFindSimilar?.(fen, shown?.puzzle.sourceGameId);
   };
 
-  let queueStatus: 'loading' | 'error' | 'empty' | null = null;
+  let queueStatus: 'loading' | 'error' | 'finished' | 'empty' | null = null;
   if (isLoadingPuzzles) queueStatus = 'loading';
   else if (puzzleLoadError) queueStatus = 'error';
+  else if (finished) queueStatus = 'finished';
   else if (!queued) queueStatus = 'empty';
   // One list, keyed, so a position keeps its state while it moves between being open and set aside.
   const sessions: Opened[] = [queued, oneOff, parked].filter((item): item is Opened => item !== null);
+
+  const filterBar = <PuzzleFilterBar value={filters} onChange={changeFilters} />;
+  const rebuildNotice = rebuilt && <p role="status" className="text-caption text-primary font-bold">Your weaknesses were rebuilt.</p>;
+  const toLibrary: [string, () => void] = ['Go to Weakness Library', () => onNavigateTab('weaknesses')];
+  const toImport: [string, () => void] = ['Import Your Games Now', () => onNavigateTab('import')];
+  // Nothing to filter while there is nothing to practise at all.
+  const emptyForGood = queueStatus === 'empty' && emptyReason !== 'no-match';
+
+  let message: React.ReactNode = null;
+  if (queueStatus === 'finished') {
+    message = <QueueMessage title="You've practised every weakness." actions={[['Start again', () => { setRebuilt(false); startPass(); }], toLibrary]} />;
+  } else if (queueStatus === 'empty') {
+    if (!activeUsername) {
+      message = (
+        <QueueMessage
+          title="No Practice Puzzles Available"
+          detail="Import your games using the Import Games tab to detect your opening habits and build your custom puzzle set."
+          actions={[toImport]}
+        />
+      );
+    } else if (emptyReason === 'no-match') {
+      message = <QueueMessage title="No puzzles match these filters." actions={[['Clear filters', () => changeFilters(DEFAULT_QUEUE_FILTERS)]]} />;
+    } else if (emptyReason === 'no-games') {
+      message = <QueueMessage title="Import your games to start practising." actions={[toImport]} />;
+    } else if (emptyReason === 'no-weaknesses') {
+      message = <QueueMessage title="No weaknesses to practise yet." actions={[toLibrary]} />;
+    }
+  }
 
   return (
     <div
@@ -1207,6 +1373,12 @@ export function PracticePuzzlesView({
       }`}
     >
       <div className="flex-1 flex flex-col justify-start min-h-0">
+        {!hidden && !oneOff && queueStatus !== null && (
+          <div className="flex flex-col items-center gap-3 mb-3">
+            {rebuildNotice}
+            {activeUsername && !emptyForGood && filterBar}
+          </div>
+        )}
         {!oneOff && queueStatus === 'loading' && (
           <div className="flex-1 flex items-center justify-center py-16">
             <div className="flex items-center space-x-3 text-primary bg-surface-container-low px-5 py-3 rounded-2xl border border-outline-variant shadow-lg">
@@ -1229,41 +1401,27 @@ export function PracticePuzzlesView({
               </p>
             </div>
             <button
-              onClick={handleRetryPuzzleLoad}
+              onClick={startPass}
               className="px-5 py-2.5 bg-surface-container-high hover:bg-surface-bright text-on-surface font-bold text-caption rounded-xl border border-outline-variant transition inline-flex items-center gap-1.5 cursor-pointer"
             >
               <span>Retry</span>
             </button>
           </div>
         )}
-        {!oneOff && queueStatus === 'empty' && (
-          <div className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-2xl border border-outline-variant shadow-xl">
-            <div className="w-14 h-14 rounded-2xl bg-surface-container-lowest border border-outline-variant flex items-center justify-center mx-auto text-primary">
-              <span className="text-page font-bold">♟</span>
-            </div>
-            <div>
-              <h3 className="text-section font-bold text-on-surface">No Practice Puzzles Available</h3>
-              <p className="text-caption text-on-surface-variant mt-1">
-                {!activeUsername
-                  ? 'Import your games using the Import Games tab to detect your opening habits and build your custom puzzle set.'
-                  : `No weakness positions detected yet for ${activeUsername}. Import more games or adjust search criteria.`}
-              </p>
-            </div>
-            <button
-              onClick={() => onNavigateTab('import')}
-              className="px-5 py-2.5 bg-primary-container hover:bg-primary text-on-primary-container font-bold text-caption rounded-xl transition shadow-lg cursor-pointer"
-            >
-              Import Your Games Now
-            </button>
-          </div>
-        )}
+        {!oneOff && message}
 
         {sessions.map((opened) => {
           const isOneOff = opened === oneOff;
           const isShown = opened.key === shown?.key;
-          const list = isOneOff ? oneOff.list : puzzlesList;
-          const hasQueue = isOneOff ? list.length > 1 : list.length > 0;
+          const inQueue = opened === queued;
+          const list = isOneOff ? oneOff.list : queue.items;
+          const scoped = isOneOff && Boolean(oneOff.scoped);
+          const hasQueue = isOneOff ? scoped || list.length > 1 : inQueue;
           const opener = isOneOff ? oneOff.opener : null;
+          const previous = inQueue ? previousWeakness(list, opened.index) : null;
+          const next = inQueue ? nextWeakness(list, opened.index) : null;
+          // The queue never wraps: Prev stops at its weakness's first puzzle.
+          const canStepBack = hasQueue && !((inQueue || scoped) && opened.index === runAt(list, opened.index)[0]);
           return (
             <PracticeSession
               key={opened.key}
@@ -1275,9 +1433,15 @@ export function PracticePuzzlesView({
               onBack={() => {
                 if (opener) (isOneOff && oneOff.restored ? onNavigateTab : onReturnToTab)?.(opener);
               }}
-              queueLabel={hasQueue ? `Puzzle ${opened.index + 1} of ${list.length}` : null}
-              onPreviousPuzzle={hasQueue ? () => step(-1) : undefined}
+              queueLabel={hasQueue ? queueLabel(list, opened.index) : null}
+              onPreviousPuzzle={canStepBack ? () => step(-1) : undefined}
               onNextPuzzle={hasQueue ? () => step(1) : undefined}
+              nextLabel={scoped && opened.index === list.length - 1 ? 'Done' : undefined}
+              weaknessNav={inQueue && opened.puzzle.weakness ? {
+                onPrevious: previous === null ? undefined : () => openAt(previous),
+                onNext: next === null ? undefined : () => openAt(next),
+              } : undefined}
+              sidebarExtra={inQueue ? <div className="space-y-2">{rebuildNotice}{filterBar}</div> : undefined}
               timerMode={timerMode}
               timerAllowedMs={timerAllowedMs}
               onTimerModeChange={setTimerMode}
@@ -1289,6 +1453,7 @@ export function PracticePuzzlesView({
               recordable={contextFor(opened.puzzle) !== null}
               attempts={attempts}
               onAnswer={(attempt, move) => {
+                if (!attempt.solved) requeueMissed(opened.puzzle);
                 const context = contextFor(opened.puzzle);
                 if (context) void attempts.submit(attempt, move, context);
               }}

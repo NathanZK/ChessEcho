@@ -5,8 +5,8 @@ import { BoardCard, CARD_BUTTON, CARD_PRIMARY_BUTTON } from './BoardCard';
 import type { RecurringWeaknessResponse } from '@/services/api';
 import { formatDecimal } from '@/utils/formatters';
 import { decisionSeverityLabel, evaluationLossLabel } from '@/utils/severityNames';
+import { clusterTypeName } from '@/utils/puzzleQueue';
 
-export const clusterTypeName = (type: RecurringWeaknessResponse['clusterType']) => (type === 'DYNAMIC' ? 'Dynamic' : 'Structural');
 
 /** Best to worst, with the fill of the one band ramp (see BAND_BORDER). */
 const SHARES = [

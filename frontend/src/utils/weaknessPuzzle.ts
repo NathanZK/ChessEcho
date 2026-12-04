@@ -1,5 +1,4 @@
 import { getClusterPositions, type ClusterMemberPosition, type WeaknessResponse } from '@/services/api';
-import { buildExactPlyChessComUrl } from '@/utils/urlUtils';
 import type { Puzzle } from '@/types/puzzle';
 
 export function sideOf(weakness: WeaknessResponse): 'WHITE' | 'BLACK' {
@@ -36,7 +35,7 @@ export function adaptWeaknessToPuzzle(
 /** Every member position of a cluster; throws rather than return a short list. */
 export async function fetchAllClusterPositions(
   clusterId: string,
-  options: { accountId?: string; playableOnly?: boolean }
+  options: { accountId?: string }
 ): Promise<ClusterMemberPosition[]> {
   const all: ClusterMemberPosition[] = [];
   let page = 0;
@@ -62,30 +61,4 @@ export async function fetchAllClusterPositions(
     throw new Error(`Incomplete playlist: retrieved ${page} of ${expectedPages} pages`);
   }
   return all;
-}
-
-export function clusterPositionToPuzzle(pos: ClusterMemberPosition): Puzzle {
-  const playerColor: 'WHITE' | 'BLACK' =
-    pos.playerColor === 'WHITE' || pos.playerColor === 'BLACK'
-      ? pos.playerColor
-      : pos.fen?.split(' ')[1] === 'b' ? 'BLACK' : 'WHITE';
-  const gameUrl = pos.platformGameId
-    ? buildExactPlyChessComUrl(pos.platformGameId, pos.plyNumber, pos.timeControl)
-    : null;
-  return {
-    puzzleId: pos.positionId,
-    positionId: pos.positionId,
-    source: 'weakness',
-    fen: pos.fen,
-    playerColor,
-    targetMove: pos.targetMove || '',
-    acceptableMoves: pos.acceptableMoves || [],
-    openingTitle: `Cluster Weakness: Move ${pos.moveNumber}`,
-    movesPlayed: [{ move: pos.movePlayed, timesPlayed: 1, averageLoss: pos.evalLoss ?? 1.0 }],
-    priority: Math.round((pos.evalLoss ?? 1.0) * 100),
-    timesReached: 1,
-    mistakeCount: 1,
-    mistakeRate: 100,
-    gameUrls: gameUrl ? [gameUrl] : [],
-  };
 }

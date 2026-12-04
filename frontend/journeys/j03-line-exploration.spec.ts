@@ -498,7 +498,7 @@ test.describe('Journey J03: counter in Play Both Sides', () => {
 });
 
 test.describe('Journey J03: attempt counts', () => {
-  test('a solve adds a Solved and a miss adds a Failed; exploration moves do not count', async ({ page }) => {
+  test('a miss adds a Failed, a retry solve counts as neither, and exploration moves do not count', async ({ page }) => {
     await openPuzzle(page, exploreMocks());
     await expect(page.getByText('Your submitted answers to this puzzle.')).toBeVisible();
     await expect(page.getByText('Solved: 0')).toBeVisible();
@@ -516,13 +516,15 @@ test.describe('Journey J03: attempt counts', () => {
     await expect(page.getByText('Failed: 2')).toBeVisible();
     await page.getByRole('button', { name: /Try again/i }).click();
 
+    // A miss stays a miss: solving on "Try again" adds neither a Solved nor another Failed (flowchart 2.3).
     await playSanMove(page, F0, 'd4');
-    await expect(page.getByText('Solved: 1')).toBeVisible();
+    await expect(board(page)).toHaveAttribute('data-feedback-status', 'CORRECT');
+    await expect(page.getByText('Solved: 0')).toBeVisible();
 
     await page.getByRole('button', { name: /Continue Exploration →/i }).click();
     await page.getByRole('button', { name: /Play Both Sides/i }).first().click();
     await playSanMove(page, F2, 'Nxd4');
-    await expect(page.getByText('Solved: 1')).toBeVisible();
+    await expect(page.getByText('Solved: 0')).toBeVisible();
     await expect(page.getByText('Failed: 2')).toBeVisible();
   });
 
@@ -586,7 +588,6 @@ test.describe('Journey J03: loading, empty, and error states', () => {
   });
 
   test('puzzles: an account with no games points to Import Games', async ({ page }) => {
-    test.fail(true, 'Not built: separate "no games" and "no weaknesses" empty states (flowchart 2.2)');
     await setupJourneyApiMocks(page, exploreMocks({ puzzles: [], games: [] }));
     await page.goto('/#puzzles', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText('Import your games to start practising.')).toBeVisible();

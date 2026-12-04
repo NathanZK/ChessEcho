@@ -96,6 +96,7 @@ describe('PracticePuzzlesView', () => {
 
   it('renders empty puzzle state when no puzzles are returned', async () => {
     vi.mocked(api.fetchPuzzles).mockResolvedValueOnce([]);
+    vi.spyOn(api, 'fetchGames').mockResolvedValue({ content: [], totalElements: 3, totalPages: 1, number: 0, size: 1 });
 
     render(
       <PracticePuzzlesView
@@ -110,7 +111,7 @@ describe('PracticePuzzlesView', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/No Practice Puzzles Available/i)).toBeInTheDocument();
+      expect(screen.getByText('No weaknesses to practise yet.')).toBeInTheDocument();
     });
   });
 
@@ -599,7 +600,7 @@ describe('PracticePuzzlesView', () => {
     vi.useRealTimers();
   });
 
-  it('allows retries on incorrect Decision Timing moves, keeps stopwatch running, and records successful elapsed time', async () => {
+  it('allows retries on incorrect Decision Timing moves, and claims no solve time for the retry', async () => {
     vi.mocked(api.fetchPuzzles).mockResolvedValueOnce([]);
     const actionsRef = React.createRef<PracticePuzzlesViewHandle | null>();
 
@@ -691,13 +692,8 @@ describe('PracticePuzzlesView', () => {
 
     expect(await screen.findByText('Puzzle Solved! 🎉')).toBeInTheDocument();
 
-    // The successful attempt must record an elapsed time strictly greater than the initial attempt
-    const comparisonText = screen.getByText(/Solved in [0-9.]+s vs\. original game thinking time of 0:45\./).textContent;
-    expect(comparisonText).toBeDefined();
-    const secondsMatch = comparisonText?.match(/Solved in ([0-9.]+)s/);
-    expect(secondsMatch).not.toBeNull();
-    const elapsedSeconds = parseFloat(secondsMatch![1]);
-    expect(elapsedSeconds).toBeGreaterThanOrEqual(0.2);
+    // A miss stays a miss: the solved retry is shown, but no solve time is claimed for it.
+    expect(screen.queryByText(/Solved in [0-9.]+s/)).not.toBeInTheDocument();
 
     unmount();
   });

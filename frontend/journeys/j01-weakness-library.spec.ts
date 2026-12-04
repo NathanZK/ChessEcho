@@ -6,10 +6,11 @@ import {
   DEFAULT_MOCK_RECURRING_WEAKNESS,
   DEFAULT_MOCK_DYNAMIC_RECURRING_WEAKNESS,
   DEFAULT_MOCK_CLUSTER_POSITION,
+  DEFAULT_MOCK_PUZZLE_WEAKNESS,
   type MockOptions,
 } from './fixtures/mockApi';
 import { buildExactPlyChessComUrl } from '../src/utils/urlUtils';
-import { pending, prepare } from './support/journeyEnv';
+import { prepare } from './support/journeyEnv';
 import { walkLibrary } from './happy/walks';
 
 /*
@@ -102,11 +103,11 @@ const DYNAMIC_CLUSTER = {
 // Ranked by cost: Dynamic (2.2 pawns) before Structural (1.1 pawns).
 const RANKED = [DYNAMIC_CLUSTER, STRUCTURAL_CLUSTER];
 
-// PROVISIONAL (#888): puzzles for a weakness, served by GET /api/puzzles scoped with clusterId.
+// A weakness's puzzles, as GET /api/puzzles serves them scoped with clusterId.
 const STRUCTURAL_PUZZLE = {
   ...DEFAULT_MOCK_PUZZLE,
   puzzleId: VARIATION_A.positionId,
-  weakness: { clusterId: STRUCTURAL_CLUSTER.clusterId, clusterType: 'STRUCTURAL', rank: 1, criticality: 'MISTAKE' },
+  weakness: { ...DEFAULT_MOCK_PUZZLE_WEAKNESS, clusterId: STRUCTURAL_CLUSTER.clusterId },
   tags: [],
 };
 
@@ -302,11 +303,10 @@ test.describe('Journey J01: Weakness Library', () => {
     await expect(page.getByRole('dialog').getByRole('button', { name: /Practice position/i })).toHaveCount(3);
   });
 
-  test('step 6: Practice on a card opens the Practice Puzzles queue on that weakness, and Exit returns to the list', async ({ page }) => {
-    test.fail(true, 'Not built: J01 practice through the J02 queue (flowchart 2.1; backend #888)');
+  test('step 6: Practice on a card opens the Practice Puzzles queue on that weakness, and Back to Weakness Library returns to the list', async ({ page }) => {
     await setupJourneyApiMocks(page, libraryMocks());
     await openLibrary(page);
-    // PROVISIONAL (#888): the queue is scoped to the weakness with clusterId.
+    // The queue is scoped to the weakness with clusterId.
     const scoped = page.waitForRequest((r) => /\/api\/puzzles\?/.test(r.url()) && r.url().includes(`clusterId=${STRUCTURAL_CLUSTER.clusterId}`));
     await structuralCard(page).getByRole('button', { name: /^Practice$/ }).click();
     await scoped;
@@ -318,12 +318,12 @@ test.describe('Journey J01: Weakness Library', () => {
     await expect(page.getByText(`${STRUCTURAL_PUZZLE.mistakeRate.toFixed(1)}%`)).toBeVisible();
     await expect(page.getByText('100.0%')).toHaveCount(0);
 
-    await page.getByRole('button', { name: /^Back to / }).first().click();
+    await page.getByRole('button', { name: 'Back to Weakness Library', exact: true }).click();
     await expect(page).toHaveURL(/#weaknesses/);
     await expect(weaknessCards(page)).toHaveCount(2);
   });
 
-  test('step 6: Practice position on a variation opens the queue at that position, and Exit returns to the modal', async ({ page }) => {
+  test('step 6: Practice position on a variation opens the queue at that position, and Back to Weakness Library returns to the modal', async ({ page }) => {
     await setupJourneyApiMocks(page, libraryMocks());
     await openLibrary(page);
     await structuralCard(page).getByRole('button', { name: /See variations/i }).click();
@@ -331,11 +331,48 @@ test.describe('Journey J01: Weakness Library', () => {
     await expect(page).toHaveURL(/#puzzles/);
     await expect(page.locator('[data-testid="practice-board-area"]')).toHaveAttribute('data-puzzle-id', VARIATION_A.positionId);
 
-    await page.getByRole('button', { name: /^Back to / }).first().click();
+    await page.getByRole('button', { name: 'Back to Weakness Library', exact: true }).click();
     await expect(page).toHaveURL(/#weaknesses/);
     const modal = page.getByRole('dialog');
     await expect(modal.getByText('Representative position')).toBeVisible();
     await expect(modal.getByRole('button', { name: /Practice position/i })).toHaveCount(3);
+  });
+});
+
+test.describe('Journey J01: the queue opened on one weakness (#919)', () => {
+  const board = (page: Page) => page.locator('[data-testid="practice-board-area"]');
+  const practise = (page: Page) => structuralCard(page).getByRole('button', { name: /^Practice$/ }).click();
+
+  test("step 6: opening a weakness resets the page's filters and does not apply them", async ({ page }) => {
+    await setupJourneyApiMocks(page, libraryMocks());
+    await page.goto('/#puzzles', { waitUntil: 'domcontentloaded' });
+    await page.getByLabel('Filter by Speed').selectOption('RAPID');
+    await page.getByRole('button', { name: 'Weakness Library' }).first().click();
+
+    const scoped = page.waitForRequest((r) => /\/api\/puzzles\?/.test(r.url()) && r.url().includes('clusterId='));
+    await practise(page);
+    expect(new URL((await scoped).url()).searchParams.has('timeControl')).toBe(false);
+    await expect(board(page)).toHaveAttribute('data-puzzle-id', STRUCTURAL_PUZZLE.puzzleId);
+    await expect(page.getByLabel('Filter by Speed')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Practice Puzzles' }).first().click();
+    await expect(page.getByLabel('Filter by Speed')).toHaveValue('');
+  });
+
+  test('step 11: after Find similar positions and back, the same puzzle still leads back to the Library', async ({ page }) => {
+    await setupJourneyApiMocks(page, libraryMocks());
+    await openLibrary(page);
+    await practise(page);
+    await expect(board(page)).toHaveAttribute('data-puzzle-id', STRUCTURAL_PUZZLE.puzzleId);
+
+    await page.getByRole('button', { name: 'Find similar positions' }).click();
+    await expect(page).toHaveURL(/#similar-positions/);
+    await page.getByRole('button', { name: 'Back to Practice Puzzles' }).click();
+
+    await expect(board(page)).toHaveAttribute('data-puzzle-id', STRUCTURAL_PUZZLE.puzzleId);
+    await page.getByRole('button', { name: 'Back to Weakness Library', exact: true }).click();
+    await expect(page).toHaveURL(/#weaknesses/);
+    await expect(weaknessCards(page)).toHaveCount(2);
   });
 });
 
@@ -627,7 +664,7 @@ test.describe('Journey J01: building and rebuilding', () => {
     expect(backend.isBuilt()).toBe(true);
   });
 
-  test('step 7: Exit after a rebuild replaced the practised weakness lands on the rebuilt list with a note', async ({ page }) => {
+  test('step 7: Back to Weakness Library after a rebuild replaced the practised weakness lands on the rebuilt list with a note', async ({ page }) => {
     const backend = await scriptDiscovery(page, { state: 'built', newGames: 3, outcomes: ['RUNNING'] });
     await openLibrary(page);
     await page.getByRole('button', { name: /Rebuild clusters/i }).click();
@@ -749,9 +786,9 @@ test.describe('Journey J01: Find similar positions from a variation (#918 AC9)',
 // Runs on the mocked API by default and on the real backend with JOURNEY_BACKEND=real (issue #911).
 test.describe('J01 happy path @real', () => {
   test('the weaknesses shown are the backend\'s clusters, both types populated', async ({ page }) => {
-    // Setup is strict: on the real backend it must produce clusters of both types. Only the Library UI is unbuilt.
+    // Setup is strict: on the real backend it must produce clusters of both types.
     await prepare(page, 'clustered', libraryMocks());
-    await pending('the Library lists both types when it opens (J01 steps 1 to 6; backend #886, #888)', () => walkLibrary(page));
+    await walkLibrary(page);
   });
 });
 
