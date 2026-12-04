@@ -25,7 +25,8 @@ function Variation({ position, onPractice, onFindSimilar }: {
   const rows = newestFirst(position.occurrences ?? []);
   const count = position.occurrenceCount ?? rows.length;
   const lastPlayed = formatLastPlayed(position.lastPlayedAt ?? rows[0]?.playedAt);
-  const alwaysWell = count > 0 && rows.length === count && rows.every((row) => row.severity === 'NO_CONCERN');
+  // Only a complete list can be counted (J01).
+  const playedWell = count > 0 && rows.length === count ? rows.filter((row) => row.severity === 'NO_CONCERN').length : null;
   return (
     <BoardCard
       variationId={position.positionId}
@@ -45,7 +46,7 @@ function Variation({ position, onPractice, onFindSimilar }: {
       }
     >
       {lastPlayed && <p>{lastPlayed}</p>}
-      {alwaysWell && <p>{`Played well ${count} of ${count}`}</p>}
+      {playedWell !== null && <p>{`Played well ${playedWell} of ${count}`}</p>}
       <OccurrenceList count={count} load={() => Promise.resolve(rows)} />
     </BoardCard>
   );

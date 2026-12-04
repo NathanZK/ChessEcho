@@ -138,7 +138,7 @@ describe('Puzzle load error states (Issue #86)', () => {
     });
 
     // A load failure must never masquerade as "you have no puzzles".
-    expect(screen.queryByText(/No Practice Puzzles Available/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Sign in to see your positions.')).not.toBeInTheDocument();
   });
 
   // T6: success with data renders the board (existing behavior preserved).
@@ -210,11 +210,11 @@ describe('Puzzle load error states (Issue #86)', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Not Connected/i)).toBeInTheDocument();
-      expect(screen.getByText(/No Practice Puzzles Available/i)).toBeInTheDocument();
+      expect(screen.getByText('Sign in to see your positions.')).toBeInTheDocument();
     });
 
     expect(screen.queryByText(/We couldn't load your puzzles/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/No Practice Puzzles Available/i)).toBeInTheDocument();
+    expect(screen.getByText('Sign in to see your positions.')).toBeInTheDocument();
   });
 
   // T19: a stale completion (after a superseding generation bump via logout)
@@ -239,11 +239,11 @@ describe('Puzzle load error states (Issue #86)', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Not Connected/i)).toBeInTheDocument();
-      expect(screen.getByText(/No Practice Puzzles Available/i)).toBeInTheDocument();
+      expect(screen.getByText('Sign in to see your positions.')).toBeInTheDocument();
     });
 
     expect(screen.queryByText("King's Pawn Opening")).not.toBeInTheDocument();
-    expect(screen.getByText(/No Practice Puzzles Available/i)).toBeInTheDocument();
+    expect(screen.getByText('Sign in to see your positions.')).toBeInTheDocument();
     // The stale finally must not leave a stranded spinner either.
     expect(screen.queryByText(/Loading Practice Puzzles/i)).not.toBeInTheDocument();
   });
@@ -266,7 +266,7 @@ describe('Puzzle load error states (Issue #86)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Sign out/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/No Practice Puzzles Available/i)).toBeInTheDocument();
+      expect(screen.getByText('Sign in to see your positions.')).toBeInTheDocument();
     });
     expect(screen.queryByText(/We couldn't load your puzzles/i)).not.toBeInTheDocument();
   });
@@ -314,7 +314,7 @@ describe('Puzzle load error states (Issue #86)', () => {
 
     await waitFor(() => expect(screen.getByText('Magnus Opening')).toBeInTheDocument());
     expect(screen.queryByText(/We couldn't load your puzzles/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/No Practice Puzzles Available/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Sign in to see your positions.')).not.toBeInTheDocument();
   });
 
   // T13 (resolve variant): the same overlapping load, but the stale A resolves with

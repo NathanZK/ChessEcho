@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { SectionHeader } from './SectionHeader';
 import { PositionInput, usePositionInput } from './PositionInput';
 import { SimilarResults } from './SimilarResults';
+import { AccountNeeded } from './BoardCardGrid';
 import { StructuralAlphaControl } from './StructuralAlphaControl';
 import type { PositionExplorationStart } from './ExplorePositionModal';
 import type { AccountSummary, SimilarPositionsResponse } from '@/services/api';
@@ -39,6 +40,9 @@ export interface SimilarPositionsViewProps {
   active?: boolean;
   onExplorePosition: (position: PositionExplorationStart) => void;
   onNavigateImport?: () => void;
+  /** No session: the no-account state offers Sign in (PO-DEC-18), unless the page already does. */
+  signedOut?: boolean;
+  signInOffered?: boolean;
   onSnapshotChange?: (snapshot: SimilarPositionsReturnSnapshot | null) => void;
   initialSnapshot?: SimilarPositionsReturnSnapshot | null;
   /** A position another page asked to search; the link's `fen` is used when this is absent. */
@@ -236,7 +240,9 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = (props)
         {mode === 'STRUCTURAL' && <StructuralAlphaControl alpha={page.alpha} onAlphaChange={page.changeAlpha} />}
       </form>
 
-      {!page.owner && !accountLoading && <NoAccount onNavigateImport={onNavigateImport} />}
+      {!page.owner && !accountLoading && (props.signedOut
+        ? <AccountNeeded signedOut tab="similar-positions" onGoToImport={onNavigateImport} signInOffered={props.signInOffered} />
+        : <NoAccount onNavigateImport={onNavigateImport} />)}
       {page.owner && (
         <SimilarResults
           response={search.response}

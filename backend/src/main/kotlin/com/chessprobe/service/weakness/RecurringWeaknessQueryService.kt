@@ -25,6 +25,7 @@ import com.chessprobe.repository.clustering.PositionClusterSnapshotRepository
 import com.chessprobe.service.DecisionTimingPolicy
 import com.chessprobe.service.EngineAnalysisOrchestrator
 import com.chessprobe.service.EvaluationLossPolicy
+import com.chessprobe.service.GameReviewReader
 import com.chessprobe.service.clustering.CommunityWeaknessProfile
 import com.chessprobe.service.clustering.CommunityWeaknessService
 import org.springframework.beans.factory.annotation.Value
@@ -48,6 +49,7 @@ class RecurringWeaknessQueryService(
     private val gameRepository: GameRepository,
     private val communityWeaknessService: CommunityWeaknessService,
     private val decisionTimingPolicy: DecisionTimingPolicy,
+    private val gameReviewReader: GameReviewReader,
     @Value("\${chess.analysis.min-occurrences:5}")
     private val minOccurrences: Long = EngineAnalysisOrchestrator.DEFAULT_MIN_OCCURRENCES,
 ) {
@@ -150,6 +152,7 @@ class RecurringWeaknessQueryService(
      * newest occurrence.
      *
      * [page] is 0-based and pages positions. With [playableOnly], positions without an engine best move are skipped.
+     * Each occurrence's `gameAnalysed` is resolved for the returned page's games only, in one batch.
      *
      * @throws ResponseStatusException 404 if the cluster is unknown, belongs to another account, or its snapshot was
      *   never promoted.
@@ -179,7 +182,16 @@ class RecurringWeaknessQueryService(
                 .groupBy { it.position.id }
                 .mapNotNull { (positionId, played) -> toPositionRow(played, analyses[positionId], playableOnly) }
 
-        return paginatePositions(rows, page, size)
+        val paged = paginatePositions(rows, page, size)
+        val gamesById = occurrences.associate { it.game.id to it.game }
+        val pageGames = paged.positions.flatMap { row -> row.occurrences.map { gamesById.getValue(it.gameId) } }
+        val analysed = gameReviewReader.analysedGameIds(pageGames, account)
+        return paged.copy(
+            positions =
+                paged.positions.map { row ->
+                    row.copy(occurrences = row.occurrences.map { it.copy(gameAnalysed = it.gameId in analysed) })
+                },
+        )
     }
 
     /** Throws as [getClusterPositions] does unless [clusterId] is a cluster of the account's active snapshots. */

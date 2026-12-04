@@ -92,4 +92,17 @@ describe('LineExplorationWorkbench', () => {
     const weakCandidate = screen.getByRole('button', { name: /h3/i });
     expect(weakCandidate).toBeDisabled();
   });
+
+  it('does not say the position has no strong candidates when the user found none of them (J03, #956)', () => {
+    render(
+      <LineExplorationWorkbench
+        activeColorToMove="White"
+        explorationPlayMode="CHALLENGE"
+        challengeSubmission={{ foundCount: 0, targetCount: 2, isComplete: false, moves: [{ san: 'h3', status: 'weak' }] }}
+      />
+    );
+
+    expect(screen.getByText('You found 0 / 2. Keep looking.')).toBeInTheDocument();
+    expect(screen.queryByText('No strong candidates found for this position.')).not.toBeInTheDocument();
+  });
 });

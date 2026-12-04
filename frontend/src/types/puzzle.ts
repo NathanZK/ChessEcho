@@ -56,6 +56,9 @@ export interface Puzzle {
   sourceGameId?: string;
   /** Typed in by the user: it has no timer and does not feed scheduling. */
   typedIn?: boolean;
+  /** Already in the account's practice history (opened from Progress): its answers keep its schedule, which is what
+   * Progress is built from, though it carries no recurrence counts to show. */
+  practised?: boolean;
   /** The small line above the heading, and the sentence shown before the first move. */
   eyebrow?: string;
   prompt?: string;

@@ -1,11 +1,13 @@
 package com.chessprobe.integration.controller
 
 import com.chessprobe.domain.ChessAccount
+import com.chessprobe.domain.MoveEvaluation
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.clustering.ClusterType
 import com.chessprobe.domain.clustering.PositionCluster
 import com.chessprobe.domain.clustering.PositionClusterSnapshot
 import com.chessprobe.domain.clustering.PositionClusterSnapshotStatus
+import com.chessprobe.service.GameParserService
 import com.fasterxml.jackson.databind.JsonNode
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpStatus
@@ -181,8 +183,10 @@ class RecurringWeaknessStatisticsIntegrationTest : RecurringWeaknessApiFixture()
         val owner = owner()
         val position = position()
         val older = game(owner.account, playedAt = Instant.parse("2026-03-01T00:00:00Z"))
-        val newer = game(owner.account, playedAt = Instant.parse("2026-04-01T00:00:00Z"))
+        val newer =
+            game(owner.account, playedAt = Instant.parse("2026-04-01T00:00:00Z"), analysisRequestedAt = Instant.now())
         val undated = game(owner.account, playedAt = null)
+        evaluateOpeningE4()
         occurrence(older, position, ply = 5, move = "h6")
         occurrence(newer, position, ply = 7, move = "Nf6")
         occurrence(undated, position, ply = 3, move = "a3")
@@ -205,6 +209,24 @@ class RecurringWeaknessStatisticsIntegrationTest : RecurringWeaknessApiFixture()
         assertEquals(newer.id.toString(), occurrences[0].path("gameId").asText())
         assertEquals(newer.platformGameId, occurrences[0].path("platformGameId").asText())
         assertEquals(7, occurrences[0].path("plyNumber").asInt())
+        // Only the requested game has every ply evaluated (ANALYZED); the others share the evaluation but were never asked for.
+        assertEquals(listOf(true, false, false), occurrences.map { it.path("gameAnalysed").asBoolean() })
+        assertTrue(occurrences.all { it.path("gameAnalysed").isBoolean })
+    }
+
+    /** Evaluates `e4` from the start position, the only ply of every fixture game (`1. e4 *`). */
+    private fun evaluateOpeningE4() {
+        val startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        val hash = GameParserService.generateHash(startFen)
+        val start = positionRepository.findByHash(hash) ?: positionRepository.save(Position(hash = hash, fen = startFen))
+        val stored = engineAnalysisRepository.findByPositionIdWithMoveEvaluations(start.id)
+        when {
+            stored == null -> analysis(start, mapOf("e4" to 0.0))
+            stored.moveEvaluations.none { it.move == "e4" } -> {
+                stored.moveEvaluations.add(MoveEvaluation(engineAnalysis = stored, move = "e4", evalLossFromBest = 0.0))
+                engineAnalysisRepository.save(stored)
+            }
+        }
     }
 
     @Test

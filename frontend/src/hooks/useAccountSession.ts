@@ -11,6 +11,7 @@ import {
   type SessionState,
 } from '@/services/api';
 import {
+  ACCOUNT_KEY,
   activeAccountStore,
   activeUsernameStore,
   clearAuthenticatedAccountState,
@@ -324,6 +325,18 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
       }
     };
   }, [clearSessionState, sessionGate, setSessionStatus]);
+
+  // Another tab changed the stored account (a Disconnect, a reconnect, or a failed read there): this tab reads its
+  // accounts again, so it shows the no-account state or the account, never half of each. Storage events come only
+  // from other tabs; a sign-out there is handled by the LOGOUT message.
+  React.useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      const userId = accountOwnerIdRef.current;
+      if (event.key === ACCOUNT_KEY && userId && sessionStatusRef.current === 'authenticated') void loadOwnedAccounts(userId);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [loadOwnedAccounts]);
 
   const connectedAccount =
     sessionStatus === 'authenticated' && accountStatus === 'connected' ? activeAccount : undefined;

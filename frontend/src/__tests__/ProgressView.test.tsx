@@ -10,6 +10,7 @@ vi.mock('../services/api', () => ({
   fetchClusterProgress: vi.fn(),
   fetchPracticedPositions: vi.fn(),
   fetchPositionProgress: vi.fn(),
+  fetchPuzzles: vi.fn(),
 }));
 
 const row: ClusterProgressRow = {
@@ -26,7 +27,7 @@ const session = {
   connectedAccount: { id: 'account-1' },
   retryAccountLoad: vi.fn(),
 };
-const props = { session, onNavigateTab: vi.fn() };
+const props = { session, onNavigateTab: vi.fn(), onPractise: vi.fn() };
 
 describe('ProgressView', () => {
   beforeEach(() => {
@@ -75,14 +76,14 @@ describe('ProgressView', () => {
     render(<ProgressView {...props} />);
 
     const weakness = (await screen.findByText('Dynamic weakness 2')).closest('li') as HTMLElement;
-    expect(weakness.textContent).toBe('Dynamic weakness 212 of 12 not analysed yet');
+    expect(within(weakness).getAllByRole('button')[0].textContent).toBe('Dynamic weakness 212 of 12 not analysed yet');
   });
 
   it('opens an exact position at the lower bound of its headline band', async () => {
     vi.mocked(api.fetchPositionProgress).mockReturnValue(new Promise(() => {}));
     render(<ProgressView {...props} />);
 
-    fireEvent.click(within(await screen.findByRole('region', { name: 'Exact positions' })).getByRole('button'));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Exact positions' })).getAllByRole('button')[0]);
 
     expect(api.fetchPositionProgress).toHaveBeenCalledWith('p-1', 'BLACK', 'account-1', 1.5);
     expect(screen.getByRole('button', { name: 'Back to Progress' })).toBeInTheDocument();
@@ -105,7 +106,7 @@ describe('ProgressView', () => {
     });
     render(<ProgressView {...props} />);
 
-    fireEvent.click(within((await screen.findByText('Dynamic weakness 2')).closest('li') as HTMLElement).getByRole('button'));
+    fireEvent.click(within((await screen.findByText('Dynamic weakness 2')).closest('li') as HTMLElement).getAllByRole('button')[0]);
 
     expect(await screen.findByText('Blunder rate 67% → 20%. Improving.')).toBeInTheDocument();
     expect(screen.getByTestId('progress-chart')).toBeInTheDocument();
@@ -127,7 +128,7 @@ describe('ProgressView', () => {
     });
     render(<ProgressView {...props} />);
 
-    fireEvent.click(within(await screen.findByRole('region', { name: 'Exact positions' })).getByRole('button'));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Exact positions' })).getAllByRole('button')[0]);
 
     const dialog = within(await screen.findByRole('dialog'));
     await dialog.findByText('Better.');
@@ -154,7 +155,7 @@ describe('ProgressView', () => {
 
   async function openWeakness() {
     render(<ProgressView {...props} />);
-    fireEvent.click(within((await screen.findByText('Dynamic weakness 2')).closest('li') as HTMLElement).getByRole('button'));
+    fireEvent.click(within((await screen.findByText('Dynamic weakness 2')).closest('li') as HTMLElement).getAllByRole('button')[0]);
   }
 
   it('says an unanalysed baseline is not analysed, and numbers the measured intervals from 1 in whole percents', async () => {
@@ -214,5 +215,88 @@ describe('ProgressView', () => {
     await waitFor(() => expect(api.fetchClusterProgressRows).toHaveBeenCalledTimes(2));
     await act(async () => {});
     expect(screen.getByText('Dynamic weakness 2')).toBeInTheDocument();
+  });
+
+  describe('Practise on each row (PO-DEC-30, #956)', () => {
+    const queued = (puzzleId: string) => ({
+      puzzleId, positionId: puzzleId, fen: position.fen, playerColor: 'BLACK' as const, targetMove: 'Kd4', openingTitle: puzzleId,
+      acceptableMoves: [], movesPlayed: [], priority: 1, timesReached: 5, mistakeCount: 2, mistakeRate: 40,
+    });
+
+    it('opens the weakness alone, as the Library does', async () => {
+      const onPractise = vi.fn();
+      vi.mocked(api.fetchPuzzles).mockResolvedValue([queued('a'), queued('b')]);
+      render(<ProgressView {...props} onPractise={onPractise} />);
+
+      const weakness = (await screen.findByText('Dynamic weakness 2')).closest('li') as HTMLElement;
+      fireEvent.click(within(weakness).getByRole('button', { name: 'Practise' }));
+
+      await waitFor(() => expect(onPractise).toHaveBeenCalledWith(queued('a'), [queued('a'), queued('b')], true));
+      expect(api.fetchPuzzles).toHaveBeenCalledWith('account-1', { clusterId: 'c-1' });
+    });
+
+    it('says so when the weakness has nothing to practise', async () => {
+      const onPractise = vi.fn();
+      vi.mocked(api.fetchPuzzles).mockResolvedValue([]);
+      render(<ProgressView {...props} onPractise={onPractise} />);
+
+      const weakness = (await screen.findByText('Dynamic weakness 2')).closest('li') as HTMLElement;
+      fireEvent.click(within(weakness).getByRole('button', { name: 'Practise' }));
+
+      expect(await screen.findByText('No verified engine solutions available to practice for this cluster.')).toBeInTheDocument();
+      expect(onPractise).not.toHaveBeenCalled();
+    });
+
+    it('says when the weakness was rebuilt, and reads the rows again', async () => {
+      vi.mocked(api.fetchPuzzles).mockRejectedValue(new Error('CLUSTER_SUPERSEDED'));
+      render(<ProgressView {...props} />);
+
+      const weakness = (await screen.findByText('Dynamic weakness 2')).closest('li') as HTMLElement;
+      fireEvent.click(within(weakness).getByRole('button', { name: 'Practise' }));
+
+      expect(await screen.findByText('These clusters were rebuilt.')).toBeInTheDocument();
+      await waitFor(() => expect(api.fetchClusterProgressRows).toHaveBeenCalledTimes(2));
+    });
+
+    it('says so when practice cannot be opened, and opens it once for a double click', async () => {
+      const onPractise = vi.fn();
+      let fail!: (error: Error) => void;
+      vi.mocked(api.fetchPuzzles).mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+      render(<ProgressView {...props} onPractise={onPractise} />);
+
+      const weakness = (await screen.findByText('Dynamic weakness 2')).closest('li') as HTMLElement;
+      fireEvent.click(within(weakness).getByRole('button', { name: 'Practise' }));
+      fireEvent.click(within(weakness).getByRole('button', { name: 'Practise' }));
+      await act(async () => fail(new Error('HTTP 500')));
+
+      expect(await screen.findByText("We couldn't open practice for this weakness. Please try again.")).toBeInTheDocument();
+      expect(api.fetchPuzzles).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not open practice once you have left Progress (#956)', async () => {
+      const onPractise = vi.fn();
+      let answer!: (queue: Awaited<ReturnType<typeof api.fetchPuzzles>>) => void;
+      vi.mocked(api.fetchPuzzles).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      const { unmount } = render(<ProgressView {...props} onPractise={onPractise} />);
+
+      const weakness = (await screen.findByText('Dynamic weakness 2')).closest('li') as HTMLElement;
+      fireEvent.click(within(weakness).getByRole('button', { name: 'Practise' }));
+      unmount();
+      await act(async () => answer([queued('a')]));
+
+      expect(onPractise).not.toHaveBeenCalled();
+    });
+
+    it('opens an exact position on its own, judged by the evaluation service', async () => {
+      const onPractise = vi.fn();
+      render(<ProgressView {...props} onPractise={onPractise} />);
+
+      const exact = within(await screen.findByRole('region', { name: 'Exact positions' }));
+      fireEvent.click(exact.getByRole('button', { name: 'Practise' }));
+
+      const opened = expect.objectContaining({ positionId: 'p-1', fen: position.fen, playerColor: 'BLACK', targetMove: '', practised: true });
+      expect(onPractise).toHaveBeenCalledWith(opened, [opened], false);
+      expect(api.fetchPuzzles).not.toHaveBeenCalled();
+    });
   });
 });

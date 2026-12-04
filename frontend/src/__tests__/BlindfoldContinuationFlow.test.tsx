@@ -48,6 +48,7 @@ vi.mock('react-chessboard', () => ({
 vi.mock('../services/soundService', () => ({
   playSound: vi.fn(),
   soundService: {
+    playSound: vi.fn(),
     playMoveSound: vi.fn(),
     isSoundEnabled: vi.fn().mockReturnValue(true),
   },
@@ -106,17 +107,21 @@ const continuationReply = (fen: string, move: string): api.ContinuationResponse 
   candidates: [{ move, resultingFen: after(fen, move), providerType: 'ENGINE', evalCp: 20 }],
 });
 
-const evaluation = (fen: string, move: string): api.MoveEvaluationResponse => ({
-  fen,
-  move,
-  bestMove: move,
-  bestEvalCp: 20,
-  evalCp: 20,
-  evalLoss: 0,
-  maxEvalLoss: 0.5,
-  threshold: 0.5,
-  acceptable: true,
-});
+// The wrong move these tests play (...h6) is rejected; every other move is the engine's best.
+const evaluation = (fen: string, move: string): api.MoveEvaluationResponse => {
+  const wrong = move === 'h6';
+  return {
+    fen,
+    move,
+    bestMove: wrong ? 'e5' : move,
+    bestEvalCp: 20,
+    evalCp: wrong ? -120 : 20,
+    evalLoss: wrong ? 1.4 : 0,
+    maxEvalLoss: 0.5,
+    threshold: 0.5,
+    acceptable: !wrong,
+  };
+};
 
 
 const loadPuzzles = async (puzzles: Puzzle[] = [blackPuzzle]) => {

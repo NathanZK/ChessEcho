@@ -1,5 +1,6 @@
 package com.chessprobe.service
 
+import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.EngineAnalysis
 import com.chessprobe.domain.EvaluationLossSeverity
 import com.chessprobe.domain.Game
@@ -8,6 +9,7 @@ import com.chessprobe.dto.GameAnalysisStatus
 import com.chessprobe.repository.EngineAnalysisRepository
 import com.chessprobe.repository.PositionRepository
 import org.springframework.stereotype.Component
+import java.util.UUID
 
 /** A [ply] whose played move has a stored [evaluation] in its position's [analysis]. */
 data class EvaluatedPly(
@@ -74,6 +76,19 @@ class GameReviewReader(
             GameReview(game, replay, status(game, replay, plies.size, queued), plies, color)
         }
     }
+
+    /**
+     * Ids of those of [games] (all of [account], duplicates allowed) whose analysis status is `ANALYZED` now, the rule
+     * behind every `gameAnalysed` flag. One [review] of the distinct games, so the cost does not grow per caller row.
+     */
+    fun analysedGameIds(
+        games: List<Game>,
+        account: ChessAccount,
+    ): Set<UUID> =
+        review(games.distinctBy { it.id }, account.username, queue.keys(account.id))
+            .filter { it.status == GameAnalysisStatus.ANALYZED }
+            .map { it.game.id }
+            .toSet()
 
     private fun storedColor(
         game: Game,

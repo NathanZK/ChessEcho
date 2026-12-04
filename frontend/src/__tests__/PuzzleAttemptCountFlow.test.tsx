@@ -9,7 +9,7 @@ vi.mock('../services/api', async () => ({
   ...await vi.importActual<typeof import('../services/api')>('../services/api'),
   fetchCurrentSession: vi.fn(), fetchAccounts: vi.fn(), fetchPuzzles: vi.fn(),
   fetchPuzzleAttemptCount: vi.fn(), recordPuzzleEvent: vi.fn(),
-  submitTrainingAttempt: vi.fn(), fetchPuzzleContinuation: vi.fn(),
+  submitTrainingAttempt: vi.fn(), fetchPuzzleContinuation: vi.fn(), evaluateMove: vi.fn(),
 }));
 vi.mock('../services/soundService', () => ({
   playSound: vi.fn(), soundService: { playSound: vi.fn(), isSoundEnabled: vi.fn(() => true) },
@@ -56,6 +56,10 @@ describe('submitted-answer count in the production puzzle page', () => {
     vi.mocked(api.fetchPuzzleAttemptCount).mockImplementation(async () => ({ ...counts }));
     vi.mocked(api.recordPuzzleEvent).mockResolvedValue(undefined);
     vi.mocked(api.fetchPuzzleContinuation).mockResolvedValue(null);
+    // The evaluation service rejects the other incorrect answer (c4); the stored data judges the rest.
+    vi.mocked(api.evaluateMove).mockImplementation(async (fen, move) => ({
+      fen, move, bestMove: 'e4', bestEvalCp: 30, evalCp: -80, evalLoss: 1.1, maxEvalLoss: 0.8, threshold: 0.8, acceptable: false,
+    }));
     // The counts come from the attempts alone, as the server computes them
     vi.mocked(api.submitTrainingAttempt).mockImplementation(async (payload) => {
       if (payload.solved) counts.solvedCount++;

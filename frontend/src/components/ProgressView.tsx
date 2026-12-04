@@ -12,11 +12,17 @@ import {
   weaknessTitle,
 } from './progressReports';
 import { SectionHeader } from './SectionHeader';
+import { CARD_PRIMARY_BUTTON } from './BoardCard';
 import { StatusBanner } from './StatusBanner';
+import { singlePosition } from './PracticePuzzlesView';
+import { NOTHING_TO_PRACTISE, REBUILT } from './WeaknessLibraryView';
+import type { Puzzle } from '@/types/puzzle';
+import { errorMessageOf } from '@/utils/errorMessage';
 import {
   fetchClusterProgress,
   fetchClusterProgressRows,
   fetchPracticedPositions,
+  fetchPuzzles,
   type ClusterProgressRow,
   type PracticedPosition,
   type PracticeProgressSummary,
@@ -34,6 +40,8 @@ interface ProgressViewProps {
     retryAccountLoad: () => void;
   };
   onNavigateTab: (tab: 'import' | 'weaknesses') => void;
+  /** Opens the shared practice view on [puzzle]; [scoped] when [queue] is one weakness's positions. */
+  onPractise: (puzzle: Puzzle, queue: Puzzle[], scoped: boolean) => void;
 }
 
 type Selection = { cluster: ClusterProgressRow } | { position: PracticedPosition };
@@ -67,15 +75,22 @@ function SignInPrompt() {
   );
 }
 
-function Row({ onOpen, children }: { onOpen: () => void; children: React.ReactNode }) {
+function Row({ onOpen, onPractise, children }: { onOpen: () => void; onPractise: () => void; children: React.ReactNode }) {
   return (
-    <li>
+    <li className="flex items-center gap-3">
       <button
         type="button"
         onClick={onOpen}
-        className="w-full flex flex-wrap items-center gap-x-6 gap-y-1 text-left text-body p-4 rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container transition cursor-pointer"
+        className="flex-1 flex flex-wrap items-center gap-x-6 gap-y-1 text-left text-body p-4 rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container transition cursor-pointer"
       >
         {children}
+      </button>
+      <button
+        type="button"
+        onClick={onPractise}
+        className={CARD_PRIMARY_BUTTON}
+      >
+        Practise
       </button>
     </li>
   );
@@ -97,11 +112,13 @@ function ProgressRows({
   clusters,
   positions,
   onSelect,
+  onPractise,
   onNavigateWeaknesses,
 }: {
   clusters: ClusterProgressRow[];
   positions: PracticedPosition[];
   onSelect: (selection: Selection) => void;
+  onPractise: (selection: Selection) => void;
   onNavigateWeaknesses: () => void;
 }) {
   return (
@@ -115,7 +132,7 @@ function ProgressRows({
       ) : (
         <ul className="space-y-3">
           {clusters.map((row) => (
-            <Row key={row.clusterId} onOpen={() => onSelect({ cluster: row })}>
+            <Row key={row.clusterId} onOpen={() => onSelect({ cluster: row })} onPractise={() => onPractise({ cluster: row })}>
               <span className="w-48 font-bold text-on-surface">{weaknessTitle(row)}</span>
               {row.headlineBand && <Measures headline={headlineText(row.headlineBand, row, 0)} row={row} />}
               {row.unevaluatedOccurrences > 0 && <span className="text-amber-400">{notAnalysedText(row)}</span>}
@@ -129,7 +146,11 @@ function ProgressRows({
           <h3 id="exact-positions-heading" className="text-section font-bold text-on-surface">Exact positions</h3>
           <ul className="space-y-3">
             {positions.map((row) => (
-              <Row key={`${row.positionId}:${row.playerColor}`} onOpen={() => onSelect({ position: row })}>
+              <Row
+                key={`${row.positionId}:${row.playerColor}`}
+                onOpen={() => onSelect({ position: row })}
+                onPractise={() => onPractise({ position: row })}
+              >
                 <span className="w-full">
                   <span className="font-bold text-on-surface">As {row.playerColor === 'WHITE' ? 'White' : 'Black'}</span>
                   <span data-mono className="ml-3 text-caption text-outline">{row.fen}</span>
@@ -199,10 +220,24 @@ function ProgressDetail({
 }
 
 /** The signed-in account's practised weaknesses and exact positions, in the server's order. */
-function AccountProgress({ accountId, onNavigateWeaknesses }: { accountId: string; onNavigateWeaknesses: () => void }) {
+function AccountProgress({ accountId, onNavigateWeaknesses, onPractise }: {
+  accountId: string;
+  onNavigateWeaknesses: () => void;
+  onPractise: ProgressViewProps['onPractise'];
+}) {
   const [rows, setRows] = useState<Rows | null>(null);
   const [retryToken, setRetryToken] = useState(0);
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [practiceError, setPracticeError] = useState<string | null>(null);
+  const practising = useRef(false);
+  // Leaving Progress unmounts it: an answer that arrives later must not open practice over the page you went to.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -225,6 +260,33 @@ function AccountProgress({ accountId, onNavigateWeaknesses }: { accountId: strin
 
   const readAgain = () => setRetryToken((token) => token + 1);
 
+  /** A weakness opens its own queue, as from the Library; an exact position opens on its own. */
+  const practise = async (chosen: Selection) => {
+    setPracticeError(null);
+    if ('position' in chosen) {
+      const { positionId, fen, playerColor } = chosen.position;
+      const puzzle = singlePosition(`progress-${positionId}`, fen, { positionId, playerColor, openingTitle: 'Practised position', practised: true });
+      onPractise(puzzle, [puzzle], false);
+      return;
+    }
+    if (practising.current) return;
+    practising.current = true;
+    try {
+      const queue = await fetchPuzzles(accountId, { clusterId: chosen.cluster.clusterId });
+      if (!mounted.current) return;
+      if (queue[0]) onPractise(queue[0], queue, true);
+      else setPracticeError(NOTHING_TO_PRACTISE);
+    } catch (error) {
+      if (!mounted.current) return;
+      const superseded = errorMessageOf(error) === 'CLUSTER_SUPERSEDED';
+      // A rebuild replaced the weakness since the rows were read: say so and read them again.
+      setPracticeError(superseded ? REBUILT : "We couldn't open practice for this weakness. Please try again.");
+      if (superseded) readAgain();
+    } finally {
+      practising.current = false;
+    }
+  };
+
   if (!rows) return LOADING;
   if (rows.status === 'error') {
     return (
@@ -238,10 +300,12 @@ function AccountProgress({ accountId, onNavigateWeaknesses }: { accountId: strin
   }
   return (
     <>
+      {practiceError && <StatusBanner variant="error" message={practiceError} />}
       <ProgressRows
         clusters={rows.clusters}
         positions={rows.positions}
         onSelect={setSelection}
+        onPractise={(chosen) => void practise(chosen)}
         onNavigateWeaknesses={onNavigateWeaknesses}
       />
       {selection && (
@@ -258,7 +322,7 @@ function AccountProgress({ accountId, onNavigateWeaknesses }: { accountId: strin
   );
 }
 
-function ProgressContent({ session, onNavigateTab }: ProgressViewProps) {
+function ProgressContent({ session, onNavigateTab, onPractise }: ProgressViewProps) {
   const { sessionStatus, accountStatus } = session;
   if (sessionStatus === 'unauthenticated') return <SignInPrompt />;
   if (sessionStatus === 'error') return <LoadFailed onRetry={() => window.location.reload()} />;
@@ -275,7 +339,14 @@ function ProgressContent({ session, onNavigateTab }: ProgressViewProps) {
     );
   }
   // Keyed so another account never shows the previous one's rows or open graph.
-  return <AccountProgress key={accountId} accountId={accountId} onNavigateWeaknesses={() => onNavigateTab('weaknesses')} />;
+  return (
+    <AccountProgress
+      key={accountId}
+      accountId={accountId}
+      onNavigateWeaknesses={() => onNavigateTab('weaknesses')}
+      onPractise={onPractise}
+    />
+  );
 }
 
 export function ProgressView(props: ProgressViewProps) {

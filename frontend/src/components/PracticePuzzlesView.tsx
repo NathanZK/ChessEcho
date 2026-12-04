@@ -6,6 +6,7 @@ import type { TabType } from '@/components/Header';
 import { TAB_NAMES } from '@/utils/tabNames';
 import type { PositionExplorationStart } from '@/components/ExplorePositionModal';
 import { PracticeWorkspace } from './PracticeWorkspace';
+import { AccountNeeded } from './BoardCardGrid';
 import { EvalBar } from '@/components/EvalBar';
 import { ChessBoardArea, type ChessBoardHistorySnapshot } from '@/components/ChessBoardArea';
 import { NotationExchangeUI } from '@/components/NotationExchangeUI';
@@ -60,7 +61,6 @@ export type PracticePuzzlesViewProps = {
   sessionGatePromise: Promise<boolean>;
   sessionGateOpen: boolean;
   onNavigateTab: (tab: TabType) => void;
-  onWeaknessCountChange?: (count: number) => void;
   /** Leaves practice for the page that opened it. */
   onReturnToTab?: (tab: TabType) => void;
   /** Opens Similar Positions for the position on the board, leaving out the game it came from. */
@@ -110,7 +110,7 @@ const isLegalFen = (fen: string) => {
 };
 
 /** A position that has no statistics of its own: everything beyond the board is added by the caller. */
-const singlePosition = (puzzleId: string, fen: string, extra: Partial<Puzzle>): Puzzle => ({
+export const singlePosition = (puzzleId: string, fen: string, extra: Partial<Puzzle>): Puzzle => ({
   puzzleId,
   fen,
   playerColor: turnOf(fen),
@@ -444,7 +444,7 @@ function PracticeSession({
         if (isFirst) {
           setPuzzle((prev) => ({
             ...prev,
-            targetMove: result.bestMove,
+            targetMove: prev.targetMove || result.bestMove,
             acceptableMoves: [
               ...prev.acceptableMoves.filter((m) => m.move !== move),
               ...(isBest ? [] : [{ move, evalLoss: result.evalLoss }]),
@@ -486,7 +486,8 @@ function PracticeSession({
     }
     const from = isInitialDecision ? puzzle.fen : lineFen;
     if (isInitialDecision) lineMoveRef.current = null;
-    if (from !== puzzle.fen || !puzzle.targetMove) {
+    // Only moves the position's stored data knows are judged here; every other move goes to the evaluation service.
+    if (from !== puzzle.fen || !puzzle.targetMove || (!isCorrect && !isHistoricalMistake)) {
       judgeWithEngine(from, moveSan);
       return;
     }
@@ -497,9 +498,7 @@ function PracticeSession({
       advance(from, moveSan, next.evalCp, next.unknown);
       return;
     }
-    const nextFeedback: PuzzleFeedbackState = isHistoricalMistake
-      ? { status: 'HISTORICAL_MISTAKE', lastMove: moveSan, historicalInfo }
-      : { status: 'INCORRECT', lastMove: moveSan };
+    const nextFeedback: PuzzleFeedbackState = { status: 'HISTORICAL_MISTAKE', lastMove: moveSan, historicalInfo };
     miss(nextFeedback);
     setCurrentEvalCp(next.evalCp);
     setIsEvalUnknown(next.unknown);
@@ -561,7 +560,12 @@ function PracticeSession({
 
   const handleToggleBlindfold = () => {
     if (blindfold.state) blindfold.exit();
-    else if (!isBoardUnsettled) blindfold.start(currentBoardFen, puzzle.playerColor);
+    else if (!isBoardUnsettled) {
+      // After a rolled-back miss, blindfold starts from the user's move, as "Explore this decision" does.
+      const missed = (feedback.status === 'INCORRECT' || feedback.status === 'HISTORICAL_MISTAKE')
+        && currentBoardFen === puzzle.fen && feedback.lastMove ? fenAfter(puzzle.fen, feedback.lastMove) : null;
+      blindfold.start(missed ?? currentBoardFen, puzzle.playerColor);
+    }
   };
 
   const isUserTurn = turnOf(currentBoardFen) === puzzle.playerColor;
@@ -837,7 +841,6 @@ export function PracticePuzzlesView({
   sessionGatePromise,
   sessionGateOpen,
   onNavigateTab,
-  onWeaknessCountChange,
   onReturnToTab,
   onFindSimilar,
   restoredExploration,
@@ -936,7 +939,7 @@ export function PracticePuzzlesView({
       playerColor: puzzle.playerColor,
       positionId: puzzle.positionId,
       fen: puzzle.positionId ? undefined : puzzle.fen,
-      schedules: isWeaknessBacked(puzzle),
+      schedules: isWeaknessBacked(puzzle) || Boolean(puzzle.practised),
     };
   };
 
@@ -1097,8 +1100,7 @@ export function PracticePuzzlesView({
     clearQueue();
     setOneOff(null);
     setParked(null);
-    onWeaknessCountChange?.(0);
-  }, [clearQueue, onWeaknessCountChange]);
+  }, [clearQueue]);
 
   React.useLayoutEffect(() => {
     if (actionsRef) {
@@ -1154,11 +1156,6 @@ export function PracticePuzzlesView({
     if (!activeUsername) clearQueue();
   }
 
-  const onWeaknessCountChangeRef = React.useRef(onWeaknessCountChange);
-  React.useLayoutEffect(() => {
-    onWeaknessCountChangeRef.current = onWeaknessCountChange;
-  });
-
   const readBuiltAt = React.useCallback(
     () =>
       fetchClusterFreshness(activeAccountId, activeAccountId ? undefined : activeUsername).then(
@@ -1194,9 +1191,6 @@ export function PracticePuzzlesView({
           openQueued(data, restore ? resumeIndex(data, localStorage.getItem(PUZZLE_ID_KEY)) : 0);
           setEmptyReason(null);
           setLoadedPuzzleContext(puzzleContextKey);
-          if (!isFiltered(filters)) {
-            onWeaknessCountChangeRef.current?.(new Set(data.map((p) => p.weakness?.clusterId)).size);
-          }
         } else {
           let reason: 'no-match' | 'no-games' | 'no-weaknesses' = 'no-match';
           if (!isFiltered(filters)) {
@@ -1205,7 +1199,6 @@ export function PracticePuzzlesView({
             );
             if (seq !== puzzleLoadSeqRef.current) return;
             reason = games.totalElements === 0 ? 'no-games' : 'no-weaknesses';
-            onWeaknessCountChangeRef.current?.(0);
           }
           setQueue(EMPTY_QUEUE);
           setEmptyReason(reason);
@@ -1346,13 +1339,10 @@ export function PracticePuzzlesView({
     message = <QueueMessage title="You've practised every weakness." actions={[['Start again', () => { setRebuilt(false); startPass(); }], toLibrary]} />;
   } else if (queueStatus === 'empty') {
     if (!activeUsername) {
-      message = (
-        <QueueMessage
-          title="No Practice Puzzles Available"
-          detail="Import your games using the Import Games tab to detect your opening habits and build your custom puzzle set."
-          actions={[toImport]}
-        />
-      );
+      // Until the session is known it is not known which of the two no-account lines applies.
+      message = sessionStatus === 'loading'
+        ? null
+        : <AccountNeeded signedOut={sessionStatus === 'unauthenticated'} tab="puzzles" onGoToImport={() => onNavigateTab('import')} />;
     } else if (emptyReason === 'no-match') {
       message = <QueueMessage title="No puzzles match these filters." actions={[['Clear filters', () => changeFilters(DEFAULT_QUEUE_FILTERS)]]} />;
     } else if (emptyReason === 'no-games') {

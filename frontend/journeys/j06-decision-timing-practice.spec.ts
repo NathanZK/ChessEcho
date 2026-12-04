@@ -47,7 +47,7 @@ test.describe('Journey J06: Decision Timing Practice & Return Flow', () => {
   /*
    * Agreed J06 behavior (flowchart 3.1). The request parameters are PROVISIONAL until backend #905 defines them:
    * `minSeverity` (at least that band, for each decision's own speed) and an optional `timeControl` (omitted means
-   * all speeds). Tests marked test.fail() fail on purpose; each says what is not built yet.
+   * all speeds).
    */
   const LONG_DECISION_REQUEST = /\/api\/positions\/long-decisions/;
 
@@ -130,7 +130,7 @@ test.describe('Journey J06: Decision Timing Practice & Return Flow', () => {
       if (LONG_DECISION_REQUEST.test(request.url())) asked.push(request.url());
     });
     await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('Sign in to see your positions.')).toBeVisible();
+    await expect(page.getByText('Sign in to see your positions.').filter({ visible: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Sign in' }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Go to Import' })).toBeVisible();
     expect(asked).toHaveLength(0);
@@ -197,7 +197,7 @@ test.describe('Journey J06: Decision Timing Practice & Return Flow', () => {
   test('with no connected account it points to Import', async ({ page }) => {
     await setupJourneyApiMocks(page, { authenticated: true, accounts: [] });
     await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('Connect your Chess.com account on the Import page to see your positions.')).toBeVisible();
+    await expect(page.getByText('Connect your Chess.com account on the Import page to see your positions.').filter({ visible: true })).toBeVisible();
     await page.getByRole('button', { name: 'Go to Import' }).click();
     await expect(page).toHaveURL(/#import/);
   });

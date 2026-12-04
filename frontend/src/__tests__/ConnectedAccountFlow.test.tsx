@@ -293,7 +293,7 @@ describe('connected Chess.com account flow', () => {
   it.each([
     [409, 'CONFLICT', 'CONFLICT'],
     [400, 'ACCOUNT_CONNECTION_LIMIT_REACHED', 'ACCOUNT_CONNECTION_LIMIT_REACHED'],
-  ])('keeps the existing error message when status/code do not both match (%s, %s)', async (
+  ])('a refusal that is not about Chess.com says so plainly, never with its code (%s, %s; J05, #956)', async (
     status,
     code,
     message
@@ -313,7 +313,9 @@ describe('connected Chess.com account flow', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /connect chess\.com account/i }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent("We couldn't connect that account. Please try again.");
+    expect(alert).not.toHaveTextContent(message);
     expect(api.startAccountImportJob).not.toHaveBeenCalled();
     expect(api.startImportJob).not.toHaveBeenCalled();
   });

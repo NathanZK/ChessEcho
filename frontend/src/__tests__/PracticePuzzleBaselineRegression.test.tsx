@@ -96,6 +96,10 @@ describe('Practice Puzzles baseline regression tests', () => {
     vi.mocked(api.fetchPuzzles).mockResolvedValue([MOCK_NORMAL_PUZZLE]);
     vi.mocked(api.fetchPuzzleAttemptCount).mockResolvedValue({ solvedCount: 10, failedCount: 2 });
     vi.mocked(api.recordPuzzleEvent).mockResolvedValue(undefined);
+    // The evaluation service rejects any first move other than the stored target (e4).
+    vi.mocked(api.evaluateMove).mockImplementation(async (fen, move) => ({
+      fen, move, bestMove: 'e4', bestEvalCp: 30, evalCp: -110, evalLoss: 1.4, maxEvalLoss: 0.8, threshold: 0.8, acceptable: false,
+    }));
   });
 
   afterEach(() => {

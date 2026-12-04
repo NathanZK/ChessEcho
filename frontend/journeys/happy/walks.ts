@@ -121,15 +121,27 @@ export async function walkMyGames(page: Page): Promise<void> {
       { timeout: 120_000 }
     )
     .then(async (r) => (await r.json()) as GameAnalysis);
-  // A game the backend has not fully analysed (as on a new database) makes the page ask for its analysis; one already
-  // analysed, or in the queue, is only viewed.
-  const starts = !['ANALYZED', 'WAITING', 'IN_PROGRESS'].includes(first.analysisStatus ?? '');
-  const requested = starts
-    ? page.waitForRequest((r) => r.url().endsWith(`/api/games/${first.id}/analyze`) && r.method() === 'POST')
-    : undefined;
-  const action = starts ? /^(Analyze|Continue analysis)$/ : /^View analysis$/;
-  await cards.first().getByRole('button', { name: action }).click();
+  // A game the backend has not fully analysed: the page asks for its analysis and shows its progress at once (J04).
+  // There always is one: an account analysis covers only positions reached five times or more, so a game's later,
+  // unique positions stay unanalysed until the game itself is analysed.
+  // The start is held until the progress has been seen, so the check never depends on how fast the engine is.
+  const target = games.content.findIndex((g) => !['ANALYZED', 'WAITING', 'IN_PROGRESS'].includes(g.analysisStatus ?? ''));
+  expect(target, 'a game not analysed yet').toBeGreaterThanOrEqual(0);
+  const targetId = games.content[target].id;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const startUrl = new RegExp(`/api/games/${targetId}/analyze$`);
+  await page.route(startUrl, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const requested = page.waitForRequest((r) => startUrl.test(r.url()) && r.method() === 'POST');
+  await cards.nth(target).getByRole('button', { name: /^(Analyze|Continue analysis)$/ }).click();
   await requested;
+  // While the start is held the page says exactly this; the "n of m moves" words and the bar that follow depend on
+  // the real engine's speed, so j04's mocked step 3 pins them.
+  await expect(page.getByRole('status').filter({ hasText: /^Analysing your game…$/ })).toBeVisible();
+  release();
   await expect(page.getByText('Qualifying Mistake Moves')).toBeVisible();
   const analysis = await analysed;
   populated(analysis.plies, 'analysed moves');

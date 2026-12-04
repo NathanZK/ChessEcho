@@ -502,8 +502,11 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
           playSound('completion');
         } else if (isAcceptable) {
           playSound('correct');
-        } else {
+        } else if (historicalMistake) {
           playSound('incorrect');
+        } else {
+          // The evaluation service judges this move; its verdict plays the sound.
+          playSound('move');
         }
 
         onMoveAttempt(

@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Flag, RefreshCw, X } from 'lucide-react';
+import { SectionHeader } from './SectionHeader';
+import { RefreshCw, X } from 'lucide-react';
 import { AccountNeeded } from './BoardCardGrid';
 import { AnalyzeGamesControl, replacesContent } from './AnalyzeGamesControl';
 import { CARD_PRIMARY_BUTTON } from './BoardCard';
@@ -10,7 +11,7 @@ import { StatusBanner } from './StatusBanner';
 import { WeaknessClusterCard } from './WeaknessClusterCard';
 import { useClusterLibrary } from '@/hooks/useClusterLibrary';
 import type { AccountAnalysisControl } from '@/hooks/useAccountAnalysis';
-import { useSimilarityPreparation } from '@/hooks/useSimilarityPreparation';
+import { PREPARATION_PARTLY_FAILED, useSimilarityPreparation } from '@/hooks/useSimilarityPreparation';
 import { fetchPuzzles, type RecurringWeaknessResponse } from '@/services/api';
 import type { Puzzle } from '@/types/puzzle';
 import { errorMessageOf } from '@/utils/errorMessage';
@@ -32,7 +33,6 @@ export interface WeaknessLibraryViewProps {
   onFindSimilar?: (fen: string) => void;
   onNavigateImport?: () => void;
   onRetryAccountLoad?: () => void;
-  onWeaknessCountChange?: (count: number) => void;
   refreshKey?: number;
   /** The weakness practised just before this visit, to say if a rebuild replaced it. */
   practisedClusterId?: string;
@@ -42,10 +42,10 @@ export interface WeaknessLibraryViewProps {
   onOpenClusterChange?: (clusterId: string | null) => void;
 }
 
-const REBUILT = 'These clusters were rebuilt.';
+export const REBUILT = 'These clusters were rebuilt.';
 const REBUILT_WHILE_PRACTISING = 'These clusters were rebuilt while you were practising.';
 const LOADING = 'Loading Weakness Clusters...';
-const NOTHING_TO_PRACTISE = 'No verified engine solutions available to practice for this cluster.';
+export const NOTHING_TO_PRACTISE = 'No verified engine solutions available to practice for this cluster.';
 
 /** The open variations dialog is a history entry (same address), so browser Back closes it. */
 function useDialogEntry(restored?: string) {
@@ -79,7 +79,6 @@ function Library({
   isGuest,
   onSelectPractice,
   onFindSimilar,
-  onWeaknessCountChange,
   refreshKey,
   practisedClusterId,
   onPractisedChecked,
@@ -95,7 +94,6 @@ function Library({
   const practisedRef = useRef(practisedClusterId);
 
   const handleLoaded = (clusters: RecurringWeaknessResponse[]) => {
-    onWeaknessCountChange?.(clusters.length);
     const has = (id: string) => clusters.some((cluster) => cluster.clusterId === id);
     const practised = practisedRef.current;
     practisedRef.current = undefined;
@@ -250,6 +248,9 @@ function Library({
           {`Getting your games ready for similar-position search: ${preparation.preparedPositions} of ${preparation.totalPositions} positions.`}
         </p>
       )}
+      {preparation?.state === 'PARTLY_FAILED' && (
+        <p role="status" className="text-caption text-on-surface-variant">{PREPARATION_PARTLY_FAILED}</p>
+      )}
 
       {state.isLoading ? (
         <StatusBanner variant="loading" message={LOADING} />
@@ -342,15 +343,7 @@ function LibraryForAccount(props: WeaknessLibraryViewProps) {
 export function WeaknessLibraryView(props: WeaknessLibraryViewProps) {
   return (
     <div className="space-y-4">
-      <section className="border-b border-outline-variant pb-5 space-y-1.5">
-        <h1 className="text-section md:text-page font-bold text-on-surface tracking-tight flex items-center gap-2">
-          <Flag className="w-6 h-6 text-primary" />
-          <span>Recurring Weakness Library</span>
-        </h1>
-        <p className="text-caption text-on-surface-variant max-w-2xl leading-relaxed">
-          Recurring mistake patterns across your games, the most costly first.
-        </p>
-      </section>
+      <SectionHeader title="Recurring Weakness Library" description="Recurring mistake patterns across your games, the most costly first." />
       <LibraryForAccount {...props} />
     </div>
   );

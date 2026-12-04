@@ -6,7 +6,6 @@ import com.chessprobe.domain.GamePhase
 import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
 import com.chessprobe.domain.PositionOccurrence
-import com.chessprobe.dto.GameAnalysisStatus
 import com.chessprobe.dto.PositionOccurrenceDto
 import com.chessprobe.dto.PositionOccurrencesResponse
 import com.chessprobe.repository.EngineAnalysisRepository
@@ -23,7 +22,6 @@ class PositionOccurrenceService(
     private val positionOccurrenceRepository: PositionOccurrenceRepository,
     private val engineAnalysisRepository: EngineAnalysisRepository,
     private val accountOwnershipService: AccountOwnershipService,
-    private val queue: AccountAnalysisQueue,
     private val gameReviewReader: GameReviewReader,
     private val guestTokens: GuestAnalysisTokens,
 ) {
@@ -100,17 +98,13 @@ class PositionOccurrenceService(
     ): List<PositionOccurrenceDto> {
         if (occurrences.isEmpty()) return emptyList()
         val analysis = engineAnalysisRepository.findByPositionIdInWithMoveEvaluations(setOf(positionId)).firstOrNull()
-        val analysed = if (canSeeAnalysis) analysedGameIds(occurrences) else emptySet()
+        val analysed =
+            if (canSeeAnalysis) {
+                gameReviewReader.analysedGameIds(occurrences.map { it.game }, occurrences.first().chessAccount)
+            } else {
+                emptySet()
+            }
         return occurrences.map { toDto(it, analysis, it.game.id in analysed) }
-    }
-
-    private fun analysedGameIds(occurrences: List<PositionOccurrence>): Set<UUID> {
-        val account = occurrences.first().chessAccount
-        return gameReviewReader
-            .review(occurrences.map { it.game }.distinctBy { it.id }, account.username, queue.keys(account.id))
-            .filter { it.status == GameAnalysisStatus.ANALYZED }
-            .map { it.game.id }
-            .toSet()
     }
 
     private fun toDto(

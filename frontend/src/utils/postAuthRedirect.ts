@@ -1,5 +1,3 @@
-import { DEFAULT_TAB } from './browserStores';
-
 /** Where signing in lands with no `next` link (the Weakness Library) and where a new account lands (Import). */
 export const DEFAULT_SIGN_IN_LANDING = '/#weaknesses';
 export const DEFAULT_REGISTER_LANDING = '/#import';
@@ -55,9 +53,9 @@ export function authPageHref(page: '/login' | '/register', nextPath: string | nu
 }
 
 /**
- * The sign-in or registration link for someone looking at [tab]: it returns them to that tab. The default tab needs
- * no `next` (signing in lands there anyway), so its links stay the plain page.
+ * The sign-in or registration link for someone looking at [tab]: it returns them to that tab, the default tab too,
+ * since a new account would otherwise land on Import (F160).
  */
 export function authPageHrefForTab(page: '/login' | '/register', tab: string | undefined): string {
-  return authPageHref(page, tab && tab !== DEFAULT_TAB ? `/#${tab}` : null);
+  return authPageHref(page, tab ? `/#${tab}` : null);
 }

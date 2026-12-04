@@ -173,6 +173,7 @@ abstract class RecurringWeaknessApiFixture : AbstractIntegrationTest() {
         timeControl: String? = "rapid",
         playedAt: Instant? = Instant.parse("2026-03-01T10:00:00Z"),
         result: String? = "win",
+        analysisRequestedAt: Instant? = null,
     ): Game {
         val id = UUID.randomUUID()
         return gameRepository.save(
@@ -183,6 +184,7 @@ abstract class RecurringWeaknessApiFixture : AbstractIntegrationTest() {
                 timeControl = timeControl,
                 playedAt = playedAt,
                 result = result,
+                analysisRequestedAt = analysisRequestedAt,
             ),
         )
     }

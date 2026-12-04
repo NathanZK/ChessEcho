@@ -169,7 +169,8 @@ data class ClusterMemberPositionDto(
 
 /**
  * One time a member position was played. [playedAt] is null when the game has no date, [evalLoss] (pawns) null when
- * the move is not evaluated, in which case [severity] is `UNEVALUATED`.
+ * the move is not evaluated, in which case [severity] is `UNEVALUATED`. [gameAnalysed] is true when the game's analysis
+ * status is `ANALYZED` now (the same rule as a position occurrence's `gameAnalysed`).
  */
 data class ClusterOccurrenceDto(
     val gameId: UUID,
@@ -179,6 +180,7 @@ data class ClusterOccurrenceDto(
     val movePlayed: String,
     val evalLoss: Double?,
     val severity: EvaluationLossSeverity,
+    val gameAnalysed: Boolean = false,
 )
 
 /**

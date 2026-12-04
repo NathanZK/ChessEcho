@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { fetchSimilarityPreparation, SimilarityPreparation } from '../services/api';
 
+/** What every page says when some positions could not be prepared (PO-DEC-15, PO-DEC-33). */
+export const PREPARATION_PARTLY_FAILED = "Some positions couldn't be prepared for similar-position search.";
+
 const POLL_MS = 3000;
 const RETRY_MS = 10000;
 /** The rows are seeded just after the import job completes, so an early read can still say NOT_STARTED. */

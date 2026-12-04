@@ -133,7 +133,7 @@ describe('user-supplied position exploration', () => {
 
   it('opens Header Explore Position in Practice Puzzles shell in IDLE, evaluates moves dynamically, and enters Line Exploration', async () => {
     render(<Home />);
-    await waitFor(() => expect(screen.getByText('No Practice Puzzles Available')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Sign in to see your positions.')).toBeInTheDocument());
     openExploreModal();
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('FEN Position'), { target: { value: START_FEN } });
@@ -378,6 +378,10 @@ describe('user-supplied position exploration', () => {
     });
     const pauseStopwatch = vi.spyOn(StopwatchTimer.prototype, 'pause');
     const resumeStopwatch = vi.spyOn(StopwatchTimer.prototype, 'resume');
+    // The evaluation service rejects d4 (#956: every non-target move is judged there), so the board rolls back.
+    vi.mocked(api.evaluateMove).mockResolvedValue({
+      fen: START_FEN, move: 'd4', bestMove: 'e4', bestEvalCp: 20, evalCp: -90, evalLoss: 1.1, maxEvalLoss: 0.8, threshold: 0.8, acceptable: false,
+    });
     render(<Home />);
 
     await screen.findByText('Restorable puzzle');
@@ -387,28 +391,24 @@ describe('user-supplied position exploration', () => {
     await screen.findByText('Not the Recommended Move');
     await waitFor(() => expect(api.recordPuzzleEvent).toHaveBeenCalledTimes(1));
     const recordedPuzzleAttempts = vi.mocked(api.recordPuzzleEvent).mock.calls.length;
+    // The clock also pauses while the move is judged; count from the moment the user leaves.
+    const pauses = pauseStopwatch.mock.calls.length;
+    const resumes = resumeStopwatch.mock.calls.length;
 
     fireEvent.click(screen.getByRole('button', { name: /Explore \/ Tools/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: /Decision Timing|Long Decisions/i }));
     await screen.findByText('45.0 s');
     fireEvent.click(screen.getByRole('button', { name: 'Practice this decision' }));
-    expect(pauseStopwatch).toHaveBeenCalledTimes(1);
+    expect(pauseStopwatch).toHaveBeenCalledTimes(pauses + 1);
     expect(screen.getByRole('button', { name: 'Practice Puzzles' })).toBeInTheDocument();
     await goBack();
     fireEvent.click(screen.getByRole('button', { name: 'Practice Puzzles' }));
-    expect(resumeStopwatch).toHaveBeenCalledTimes(1);
+    expect(resumeStopwatch).toHaveBeenCalledTimes(resumes + 1);
 
     expect(screen.getByText('Restorable puzzle')).toBeInTheDocument();
-    expect(getVisibleBoard()).toHaveAttribute('data-position', AFTER_D4_FEN);
+    expect(getVisibleBoard()).toHaveAttribute('data-position', START_FEN);
     expect(screen.getByText('Not the Recommended Move')).toBeInTheDocument();
     expect(screen.getByText(/0:\d{2}/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTitle('Previous Move (Left Arrow ←)'));
-    expect(getVisibleBoard()).toHaveAttribute('data-position', START_FEN);
-    expect(screen.queryByText('Not the Recommended Move')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTitle('Next Move (Right Arrow →)'));
-    expect(getVisibleBoard()).toHaveAttribute('data-position', AFTER_D4_FEN);
-    expect(screen.getByText('Not the Recommended Move')).toBeInTheDocument();
     expect(api.recordPuzzleEvent).toHaveBeenCalledTimes(recordedPuzzleAttempts);
   });
 
@@ -453,6 +453,10 @@ describe('user-supplied position exploration', () => {
       totalPages: 1,
       hasNext: false,
     });
+    // The evaluation service rejects d4 (#956: every non-target move is judged there), so the board rolls back.
+    vi.mocked(api.evaluateMove).mockResolvedValue({
+      fen: START_FEN, move: 'd4', bestMove: 'e4', bestEvalCp: 20, evalCp: -90, evalLoss: 1.1, maxEvalLoss: 0.8, threshold: 0.8, acceptable: false,
+    });
     render(<Home />);
 
     await screen.findByText('Restorable puzzle');
@@ -472,14 +476,14 @@ describe('user-supplied position exploration', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Practice Puzzles' }));
     expect(screen.getByText('Restorable puzzle')).toBeInTheDocument();
-    expect(getVisibleBoard()).toHaveAttribute('data-position', AFTER_D4_FEN);
+    expect(getVisibleBoard()).toHaveAttribute('data-position', START_FEN);
     expect(screen.getByText('Not the Recommended Move')).toBeInTheDocument();
     expect(screen.getByText(/0:\d{2}/)).toBeInTheDocument();
   });
 
   it('starts from the selected PGN ply into the Practice Puzzles shell and allows Line Exploration', async () => {
     render(<Home />);
-    await waitFor(() => expect(screen.getByText('No Practice Puzzles Available')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Sign in to see your positions.')).toBeInTheDocument());
     openExploreModal();
     const dialog = screen.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('tab', { name: 'PGN' }));
@@ -539,7 +543,7 @@ describe('user-supplied position exploration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Practice Puzzles' }));
 
     // Verify previous ordinary puzzle context is restored cleanly without empty state
-    expect(screen.queryByText('No Practice Puzzles Available')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sign in to see your positions.')).not.toBeInTheDocument();
     expect(screen.getByText('King\'s Pawn Opening')).toBeInTheDocument();
     expect(getVisibleBoard()).toHaveAttribute('data-position', START_FEN);
   });
@@ -558,7 +562,7 @@ describe('user-supplied position exploration', () => {
     });
 
     render(<Home />);
-    await waitFor(() => expect(screen.getByText('No Practice Puzzles Available')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Sign in to see your positions.')).toBeInTheDocument());
     openExploreModal();
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('FEN Position'), { target: { value: START_FEN } });
@@ -588,7 +592,7 @@ describe('user-supplied position exploration', () => {
     });
 
     render(<Home />);
-    await waitFor(() => expect(screen.getByText('No Practice Puzzles Available')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Sign in to see your positions.')).toBeInTheDocument());
     openExploreModal();
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('FEN Position'), { target: { value: START_FEN } });
@@ -618,7 +622,7 @@ describe('user-supplied position exploration', () => {
     });
 
     render(<Home />);
-    await waitFor(() => expect(screen.getByText('No Practice Puzzles Available')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Sign in to see your positions.')).toBeInTheDocument());
     openExploreModal();
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('FEN Position'), { target: { value: START_FEN } });
@@ -642,7 +646,7 @@ describe('user-supplied position exploration', () => {
     vi.mocked(api.evaluateMove).mockReturnValue(deferredEval);
 
     render(<Home />);
-    await waitFor(() => expect(screen.getByText('No Practice Puzzles Available')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Sign in to see your positions.')).toBeInTheDocument());
     openExploreModal();
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('FEN Position'), { target: { value: START_FEN } });
@@ -704,7 +708,7 @@ describe('user-supplied position exploration', () => {
     ['fails', true],
   ])('shows "Evaluating…" on the board for an exploration move until the engine %s', async (_, fails) => {
     render(<Home />);
-    await waitFor(() => expect(screen.getByText('No Practice Puzzles Available')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Sign in to see your positions.')).toBeInTheDocument());
     openExploreModal();
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('FEN Position'), { target: { value: START_FEN } });

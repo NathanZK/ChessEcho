@@ -7,6 +7,7 @@ import com.chessprobe.service.continuation.EngineMoveProvider
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import org.mockito.kotlin.mock
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
@@ -28,7 +29,7 @@ class PuzzleEngineFenInjectionTest {
             .standaloneSetup(
                 PuzzleController(
                     continuationService = ContinuationService(EngineMoveProvider(stockfishService)),
-                    moveEvaluationService = MoveEvaluationService(stockfishService),
+                    moveEvaluationService = MoveEvaluationService(stockfishService, mock(), mock()),
                 ),
             ).setControllerAdvice(GlobalExceptionHandler())
             .build()

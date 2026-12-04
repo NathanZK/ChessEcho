@@ -19,9 +19,10 @@ export function buildMistakePracticePuzzle(
     acceptableMoves: targetMove ? [{ move: targetMove, evalLoss: 0 }] : [],
     movesPlayed: [],
     priority: 1,
-    timesReached: 1,
-    mistakeCount: 1,
-    mistakeRate: 1.0,
+    // No recurrence evidence: one move in one game.
+    timesReached: 0,
+    mistakeCount: 0,
+    mistakeRate: 0,
     evalCp: ply.evalCp ?? undefined,
   };
 }
@@ -31,11 +32,8 @@ export function buildSimilarPositionPracticePuzzle(
   analysis: GameAnalysisResponse
 ): Puzzle {
   const occ = match.occurrences[0];
-  const rawMove = match.principalVariations[0]?.moves[0] || occ?.playedMove || '';
-  let targetMove = resolveCanonicalPuzzleMove(match.fen, rawMove);
-  if (!targetMove && occ?.playedMove) {
-    targetMove = resolveCanonicalPuzzleMove(match.fen, occ.playedMove);
-  }
+  // Without a line the evaluation service judges every move: the move played there may be the mistake.
+  const targetMove = resolveCanonicalPuzzleMove(match.fen, match.principalVariations[0]?.moves[0] ?? '');
   const playerColor = derivePositionPlayerColor(match.fen, occ?.playerColor);
 
   return {

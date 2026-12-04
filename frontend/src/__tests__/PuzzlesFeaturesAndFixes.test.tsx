@@ -128,7 +128,7 @@ describe('Puzzles Tab Features and Fixes', () => {
 
     // Verifies loading state is rendered during fetch
     expect(screen.getByText(/Loading Practice Puzzles/i)).toBeInTheDocument();
-    expect(screen.queryByText(/No Practice Puzzles Available/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Sign in to see your positions.')).not.toBeInTheDocument();
 
     // Resolve promise
     await waitFor(() => {
@@ -553,7 +553,7 @@ describe('Puzzles Tab Features and Fixes', () => {
       render(<Home />);
 
       await waitFor(() => {
-        expect(screen.getByText(/No Practice Puzzles Available/i)).toBeInTheDocument();
+        expect(screen.getAllByText('Sign in to see your positions.').some((el) => !el.closest('[hidden]'))).toBe(true);
       });
 
       const { header, nav } = getHomeLayout();

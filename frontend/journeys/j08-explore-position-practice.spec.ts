@@ -117,6 +117,7 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
     await expect(preview).toBeHidden();
     await dialog.locator('#position-fen').fill(ITALIAN_FEN);
     await expect(preview).toBeVisible();
+    await expectPreviewBesideBox(dialog);
     await dialog.locator('#position-fen').fill('not a fen');
     await expect(preview).toBeHidden();
   });
@@ -367,3 +368,13 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
     await expect(page.getByRole('heading', { name: DEFAULT_MOCK_PUZZLE.openingTitle })).toBeVisible();
   });
 });
+
+/** F144: the preview sits beside the box, to its right, at the same height. */
+async function expectPreviewBesideBox(scope: import('@playwright/test').Locator | import('@playwright/test').Page) {
+  const box = await scope.locator('#position-fen').boundingBox();
+  const preview = await scope.locator('[data-testid="position-preview"]').boundingBox();
+  expect(box && preview, 'both are on screen').toBeTruthy();
+  if (!box || !preview) return;
+  expect(preview.x, 'the preview is to the right of the box').toBeGreaterThanOrEqual(box.x + box.width - 2);
+  expect(preview.y, 'the preview starts no lower than the box').toBeLessThanOrEqual(box.y + box.height);
+}

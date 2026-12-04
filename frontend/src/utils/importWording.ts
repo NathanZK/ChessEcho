@@ -34,6 +34,10 @@ export function periodWords(fromDate?: string | null, toDate?: string | null, no
   return `from ${monthName(fromDate)} to ${monthName(toDate)}`;
 }
 
+/** What a refused connect or start says when the refusal is not about Chess.com: never the server's code (J05). */
+export const CONNECT_REFUSED = "We couldn't connect that account. Please try again.";
+export const START_REFUSED = "We couldn't start the import. Please try again.";
+
 /** The sentence for a refused connect or start that is about Chess.com, or `null` for any other refusal. */
 export function chessComSentence(status: number, code: string | null, name: string): string | null {
   if (code === 'PLAYER_NOT_FOUND') return noPlayer(name);

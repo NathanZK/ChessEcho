@@ -190,4 +190,44 @@ describe('useAccountSession', () => {
     expect(activeAccountStore.getSnapshot()).toBeUndefined();
     channel.close();
   });
+
+  it('drops to the no-account state when another tab disconnects the account (#956)', async () => {
+    const onClearAccountState = vi.fn();
+    vi.mocked(api.fetchCurrentSession).mockResolvedValueOnce({ status: 'authenticated', userId: 'user-123' });
+    vi.mocked(api.fetchAccounts)
+      .mockResolvedValueOnce([{ id: 'acc-1', platform: 'CHESS_COM', username: 'chess_player' }])
+      .mockResolvedValueOnce([]);
+    const { result } = renderHook(() => useAccountSession({ onClearAccountState }));
+    await waitFor(() => expect(result.current.accountStatus).toBe('connected'));
+
+    // The other tab's Disconnect removes the stored account; this tab only hears the storage event and reads again.
+    await act(async () => {
+      localStorage.removeItem('chessecho_active_account');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'chessecho_active_account' }));
+    });
+
+    await waitFor(() => expect(result.current.accountStatus).toBe('unconnected'));
+    expect(result.current.sessionStatus).toBe('authenticated');
+    expect(result.current.activeAccountId).toBeUndefined();
+    expect(activeUsernameStore.getSnapshot()).toBeUndefined();
+    expect(onClearAccountState).toHaveBeenCalled();
+  });
+
+  it('keeps its account when another tab only lost it for a moment, and follows a reconnect there (#956)', async () => {
+    const account = { id: 'acc-1', platform: 'CHESS_COM', username: 'chess_player' };
+    vi.mocked(api.fetchCurrentSession).mockResolvedValueOnce({ status: 'authenticated', userId: 'user-123' });
+    vi.mocked(api.fetchAccounts).mockResolvedValue([account]);
+    const { result } = renderHook(() => useAccountSession());
+    await waitFor(() => expect(result.current.accountStatus).toBe('connected'));
+
+    // Another tab's failed account read cleared the stored account; the server still has the connection.
+    await act(async () => {
+      localStorage.removeItem('chessecho_active_account');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'chessecho_active_account' }));
+    });
+
+    await waitFor(() => expect(api.fetchAccounts).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.accountStatus).toBe('connected'));
+    expect(result.current.activeAccountId).toBe('acc-1');
+  });
 });

@@ -23,14 +23,12 @@ type MockHeaderProps = {
   activeTab: TabValue;
   setActiveTab: (tab: TabValue) => void;
   username?: string;
-  weaknessCount?: number;
   onDisconnect?: () => void;
 };
 
 type HeaderRender = {
   activeTab: TabValue;
   username?: string;
-  weaknessCount?: number;
 };
 
 const headerRenders: HeaderRender[] = [];
@@ -40,7 +38,6 @@ vi.mock('../components/Header', () => ({
     headerRenders.push({
       activeTab: props.activeTab,
       username: props.username,
-      weaknessCount: props.weaknessCount,
     });
     return (
       <div data-testid="mock-header">
@@ -312,7 +309,6 @@ describe('Issue 98 — persisted state store and page hydration', () => {
     await waitFor(() => {
       expect(screen.getByText('Lint Baseline Opening')).toBeInTheDocument();
     });
-    expect(lastHeaderRender().weaknessCount).toBe(1);
 
     await act(async () => {
       fireEvent.click(screen.getByTestId('mock-tab-import'));
@@ -326,13 +322,12 @@ describe('Issue 98 — persisted state store and page hydration', () => {
     expect(localStorage.getItem('chessecho_username')).toBeNull();
     expect(localStorage.getItem('chessecho_active_job')).toBeNull();
     expect(lastHeaderRender().username).toBeUndefined();
-    expect(lastHeaderRender().weaknessCount).toBe(0);
 
     await act(async () => {
       fireEvent.click(screen.getByTestId('mock-tab-puzzles'));
     });
 
-    expect(screen.getByText(/No Practice Puzzles Available/i)).toBeInTheDocument();
+    expect(screen.getAllByText('Sign in to see your positions.').some((el) => !el.closest('[hidden]'))).toBe(true);
     expect(screen.queryByText('Lint Baseline Opening')).not.toBeInTheDocument();
   });
 });

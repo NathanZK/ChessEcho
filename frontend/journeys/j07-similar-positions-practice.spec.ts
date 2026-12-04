@@ -82,7 +82,7 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   });
 
   /*
-   * Agreed J07 behavior (flowchart 3.2). Tests marked test.fail() fail on purpose; each says what is not built yet.
+   * Agreed J07 behavior (flowchart 3.2).
    * The degraded response is PROVISIONAL until backend #907 fixes its shape: `fallbackReason` and
    * `queryAnalysisSource`.
    */
@@ -107,6 +107,12 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
     // It never switches to structure by itself.
     await expect(page.getByRole('button', { name: 'Dynamic', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByText('No similar positions found')).toHaveCount(0);
+  });
+
+  test('when the engine answered but its line gave nothing to search with, nothing was found (F127, #956)', async ({ page }) => {
+    await openWithDegradedDynamic(page, { fallbackReason: 'NO_DYNAMIC_TOKENS', results: [] });
+    await expect(page.getByText('No similar positions found for this position.')).toBeVisible();
+    await expect(page.getByText("We couldn't analyse this position right now.")).toHaveCount(0);
   });
 
   test('when only the check of the matches failed, the matches show with a notice', async ({ page }) => {
@@ -158,6 +164,15 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
     await expect(page.getByText('Connect your Chess.com account on the Import page to search your games.')).toBeVisible();
     await page.getByRole('button', { name: 'Go to Import' }).click();
     await expect(page).toHaveURL(/#import/);
+  });
+
+  test('a signed-out visitor with no games is offered Sign in beside Go to Import (PO-DEC-18, #956)', async ({ page }) => {
+    await page.addInitScript(() => window.localStorage.removeItem('chessecho_username'));
+    await setupJourneyApiMocks(page, { authenticated: false });
+    await page.goto('/#similar-positions', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('Sign in to see your positions.').filter({ visible: true })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login?next=%2F%23similar-positions');
+    await expect(page.getByRole('button', { name: 'Go to Import' })).toBeVisible();
   });
 
   /*
@@ -379,6 +394,7 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
     await expect(preview).toBeHidden();
     await page.locator('#position-fen').fill('rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2');
     await expect(preview).toBeVisible();
+    await expectPreviewBesideBox(page);
   });
 
   test('editing the preview board rewrites the FEN box, as in Explore a position', async ({ page }) => {
@@ -392,7 +408,7 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   });
 });
 
-// Tests added by the delivery audit (G12): agreed states that had no test. Each is expected to fail until built.
+// Tests added by the delivery audit (G12): agreed states that had no test.
 test.describe('Similar Positions: agreed states without a test (G12)', () => {
   const SICILIAN = 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2';
 
@@ -433,7 +449,7 @@ test.describe('Similar Positions: agreed states without a test (G12)', () => {
   });
 });
 
-// Decision from the whole-app review (PO-DEC-16): expected to fail until built.
+// Decision from the whole-app review (PO-DEC-16).
 test.describe('Similar Positions opened from practice: one level back (F180)', () => {
   test('practising a result keeps one way back to the first practice position', async ({ page }) => {
     await setupJourneyApiMocks(page, { authenticated: true, puzzles: [DEFAULT_MOCK_PUZZLE], similarPositions: [DEFAULT_MOCK_SIMILAR_POSITION], extraBestMoves: ['d4'] });
@@ -490,3 +506,13 @@ test.describe('Similar Positions opened from practice: one level back (F180)', (
     await expect(back).toHaveText('Back to Practice Puzzles');
   });
 });
+
+/** F144: the preview sits beside the box, to its right, at the same height. */
+async function expectPreviewBesideBox(scope: import('@playwright/test').Locator | import('@playwright/test').Page) {
+  const box = await scope.locator('#position-fen').boundingBox();
+  const preview = await scope.locator('[data-testid="position-preview"]').boundingBox();
+  expect(box && preview, 'both are on screen').toBeTruthy();
+  if (!box || !preview) return;
+  expect(preview.x, 'the preview is to the right of the box').toBeGreaterThanOrEqual(box.x + box.width - 2);
+  expect(preview.y, 'the preview starts no lower than the box').toBeLessThanOrEqual(box.y + box.height);
+}
