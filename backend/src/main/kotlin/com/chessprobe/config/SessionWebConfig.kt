@@ -31,7 +31,6 @@ class SessionWebConfig(
                 "/api/accounts/*/connection",
                 "/api/games/import",
                 "/api/games/*/analyze",
-                "/api/analysis/trigger",
                 "/api/analysis/start",
                 "/api/puzzles/attempt",
                 "/api/puzzles/events",

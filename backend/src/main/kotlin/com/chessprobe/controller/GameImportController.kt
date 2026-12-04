@@ -91,7 +91,6 @@ class GameImportController(
                 gamesProcessed = job.gamesProcessed,
                 gamesFound = job.gamesFound,
                 failureReason = job.failureReason,
-                analysisStatus = job.analysisStatus,
                 accountId = job.chessAccount?.id,
                 platform = job.chessAccount?.platform,
                 username = job.chessAccount?.username,

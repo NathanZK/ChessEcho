@@ -1,499 +1,375 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import GameAnalysisView from '../components/GameAnalysisView';
-import * as api from '../services/api';
-import { activeAccountStore } from '../utils/browserStores';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GameAnalysisView, type GameAnalysisViewProps } from '../components/GameAnalysisView';
+import {
+  AnalysisError,
+  fetchGameAnalysis,
+  fetchGames,
+  fetchSimilarPositions,
+  startGameAnalysis,
+  type GameAnalysisResponse,
+  type GamePageResponse,
+  type GameSummary,
+  type SimilarPositionsResponse,
+} from '../services/api';
+import { similarPrefsStore, storeAnalysisToken } from '../utils/browserStores';
 
-vi.mock('../services/api', () => ({
+vi.mock('../services/api', async (original) => ({
+  ...(await original<typeof import('../services/api')>()),
   fetchGames: vi.fn(),
-  analyzeGame: vi.fn(),
+  fetchGameAnalysis: vi.fn(),
+  startGameAnalysis: vi.fn(),
   fetchSimilarPositions: vi.fn(),
 }));
 
-vi.mock('../components/ChessBoardView', () => ({
-  ChessBoardView: ({ fen }: { fen: string }) => (
-    <div data-testid="mock-chessboard-view" data-fen={fen}>
-      Board preview
-    </div>
-  ),
-}));
+const games = vi.mocked(fetchGames);
+const read = vi.mocked(fetchGameAnalysis);
+const start = vi.mocked(startGameAnalysis);
+const similar = vi.mocked(fetchSimilarPositions);
 
-describe('GameAnalysisView', () => {
-  const mockGames: api.GamePageResponse = {
-    content: [
-      {
-        id: 'game-123',
-        platformGameId: 'chess-com-1',
-        timeControl: 'blitz',
-        playedAt: '2026-11-09T18:00:00Z',
-        result: 'win',
-        whiteUsername: 'HeroPlayer',
-        blackUsername: 'RivalPlayer',
-        pgn: '1. e4 e5',
-      },
-      {
-        id: 'game-456',
-        platformGameId: 'chess-com-2',
-        timeControl: 'rapid',
-        playedAt: '2026-11-10T14:00:00Z',
-        result: 'loss',
-        whiteUsername: 'RivalPlayer',
-        blackUsername: 'HeroPlayer',
-        pgn: '1. d4 d5',
-      },
-    ],
-    totalElements: 2,
-    totalPages: 1,
-    number: 0,
-    size: 20,
-  };
+const game = (over: Partial<GameSummary> = {}): GameSummary => ({
+  id: 'g1',
+  platformGameId: 'https://www.chess.com/game/live/1',
+  timeControl: 'blitz',
+  playedAt: '2026-11-09T18:00:00Z',
+  result: 'LOSS',
+  whiteUsername: 'Rival',
+  blackUsername: 'Hero',
+  pgn: '1. e4 e5',
+  ...over,
+});
+const page = (content: GameSummary[]): GamePageResponse => ({ content, totalElements: content.length, totalPages: 1, number: 0, size: 50 });
 
-  const mockAnalysis: api.GameAnalysisResponse = {
-    gameId: 'game-123',
-    whiteUsername: 'HeroPlayer',
-    blackUsername: 'RivalPlayer',
-    timeControl: 'blitz',
-    playedAt: '2026-11-09T18:00:00Z',
-    result: 'win',
-    analysisStatus: 'COMPLETE',
-    plies: [
-      {
-        plyNumber: 1,
-        movePlayed: 'e4',
-        playerColor: 'WHITE',
-        preMoveFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-        decisionTimeMs: 3000,
-        decisionSeverity: 'NO_CONCERN',
-        bestMove: 'e4',
-        bestEvalCp: 20,
-        evalCp: 20,
-        evalLoss: 0.0,
-        weaknessSeverity: 'NO_CONCERN',
-      },
-      {
-        plyNumber: 12,
-        movePlayed: 'Nf6',
-        playerColor: 'BLACK',
-        preMoveFen: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 4 4',
-        decisionTimeMs: 25000,
-        decisionSeverity: 'SIGNIFICANT',
-        bestMove: 'Bc5',
-        bestEvalCp: 35,
-        evalCp: -120,
-        evalLoss: 1.55,
-        weaknessSeverity: 'BLUNDER',
-      },
-      {
-        plyNumber: 20,
-        movePlayed: 'f3??',
-        playerColor: 'WHITE',
-        preMoveFen: 'r1bqkb1r/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
-        decisionTimeMs: 2000,
-        decisionSeverity: 'NO_CONCERN',
-        bestMove: 'd4',
-        bestEvalCp: 40,
-        evalCp: -200,
-        evalLoss: 2.4,
-        weaknessSeverity: 'BLUNDER',
-      },
-    ],
-  };
+const FEN = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+const ply = (plyNumber: number, movePlayed: string, evalLoss: number, over = {}) => ({
+  plyNumber,
+  movePlayed,
+  playerColor: 'BLACK' as const,
+  preMoveFen: FEN,
+  bestMove: 'e5',
+  evalCp: -120,
+  evalLoss,
+  decisionTimeMs: 12_000,
+  decisionSeverity: 'NO_CONCERN' as const,
+  ...over,
+});
+const analysis = (over: Partial<GameAnalysisResponse> = {}): GameAnalysisResponse => ({
+  gameId: 'g1',
+  whiteUsername: 'Rival',
+  blackUsername: 'Hero',
+  timeControl: 'blitz',
+  analysisStatus: 'ANALYZED',
+  movesAnalysed: 40,
+  movesTotal: 40,
+  plies: [ply(2, 'f6', 1.2), ply(4, 'g5', 3.1, { preMoveFen: `${FEN} `, decisionSeverity: 'CRITICAL' })],
+  ...over,
+});
+const matches = (): SimilarPositionsResponse => ({
+  queryFen: FEN,
+  candidatesEvaluated: 1,
+  shortlistedCandidatesCount: 1,
+  engineCompletedCount: 1,
+  dynamicSimilarityApplied: false,
+  fallbackReason: null,
+  queryStatus: 'COMPLETED',
+  queryAchievedDepth: 16,
+  queryPrincipalVariations: [],
+  results: [
+    {
+      rank: 1,
+      score: 18.75,
+      staticScore: 18.75,
+      dynamicScore: 0,
+      positionId: 's1',
+      fen: FEN,
+      canonicalFen: FEN,
+      searchStatus: 'COMPLETED',
+      achievedDepth: 16,
+      principalVariations: [],
+      occurrences: [
+        {
+          id: 'o1',
+          platformGameId: 'other',
+          opponentUsername: 'Other',
+          playerColor: 'BLACK',
+          playedMove: 'e5',
+          plyNumber: 12,
+          gameResult: 'win',
+          timeControl: 'blitz',
+          playedAt: '2026-10-01T00:00:00Z',
+          chessComUrl: null,
+        },
+      ],
+    },
+  ],
+});
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    activeAccountStore.set(undefined);
-    vi.mocked(api.fetchGames).mockResolvedValue(mockGames);
-    vi.mocked(api.analyzeGame).mockResolvedValue(mockAnalysis);
-    vi.mocked(api.fetchSimilarPositions).mockResolvedValue({
-      queryFen: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 4 4',
-      candidatesEvaluated: 10,
-      shortlistedCandidatesCount: 2,
-      engineCompletedCount: 2,
-      dynamicSimilarityApplied: false,
-      fallbackReason: null,
-      queryStatus: 'SUCCESS',
-      queryAchievedDepth: 16,
-      queryPrincipalVariations: [],
-      results: [],
-    });
+const show = (props: Partial<GameAnalysisViewProps> = {}) =>
+  render(<GameAnalysisView sessionStatus="authenticated" accountStatus="connected" accountId="a1" accountUsername="Hero" {...props} />);
+const open = async (props: Partial<GameAnalysisViewProps> = {}) => {
+  const view = show({ snapshot: { gameId: 'g1', plyNumber: null, evalLossThreshold: 0.8, timingFilters: ['All'] }, ...props });
+  await screen.findByText('Qualifying Mistake Moves');
+  await screen.findAllByTestId('analysis-ply');
+  return view;
+};
+const listedMoves = () => screen.getAllByTestId('analysis-ply').map((row) => row.textContent);
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '#game-analysis');
+  window.sessionStorage.clear();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  similarPrefsStore.invalidate();
+  vi.clearAllMocks();
+  games.mockResolvedValue(page([game()]));
+  read.mockResolvedValue(analysis());
+  start.mockResolvedValue({ analysis: analysis(), retryAfterMs: null });
+  similar.mockResolvedValue(matches());
+});
+afterEach(() => vi.useRealTimers());
+
+describe('My Games list', () => {
+  it('lists the account\'s games newest first as board cards with your result and what is known', async () => {
+    games.mockResolvedValue(page([game({ openingName: 'King Pawn', moveCount: 2, analysisStatus: 'ANALYZED', mistakeCount: 2, blunderCount: 1 })]));
+    show();
+    const card = await screen.findByTestId('game-card');
+    for (const words of ['Rival vs Hero', 'Loss', 'King Pawn', '2 moves', '2 mistakes · 1 blunder', 'View analysis']) {
+      expect(card).toHaveTextContent(words);
+    }
+    expect(within(card).getByRole('link', { name: 'View game' })).toHaveAttribute('href', expect.stringContaining('chess.com'));
+    expect(games).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'a1', page: 0, size: 50 }));
   });
 
-  it('renders My Games list with board previews and allows selecting a game to analyze', async () => {
-    act(() => {
-      activeAccountStore.set({ id: 'acc-123', username: 'HeroPlayer', platform: 'CHESS_COM' });
-    });
-    render(<GameAnalysisView sessionStatus="authenticated" />);
-
-    expect((await screen.findAllByText('HeroPlayer'))[0]).toBeInTheDocument();
-    expect((await screen.findAllByText('RivalPlayer'))[0]).toBeInTheDocument();
-    expect(screen.getAllByTestId('mock-chessboard-view').length).toBeGreaterThan(0);
-
-    const analyzeBtns = screen.getAllByRole('button', { name: /Analyze/i });
-    fireEvent.click(analyzeBtns[0]);
-
-    await waitFor(() => {
-      expect(api.analyzeGame).toHaveBeenCalledWith('game-123');
-    });
-
-    expect(await screen.findByText(/Game Analysis/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Nf6/i).length).toBeGreaterThan(0);
-  });
-
-  it('provides time-control filter chips and filters games immediately in client state', async () => {
-    act(() => {
-      activeAccountStore.set({ id: 'acc-123', username: 'HeroPlayer', platform: 'CHESS_COM' });
-    });
-    render(<GameAnalysisView sessionStatus="authenticated" />);
-
-    expect((await screen.findAllByText('HeroPlayer'))[0]).toBeInTheDocument();
-    expect(api.fetchGames).toHaveBeenCalledTimes(1);
-
-    // Verify filter chips are present
-    expect(screen.getByRole('button', { name: /^All$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Bullet$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Blitz$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Rapid$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Classical$/i })).toBeInTheDocument();
-
-    // Both blitz and rapid games initially shown
-    expect(screen.getByText('BLITZ')).toBeInTheDocument();
-    expect(screen.getByText('RAPID')).toBeInTheDocument();
-
-    // Click Blitz filter
-    fireEvent.click(screen.getByRole('button', { name: /^Blitz$/i }));
-
-    // Only Blitz game shown, Rapid filtered out
-    expect(screen.getByText('BLITZ')).toBeInTheDocument();
-    expect(screen.queryByText('RAPID')).not.toBeInTheDocument();
-    // No extra fetchGames called
-    expect(api.fetchGames).toHaveBeenCalledTimes(1);
-
-    // Click Rapid filter
-    fireEvent.click(screen.getByRole('button', { name: /^Rapid$/i }));
-
-    expect(screen.getByText('RAPID')).toBeInTheDocument();
-    expect(screen.queryByText('BLITZ')).not.toBeInTheDocument();
-    expect(api.fetchGames).toHaveBeenCalledTimes(1);
-  });
-
-  it('renders actionable Import CTA in empty state and navigates with matching preset', async () => {
-    act(() => {
-      activeAccountStore.set({ id: 'acc-123', username: 'HeroPlayer', platform: 'CHESS_COM' });
-    });
-    vi.mocked(api.fetchGames).mockResolvedValue({
-      content: [],
-      totalElements: 0,
-      totalPages: 0,
-      number: 0,
-      size: 20,
-    });
+  it('filters loaded games by speed and keeps a way out of an empty filter', async () => {
     const onNavigateImport = vi.fn();
-
-    render(<GameAnalysisView sessionStatus="authenticated" onNavigateImport={onNavigateImport} />);
-
-    expect(await screen.findByText(/No games found/i)).toBeInTheDocument();
-    const importBtn = screen.getByRole('button', { name: /Import Games/i });
-    expect(importBtn).toBeInTheDocument();
-
-    fireEvent.click(importBtn);
-
-    expect(onNavigateImport).toHaveBeenCalledWith([
-      'BULLET',
-      'BLITZ',
-      'RAPID',
-      'CLASSICAL',
-    ]);
+    show({ onNavigateImport });
+    await screen.findByTestId('game-card');
+    fireEvent.click(screen.getByRole('button', { name: 'Rapid' }));
+    expect(screen.getByText('No Rapid games found under active filter.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Import Rapid Games' }));
+    expect(onNavigateImport).toHaveBeenLastCalledWith(['RAPID']);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByTestId('game-card')).toBeInTheDocument();
   });
 
-  it('renders filter-specific empty state with clear filter action', async () => {
-    act(() => {
-      activeAccountStore.set({ id: 'acc-123', username: 'HeroPlayer', platform: 'CHESS_COM' });
-    });
-    render(<GameAnalysisView sessionStatus="authenticated" />);
-
-    expect((await screen.findAllByText('HeroPlayer'))[0]).toBeInTheDocument();
-
-    // Click Bullet filter (no bullet games in mock)
-    fireEvent.click(screen.getByRole('button', { name: /^Bullet$/i }));
-
-    expect(screen.getByText(/No Bullet games found/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Import Bullet Games/i })).toBeInTheDocument();
-
-    // Click Clear filter
-    const clearBtn = screen.getByRole('button', { name: /Clear filter/i });
-    fireEvent.click(clearBtn);
-
-    // Filter reset to All
-    expect(screen.getByText('BLITZ')).toBeInTheDocument();
-    expect(screen.getByText('RAPID')).toBeInTheDocument();
-  });
-
-  it('invokes onNavigateImport with context-aware preset from header Import Games button', async () => {
-    act(() => {
-      activeAccountStore.set({ id: 'acc-123', username: 'HeroPlayer', platform: 'CHESS_COM' });
-    });
+  it('points to Import when there are no games', async () => {
+    games.mockResolvedValue(page([]));
     const onNavigateImport = vi.fn();
-    render(<GameAnalysisView sessionStatus="authenticated" onNavigateImport={onNavigateImport} />);
-
-    expect((await screen.findAllByText('HeroPlayer'))[0]).toBeInTheDocument();
-
-    // Select Rapid filter
-    fireEvent.click(screen.getByRole('button', { name: /^Rapid$/i }));
-
-    // Click header Import Games button
-    const headerImportBtn = screen.getByRole('button', { name: /Import Games/i });
-    fireEvent.click(headerImportBtn);
-
-    expect(onNavigateImport).toHaveBeenCalledWith(['RAPID']);
+    show({ onNavigateImport });
+    expect(await screen.findByText(/No games found/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Import Games' }));
+    expect(onNavigateImport).toHaveBeenLastCalledWith(['BULLET', 'BLITZ', 'RAPID', 'CLASSICAL']);
   });
 
-  it('operates eval loss threshold and timing filters independently without mutual reset', async () => {
-    render(<GameAnalysisView initialGameId="game-123" />);
-
-    // Plies 12 (loss 1.55, SIGNIFICANT) and 20 (loss 2.40, NO_CONCERN) qualify by default threshold (0.8)
-    await screen.findByText(/Qualifying Mistake Moves/i);
-    expect(screen.getAllByText(/Nf6/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/f3\?\?/i).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/^e4$/i)).not.toBeInTheDocument();
-
-    // Select 'Significant' timing filter
-    const significantBtn = screen.getByRole('button', { name: /^Significant$/i });
-    fireEvent.click(significantBtn);
-
-    // Only ply 12 should be displayed
-    expect(screen.getAllByText(/Nf6/i).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/f3\?\?/i)).not.toBeInTheDocument();
-
-    // Adjust threshold slider to 2.0 (ply 12 has 1.55, so it should now filter out)
-    const slider = screen.getByLabelText(/Eval Loss Threshold/i);
-    fireEvent.change(slider, { target: { value: '2.0' } });
-
-    // Both should be filtered out
-    expect(screen.queryByText(/Nf6/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/f3\?\?/i)).not.toBeInTheDocument();
-
-    // Reset timing to All, ply 20 (loss 2.4) should show up while threshold 2.0 remains
-    const allTimingBtn = screen.getByRole('button', { name: /^All$/i });
-    fireEvent.click(allTimingBtn);
-
-    expect(screen.getAllByText(/f3\?\?/i).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/Nf6/i)).not.toBeInTheDocument();
+  it('reads a stored analysis on "View analysis" without starting one', async () => {
+    games.mockResolvedValue(page([game({ analysisStatus: 'ANALYZED' })]));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'View analysis' }));
+    await screen.findByText('Qualifying Mistake Moves');
+    await waitFor(() => expect(read).toHaveBeenCalledWith('g1', null));
+    expect(start).not.toHaveBeenCalled();
   });
 
-  it('queries structural and dynamic historical similarity using pre-move FEN', async () => {
-    render(<GameAnalysisView initialGameId="game-123" />);
+  it('queues a second game behind a running one and stays on the list', async () => {
+    games.mockResolvedValue(page([game({ analysisStatus: 'IN_PROGRESS', movesAnalysed: 1, movesTotal: 2 }), game({ id: 'g2' })]));
+    start.mockResolvedValue({ analysis: analysis({ gameId: 'g2', analysisStatus: 'WAITING', plies: [] }), retryAfterMs: null });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Analyze' }));
+    expect(await screen.findByText('Waiting…')).toBeInTheDocument();
+    expect(start).toHaveBeenCalledWith('g2', undefined, null);
+    expect(screen.queryByText('Qualifying Mistake Moves')).not.toBeInTheDocument();
+  });
 
-    await screen.findByText(/Qualifying Mistake Moves/i);
-    const ply12Item = screen.getAllByText(/Nf6/i)[0];
-    fireEvent.click(ply12Item);
+  it('keeps following a game queued behind the account analysis, where no listed game is running', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    start.mockResolvedValue({ analysis: analysis({ analysisStatus: 'WAITING', plies: [] }), retryAfterMs: null });
+    games.mockResolvedValueOnce(page([game()])).mockResolvedValue(page([game({ analysisStatus: 'ANALYZED', mistakeCount: 1, blunderCount: 0 })]));
+    show({ accountAnalysisRunning: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Analyze' }));
+    expect(await screen.findByText('Waiting…')).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(2100));
+    expect(await screen.findByText('1 mistake · 0 blunders')).toBeInTheDocument();
+  });
 
-    const structuralBtn = screen.getByRole('button', { name: /Search Structural Similarity/i });
-    fireEvent.click(structuralBtn);
-
-    await waitFor(() => {
-      expect(api.fetchSimilarPositions).toHaveBeenCalledWith(
-        expect.objectContaining({
-          fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 4 4',
-          mode: 'STRUCTURAL',
-        })
-      );
+  it('never reopens a game another account left open', async () => {
+    show({
+      sessionStatus: 'unauthenticated',
+      accountStatus: 'unconnected',
+      accountId: undefined,
+      accountUsername: undefined,
+      guestUsername: 'Second',
+      snapshot: { owner: 'First', gameId: 'g1', plyNumber: 2, evalLossThreshold: 0.8, timingFilters: ['All'] },
     });
-
-    const dynamicBtn = screen.getByRole('button', { name: /Search Dynamic Similarity/i });
-    fireEvent.click(dynamicBtn);
-
-    await waitFor(() => {
-      expect(api.fetchSimilarPositions).toHaveBeenCalledWith(
-        expect.objectContaining({
-          fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 4 4',
-          mode: 'DYNAMIC',
-        })
-      );
-    });
+    expect(await screen.findByTestId('game-card')).toBeInTheDocument();
+    expect(read).not.toHaveBeenCalled();
   });
 
-  it('triggers onPracticeMistake callback when Practice this mistake button is clicked', async () => {
+  it('lists a guest\'s games by username with their analysis token', async () => {
+    storeAnalysisToken('Hero', 'token');
+    show({ sessionStatus: 'unauthenticated', accountStatus: 'unconnected', accountId: undefined, accountUsername: undefined, guestUsername: 'Hero' });
+    await screen.findByTestId('game-card');
+    expect(games).toHaveBeenCalledWith(expect.objectContaining({ username: 'Hero', token: 'token' }));
+  });
+
+  it('asks for nothing while the session loads, or with no account to ask about', () => {
+    const { rerender } = show({ sessionStatus: 'loading' });
+    rerender(<GameAnalysisView sessionStatus="authenticated" accountStatus="unconnected" />);
+    expect(screen.getByText(/Connect your Chess.com account on the Import page/)).toBeInTheDocument();
+    expect(games).not.toHaveBeenCalled();
+  });
+
+  it('closes the open game and shows only the new account\'s list when the account changes', async () => {
+    const onSnapshot = vi.fn();
+    const { rerender } = await open({ onSnapshot });
+    games.mockResolvedValue(page([game({ id: 'other', blackUsername: 'Second' })]));
+    rerender(<GameAnalysisView sessionStatus="authenticated" accountStatus="connected" accountId="a2" accountUsername="Second" onSnapshot={onSnapshot} />);
+    expect(await screen.findByText('Rival vs Second')).toBeInTheDocument();
+    expect(screen.queryByText('Qualifying Mistake Moves')).not.toBeInTheDocument();
+    expect(onSnapshot).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe('the analysis page', () => {
+  it('filters by threshold and thinking time independently, and lists both sides with "Whole game"', async () => {
+    read.mockResolvedValue(analysis({ plies: [ply(1, 'e4', 0, { playerColor: 'WHITE' }), ...analysis().plies] }));
+    await open();
+    expect(listedMoves()).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Critical' }));
+    expect(listedMoves()).toEqual([expect.stringContaining('g5')]);
+    fireEvent.change(screen.getByLabelText('Eval Loss Threshold'), { target: { value: '1' } });
+    expect(screen.getByRole('button', { name: 'Critical' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('switch', { name: 'Whole game' }));
+    expect(listedMoves()).toHaveLength(3);
+  });
+
+  it('shows a requested move that is outside the filter, and keeps it', async () => {
+    read.mockResolvedValue(analysis({ plies: [...analysis().plies, ply(6, 'a6', 0.1)] }));
+    await open({ snapshot: { gameId: 'g1', plyNumber: 6, evalLossThreshold: 0.8, timingFilters: ['All'] } });
+    expect(screen.getByTestId('move-detail')).toHaveTextContent('Ply 6: a6');
+  });
+
+  it('keeps the open move while more arrive, and counts them', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const running = analysis({ analysisStatus: 'IN_PROGRESS', movesAnalysed: 2, plies: [ply(2, 'f6', 1.2)] });
+    read.mockResolvedValueOnce(running).mockResolvedValue(analysis({ analysisStatus: 'IN_PROGRESS' }));
+    await open();
+    await act(() => vi.advanceTimersByTimeAsync(2100));
+    expect(await screen.findByText('1 new move')).toBeInTheDocument();
+    expect(screen.getByTestId('move-detail')).toHaveTextContent('f6');
+  });
+
+  it('hands the open move to practice and to Similar Positions', async () => {
     const onPracticeMistake = vi.fn();
-    render(<GameAnalysisView initialGameId="game-123" onPracticeMistake={onPracticeMistake} />);
+    const onFindSimilar = vi.fn();
+    await open({ onPracticeMistake, onFindSimilar });
+    fireEvent.click(screen.getByRole('button', { name: 'Practice this mistake' }));
+    expect(onPracticeMistake).toHaveBeenCalledWith(expect.objectContaining({ plyNumber: 2 }), expect.objectContaining({ gameId: 'g1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Find similar positions' }));
+    expect(onFindSimilar).toHaveBeenCalledWith(FEN, 'g1');
+  });
 
-    await screen.findByText(/Qualifying Mistake Moves/i);
-    const ply12Item = screen.getAllByText(/Nf6/i)[0];
-    fireEvent.click(ply12Item);
+  it('enables "Try again" only after the wait the busy engine asked for', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    start.mockResolvedValue({ analysis: analysis({ analysisStatus: 'PARTLY_ANALYZED' }), retryAfterMs: 5000 });
+    games.mockResolvedValue(page([game()]));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Analyze' }));
+    expect(await screen.findByText(/The engine is busy/)).toBeInTheDocument();
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    expect(retry).toBeDisabled();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(retry).toBeEnabled();
+  });
 
-    const practiceBtn = screen.getByRole('button', { name: /Practice this mistake/i });
-    fireEvent.click(practiceBtn);
-
-    expect(onPracticeMistake).toHaveBeenCalledTimes(1);
-    expect(onPracticeMistake).toHaveBeenCalledWith(
-      expect.objectContaining({ plyNumber: 12, movePlayed: 'Nf6' }),
-      expect.objectContaining({ gameId: 'game-123' })
+  it('searches similar positions only once a section is opened, without the game itself, and words them plainly', async () => {
+    const onPracticeSimilarPosition = vi.fn();
+    await open({ onPracticeSimilarPosition });
+    fireEvent.click(screen.getByRole('tab', { name: 'Similar' }));
+    expect(similar).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Structural Similarities/ }));
+    const card = await screen.findByTestId('board-card');
+    expect(similar).toHaveBeenCalledTimes(1);
+    expect(similar).toHaveBeenCalledWith(expect.objectContaining({ mode: 'STRUCTURAL', limit: 5, excludeGameId: 'g1', accountId: 'a1' }));
+    await waitFor(() => expect(screen.queryByText(/Searching structural similar positions/)).not.toBeInTheDocument());
+    expect(card).toHaveTextContent('Same position');
+    expect(card).not.toHaveTextContent('18.75');
+    fireEvent.click(within(card).getByRole('button', { name: 'Practice' }));
+    expect(onPracticeSimilarPosition).toHaveBeenCalledWith(
+      expect.objectContaining({ positionId: 's1' }),
+      expect.objectContaining({ gameId: 'g1' }),
+      expect.objectContaining({ plyNumber: 2 })
     );
   });
 
-  it('subscribes to activeAccountStore and passes accountId to fetchGames', async () => {
-    act(() => {
-      activeAccountStore.set({ id: 'acc-789', username: 'HeroPlayer', platform: 'CHESS_COM' });
+  it('reopens the sections left open, asking once', async () => {
+    show({
+      snapshot: { gameId: 'g1', plyNumber: 2, evalLossThreshold: 0.8, timingFilters: ['All'], sidebarTab: 'similar', expandedSections: { dynamic: true } },
     });
-
-    render(<GameAnalysisView />);
-
-    await waitFor(() => {
-      expect(api.fetchGames).toHaveBeenCalledWith(
-        expect.objectContaining({
-          page: 0,
-          size: 50,
-          accountId: 'acc-789',
-        })
-      );
+    expect(await screen.findByTestId('board-card')).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
     });
+    expect(similar).toHaveBeenCalledTimes(1);
   });
 
-  it('re-executes fetchGames when activeAccountId updates in activeAccountStore', async () => {
-    act(() => {
-      activeAccountStore.set({ id: 'acc-1', username: 'PlayerOne', platform: 'CHESS_COM' });
-    });
-
-    render(<GameAnalysisView />);
-
-    await waitFor(() => {
-      expect(api.fetchGames).toHaveBeenCalledWith(
-        expect.objectContaining({ accountId: 'acc-1' })
-      );
-    });
-
-    act(() => {
-      activeAccountStore.set({ id: 'acc-2', username: 'PlayerTwo', platform: 'CHESS_COM' });
-    });
-
-    await waitFor(() => {
-      expect(api.fetchGames).toHaveBeenCalledWith(
-        expect.objectContaining({ accountId: 'acc-2' })
-      );
-    });
+  it('after "Analyze", searches the moves at or above the chosen level and no other', async () => {
+    similarPrefsStore.set({ level: 'BLUNDER', structural: 5, dynamic: 5 });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Analyze' }));
+    await waitFor(() => expect(similar).toHaveBeenCalledTimes(2));
+    expect(similar.mock.calls.map(([params]) => params.fen)).toEqual([`${FEN} `, `${FEN} `]);
+    expect(await screen.findByText('Structural 1 · Dynamic 1')).toBeInTheDocument();
   });
 
-  it('does not dispatch fetchGames while account context is unhydrated or missing activeAccountId', async () => {
-    act(() => {
-      activeAccountStore.set(undefined);
-    });
-    render(<GameAnalysisView sessionStatus="authenticated" />);
-
-    await new Promise((r) => setTimeout(r, 50));
-    expect(api.fetchGames).not.toHaveBeenCalled();
-    expect(screen.getByText(/No games found/i)).toBeInTheDocument();
+  it('counts a link to a never analysed game as "Analyze", at the chosen level', async () => {
+    similarPrefsStore.set({ level: 'BLUNDER', structural: 5, dynamic: 5 });
+    read.mockResolvedValue(analysis({ analysisStatus: 'NOT_ANALYZED', plies: [] }));
+    window.history.replaceState(null, '', '#game-analysis?game=g1&ply=4');
+    show();
+    expect(await screen.findByTestId('move-detail')).toHaveTextContent('Ply 4: g5');
+    expect(start).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(similar).toHaveBeenCalledTimes(2));
   });
 
-  it('does not dispatch fetchGames while sessionStatus is loading', async () => {
-    act(() => {
-      activeAccountStore.set({ id: 'acc-123', username: 'HeroPlayer', platform: 'CHESS_COM' });
-    });
-    render(<GameAnalysisView sessionStatus="loading" />);
-
-    await new Promise((r) => setTimeout(r, 50));
-    expect(api.fetchGames).not.toHaveBeenCalled();
+  it('does not take its own address, after a reload, for a followed "Analyze" link', async () => {
+    const first = await open();
+    expect(window.history.state?.ownGame).toBe('g1');
+    first.unmount();
+    read.mockResolvedValue(analysis({ analysisStatus: 'NOT_ANALYZED', plies: [] }));
+    show();
+    expect(await screen.findByText('Not analysed yet')).toBeInTheDocument();
+    expect(start).not.toHaveBeenCalled();
   });
 
-  it('prevents guest sessions from issuing game-list requests', async () => {
-    act(() => {
-      activeAccountStore.set(undefined);
-    });
-    render(<GameAnalysisView sessionStatus="unauthenticated" />);
-
-    await new Promise((r) => setTimeout(r, 50));
-    expect(api.fetchGames).not.toHaveBeenCalled();
-    expect(screen.getByText(/No games found/i)).toBeInTheDocument();
+  it('leaves the arrow keys to the browser when a modifier is held', async () => {
+    await open();
+    fireEvent.keyDown(window, { key: 'ArrowRight', metaKey: true });
+    fireEvent.keyDown(window, { key: 'ArrowRight', altKey: true });
+    expect(screen.getByTestId('move-detail')).toHaveTextContent('Ply 2: f6');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(screen.getByTestId('move-detail')).toHaveTextContent('Ply 4: g5');
   });
 
-  it('dispatches fetchGames with accountId once hydrated and renders games', async () => {
-    act(() => {
-      activeAccountStore.set({ id: 'acc-123', username: 'HeroPlayer', platform: 'CHESS_COM' });
-    });
-    render(<GameAnalysisView sessionStatus="authenticated" />);
-
-    await waitFor(() => {
-      expect(api.fetchGames).toHaveBeenCalledWith(
-        expect.objectContaining({ page: 0, size: 50, accountId: 'acc-123' })
-      );
-    });
-    expect((await screen.findAllByText('HeroPlayer'))[0]).toBeInTheDocument();
+  it('forgets the open game\'s address when the account changes', async () => {
+    const { rerender } = await open();
+    expect(window.location.hash).toBe('#game-analysis?game=g1&ply=2');
+    rerender(<GameAnalysisView sessionStatus="authenticated" accountStatus="connected" accountId="a2" accountUsername="Second" />);
+    await waitFor(() => expect(window.location.hash).toBe('#game-analysis'));
   });
 
-  it('discards stale in-flight responses when switching accounts and renders only active account games', async () => {
-    let resolveAcc1!: (value: api.GamePageResponse) => void;
-    const acc1Promise = new Promise<api.GamePageResponse>((res) => {
-      resolveAcc1 = res;
+  it('reads a game a guest holds no token for as not analysed', async () => {
+    read.mockRejectedValue(new AnalysisError(404));
+    show({
+      sessionStatus: 'unauthenticated',
+      accountStatus: 'unconnected',
+      accountId: undefined,
+      accountUsername: undefined,
+      guestUsername: 'Hero',
+      snapshot: { gameId: 'g1', plyNumber: null, evalLossThreshold: 0.8, timingFilters: ['All'] },
     });
-
-    const acc2Games: api.GamePageResponse = {
-      ...mockGames,
-      content: [
-        {
-          ...mockGames.content[0],
-          id: 'game-acc2',
-          whiteUsername: 'AccountTwoHero',
-        },
-      ],
-    };
-
-    vi.mocked(api.fetchGames).mockImplementation((params) => {
-      if (params?.accountId === 'acc-1') return acc1Promise;
-      if (params?.accountId === 'acc-2') return Promise.resolve(acc2Games);
-      return Promise.resolve({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 50 });
-    });
-
-    act(() => {
-      activeAccountStore.set({ id: 'acc-1', username: 'User1', platform: 'CHESS_COM' });
-    });
-
-    render(<GameAnalysisView sessionStatus="authenticated" />);
-
-    await waitFor(() => {
-      expect(api.fetchGames).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'acc-1' }));
-    });
-
-    act(() => {
-      activeAccountStore.set({ id: 'acc-2', username: 'User2', platform: 'CHESS_COM' });
-    });
-
-    expect(await screen.findByText('AccountTwoHero')).toBeInTheDocument();
-
-    act(() => {
-      resolveAcc1({
-        ...mockGames,
-        content: [
-          {
-            ...mockGames.content[0],
-            id: 'game-acc1',
-            whiteUsername: 'StaleAccountOneHero',
-          },
-        ],
-      });
-    });
-
-    await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByText('StaleAccountOneHero')).not.toBeInTheDocument();
-    expect(screen.getByText('AccountTwoHero')).toBeInTheDocument();
-  });
-
-  it('displays account connection modal when unauthenticated session mounts with initialGameId', async () => {
-    render(<GameAnalysisView initialGameId="game-123" sessionStatus="unauthenticated" />);
-
-    expect(api.analyzeGame).not.toHaveBeenCalled();
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Connect Account' })).toBeInTheDocument();
-  });
-
-  it('closes account connection modal when dismissed', async () => {
-    render(<GameAnalysisView initialGameId="game-123" sessionStatus="unauthenticated" />);
-
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
-
-    const dismissBtn = screen.getByRole('button', { name: /Dismiss/i });
-    fireEvent.click(dismissBtn);
-
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
+    expect(await screen.findByText('Not analysed yet')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
+    await waitFor(() => expect(start).toHaveBeenCalledWith('g1', 'Hero', null));
   });
 });

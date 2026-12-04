@@ -8,10 +8,10 @@ describe('HistoricalGamesModal', () => {
     {
       url: 'https://www.chess.com/game/live/172923974924',
       playedAt: '2026-02-03T12:00:00Z',
-      analyzeHref: '#game-analysis?gameId=g1&ply=3',
+      analyzeHref: '#game-analysis?game=g1&ply=3',
       analysed: true,
     },
-    { url: 'https://www.chess.com/game/daily/123456789', analyzeHref: '#game-analysis?gameId=g2&ply=5' },
+    { url: 'https://www.chess.com/game/daily/123456789', analyzeHref: '#game-analysis?game=g2&ply=5' },
   ];
 
   const mockOnClose = vi.fn();
@@ -26,8 +26,8 @@ describe('HistoricalGamesModal', () => {
     expect(screen.getByText('Source Games')).toBeInTheDocument();
     expect(screen.getByText(`Game 1 · ${new Date(mockGames[0].playedAt!).toLocaleDateString()}`)).toBeInTheDocument();
     expect(screen.getByText('Game 2')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'View analysis' })).toHaveAttribute('href', '#game-analysis?gameId=g1&ply=3');
-    expect(screen.getByRole('link', { name: 'Analyze' })).toHaveAttribute('href', '#game-analysis?gameId=g2&ply=5');
+    expect(screen.getByRole('link', { name: 'View analysis' })).toHaveAttribute('href', '#game-analysis?game=g1&ply=3');
+    expect(screen.getByRole('link', { name: 'Analyze' })).toHaveAttribute('href', '#game-analysis?game=g2&ply=5');
   });
 
   it('opens the original Chess.com game in a new tab', () => {

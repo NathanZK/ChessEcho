@@ -69,7 +69,6 @@ test.describe('Tabs share one page container', () => {
   });
 
   test("a game's analysis page renders inside the same container", async ({ page }) => {
-    test.fail(true, 'Not built: the analysis page inside the shared page container (F54, F100)');
     // 1. Open a game's analysis.
     await setupJourneyApiMocks(page, { authenticated: true });
     await page.goto('/#game-analysis', { waitUntil: 'domcontentloaded' });

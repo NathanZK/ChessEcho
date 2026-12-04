@@ -235,7 +235,6 @@ describe('Weaknesses Tab MVP', () => {
         <WeaknessesList
           accountId={accountId}
           username={undefined}
-          isAnalysisActive
           onSelectPractice={vi.fn()}
         />
       );
@@ -245,7 +244,6 @@ describe('Weaknesses Tab MVP', () => {
         expect(screen.getByText(EMPTY)).toBeInTheDocument();
       });
       expect(screen.queryByText(accountId)).not.toBeInTheDocument();
-      expect(screen.queryByText(/Analysis active/i)).not.toBeInTheDocument();
     });
 
     it('renders error state (not the empty state) when API call fails', async () => {
@@ -441,35 +439,6 @@ describe('Weaknesses Tab MVP', () => {
       const hrefs = dialog.getAllByRole('link').map((link) => link.getAttribute('href'));
       expect(hrefs.some((href) => href?.includes('99999'))).toBe(true);
       expect(dialog.getAllByRole('link', { name: 'View game' })).toHaveLength(2);
-    });
-
-    it('renders engine analysis active indicator when isAnalysisActive is true and hides it when false', async () => {
-      const accountId = '550e8400-e29b-41d4-a716-446655440470';
-      const { rerender } = render(
-        <WeaknessesList
-          accountId={accountId}
-          username="chess-player-470"
-          onSelectPractice={vi.fn()}
-          isAnalysisActive={true}
-        />
-      );
-
-      expect(screen.getByText('chess-player-470').closest('span')).toHaveTextContent(
-        'Analysis active: evaluating positions for chess-player-470.'
-      );
-      expect(screen.queryByText(accountId)).not.toBeInTheDocument();
-      expect(api.fetchWeaknesses).toHaveBeenCalledWith(accountId, 'CHESS_COM', 'BOTH', 0.8, 3, 0, 20, ALL_PHASES_AND_SPEEDS);
-
-      rerender(
-        <WeaknessesList
-          accountId={accountId}
-          username="chess-player-470"
-          onSelectPractice={vi.fn()}
-          isAnalysisActive={false}
-        />
-      );
-
-      expect(screen.queryByText(/Analysis active/i)).not.toBeInTheDocument();
     });
 
     it('re-fetches weaknesses automatically when refreshKey is updated', async () => {

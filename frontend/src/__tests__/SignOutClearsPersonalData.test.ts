@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   activeTabStore,
   clearPersonalAddressState,
-  gameAnalysisReturnStore,
   reconcileSessionStorageOwner,
 } from '../utils/browserStores';
 
@@ -13,7 +12,7 @@ describe('signing out clears what identifies a person and nothing else', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  it('removes the personal keys, the return snapshot and the retired filter keys, and keeps sound', () => {
+  it('removes the personal keys and the retired filter keys, and keeps sound', () => {
     reconcileSessionStorageOwner('user-1');
     localStorage.setItem('chessecho_username', 'carlsen');
     localStorage.setItem('chessecho_active_account', JSON.stringify({ id: 'a', platform: 'CHESS_COM', username: 'carlsen' }));
@@ -22,7 +21,6 @@ describe('signing out clears what identifies a person and nothing else', () => {
     localStorage.setItem('chessecho_min_mistake_count', '5');
     localStorage.setItem('chessprobe_active_tab', 'puzzles');
     localStorage.setItem('chessprobe_sound_enabled', 'false');
-    gameAnalysisReturnStore.set({ gameId: 'g1', plyNumber: 3, evalLossThreshold: 0.8, timingFilters: ['All'] });
 
     reconcileSessionStorageOwner(undefined);
 
@@ -36,7 +34,6 @@ describe('signing out clears what identifies a person and nothing else', () => {
     ]) {
       expect(localStorage.getItem(key), key).toBeNull();
     }
-    expect(sessionStorage.getItem('chessecho_game_analysis_return')).toBeNull();
     expect(localStorage.getItem('chessprobe_sound_enabled')).toBe('false');
   });
 

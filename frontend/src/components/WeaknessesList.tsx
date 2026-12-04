@@ -3,6 +3,7 @@
 import React from 'react';
 import { ExactPositionView } from './ExactPositionView';
 import { WeaknessLibraryView, type LibraryPracticeContext } from './WeaknessLibraryView';
+import type { AccountAnalysisControl } from '@/hooks/useAccountAnalysis';
 import type { Puzzle, ColorFilter } from '@/types/puzzle';
 
 export { adaptWeaknessToPuzzle } from '@/utils/weaknessPuzzle';
@@ -29,7 +30,8 @@ export interface WeaknessesListProps {
   onWeaknessCountChange?: (count: number) => void;
   activeColorFilter?: WeaknessColorFilter;
   onColorFilterChange?: (color: WeaknessColorFilter) => void;
-  isAnalysisActive?: boolean;
+  /** The account's analysis, shared by both pages. */
+  analysis?: AccountAnalysisControl;
   refreshKey?: number;
   sessionStatus?: 'loading' | 'authenticated' | 'unauthenticated' | 'error';
   accountStatus?: 'loading' | 'connected' | 'unconnected' | 'error';

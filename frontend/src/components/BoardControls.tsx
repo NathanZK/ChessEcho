@@ -8,7 +8,8 @@ interface BoardControlsProps {
   onRedo: () => void;
   /** Absent when the position has no reset of its own (blindfold). */
   onReset?: () => void;
-  onHint: () => void;
+  /** Absent where there is nothing to hint at (game analysis). */
+  onHint?: () => void;
   onFindSimilar?: () => void;
   /** Prev / Next Puzzle appear only when there is a queue to step through. */
   onPreviousPuzzle?: () => void;
@@ -22,6 +23,21 @@ interface BoardControlsProps {
   onFlipBoard?: () => void;
   soundEnabled?: boolean;
   onToggleSound?: () => void;
+  flipLabel?: string;
+}
+
+function HintButton({ onHint, canHint }: { onHint: () => void; canHint: boolean }) {
+  return (
+    <button
+      onClick={onHint}
+      disabled={!canHint}
+      title={canHint ? 'Show Move Hint' : 'Hint is available on your turn, before the puzzle is solved'}
+      className="flex items-center space-x-1 px-2.5 h-9 bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-30 disabled:hover:bg-amber-500/20 text-amber-300 rounded-lg text-caption font-semibold transition border border-amber-500/30 cursor-pointer disabled:cursor-not-allowed"
+    >
+      <Lightbulb className="w-3.5 h-3.5 text-amber-400" />
+      <span>Hint</span>
+    </button>
+  );
 }
 
 /** The accessible name and the visible text of the forward button. */
@@ -43,6 +59,7 @@ export const BoardControls: React.FC<BoardControlsProps> = ({
   onFlipBoard,
   soundEnabled = true,
   onToggleSound,
+  flipLabel = 'Flip',
 }) => {
   const next = nextNames(nextLabel);
   return (
@@ -101,22 +118,14 @@ export const BoardControls: React.FC<BoardControlsProps> = ({
           <button
             onClick={onFlipBoard}
             title="Flip Board (X)"
-            aria-label="Flip"
+            aria-label={flipLabel}
             className="flex items-center space-x-1 px-2.5 h-9 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-caption font-bold transition border border-slate-700/60 cursor-pointer"
           >
             <ArrowLeftRight className="w-3.5 h-3.5" />
           </button>
         )}
 
-        <button
-          onClick={onHint}
-          disabled={!canHint}
-          title={canHint ? 'Show Move Hint' : 'Hint is available on your turn, before the puzzle is solved'}
-          className="flex items-center space-x-1 px-2.5 h-9 bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-30 disabled:hover:bg-amber-500/20 text-amber-300 rounded-lg text-caption font-semibold transition border border-amber-500/30 cursor-pointer disabled:cursor-not-allowed"
-        >
-          <Lightbulb className="w-3.5 h-3.5 text-amber-400" />
-          <span>Hint</span>
-        </button>
+        {onHint && <HintButton onHint={onHint} canHint={canHint} />}
 
         {onFindSimilar && (
           <button

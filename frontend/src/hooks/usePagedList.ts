@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 export interface PageResult<T> {
   rows: T[];
@@ -15,6 +15,42 @@ interface State<T> {
 }
 
 const EMPTY = { key: null, rows: [], nextPage: 1, hasMore: false, failed: false, more: 'idle' as const };
+
+type Query<T> = { fetchPage: ((page: number) => Promise<PageResult<T>>) | null };
+
+/**
+ * Re-reads every loaded page and swaps the rows in place, for figures that change while the list is on screen.
+ * `false` when the list is busy or not loaded, so nothing was asked.
+ */
+function useRefresh<T>(
+  query: Query<T> | null,
+  loadedPages: number,
+  idOf: (row: T) => string,
+  { queryRef, busyRef, setState }: {
+    queryRef: React.RefObject<object>;
+    busyRef: React.RefObject<object | null>;
+    setState: React.Dispatch<React.SetStateAction<State<T>>>;
+  }
+) {
+  return useCallback(() => {
+    const fetch = query?.fetchPage;
+    if (!query || !fetch || busyRef.current === query) return false;
+    busyRef.current = query;
+    Promise.all(Array.from({ length: loadedPages }, (_, page) => fetch(page))).then(
+      (results) => {
+        if (busyRef.current === query) busyRef.current = null;
+        if (queryRef.current !== query) return;
+        const rows = [...new Map(results.flatMap((result) => result.rows).map((row) => [idOf(row), row])).values()];
+        setState((previous) => ({ ...previous, rows, hasMore: results[results.length - 1].hasMore, failed: false }));
+      },
+      (error: unknown) => {
+        console.error('Failed to refresh the list:', error);
+        if (busyRef.current === query) busyRef.current = null;
+      }
+    );
+    return true;
+  }, [query, loadedPages, idOf, queryRef, busyRef, setState]);
+}
 
 /**
  * Pages of one query. A new `fetchPage` identity is a new query: its rows replace the old ones, and a page of an old
@@ -66,6 +102,8 @@ export function usePagedList<T>(fetchPage: ((page: number) => Promise<PageResult
     );
   }, [current, hasMore, nextPage, query, idOf]);
 
+  const refresh = useRefresh(current ? query : null, nextPage, idOf, { queryRef, busyRef, setState });
+
   return {
     rows: current ? state.rows : [],
     isLoading: !!fetchPage && !current,
@@ -74,6 +112,7 @@ export function usePagedList<T>(fetchPage: ((page: number) => Promise<PageResult
     isLoadingMore: current && state.more === 'loading',
     loadMoreFailed: current && state.more === 'failed',
     loadMore,
+    refresh,
     reload: useCallback(() => setToken((value) => value + 1), []),
   };
 }

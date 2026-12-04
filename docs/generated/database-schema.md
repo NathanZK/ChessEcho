@@ -162,9 +162,7 @@ Indexes:
 | `games_skipped` | `INT` | no | `0` |  |
 | `games_processed` | `INT` | no | `0` |  |
 | `games_found` | `INT` | no | `0` |  |
-| `analysis_status` | `VARCHAR(20)` | no | `'NOT_STARTED'` |  |
 | `failure_reason` | `VARCHAR(30)` | yes |  |  |
-| `failed_position_ids` | `TEXT` | yes |  |  |
 | `from_date` | `VARCHAR(7)` | yes |  |  |
 | `to_date` | `VARCHAR(7)` | yes |  |  |
 | `time_controls_csv` | `VARCHAR(64)` | yes |  |  |

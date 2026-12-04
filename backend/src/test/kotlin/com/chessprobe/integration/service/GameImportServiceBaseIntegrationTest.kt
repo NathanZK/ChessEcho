@@ -292,17 +292,4 @@ abstract class GameImportServiceBaseIntegrationTest : AbstractIntegrationTest() 
         }
         error("Import job $jobId did not complete within timeout")
     }
-
-    protected fun awaitAnalysisJob(jobId: UUID): AsyncJob {
-        repeat(50) {
-            val current = asyncJobRepository.findById(jobId).orElse(null)
-            if (current != null && current.analysisStatus in listOf("COMPLETED", "FAILED")) {
-                trackTestUsername(current.username)
-                current.chessAccount?.let { trackTestAccount(it) }
-                return current
-            }
-            Thread.sleep(100)
-        }
-        error("Analysis job $jobId did not complete within timeout")
-    }
 }

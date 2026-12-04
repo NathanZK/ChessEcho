@@ -148,10 +148,10 @@ export const DEFAULT_MOCK_SIMILAR_POSITION = {
 
 export const DEFAULT_MOCK_GAME = {
   id: 'game-101',
-  platformGameId: 'chesscom-101',
+  platformGameId: 'https://www.chess.com/game/live/101',
   timeControl: 'RAPID',
   playedAt: '2026-11-01T12:00:00Z',
-  result: 'win',
+  result: 'WIN',
   whiteUsername: 'carlsen',
   blackUsername: 'nakamura',
   pgn: '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6',
@@ -163,23 +163,22 @@ export const DEFAULT_MOCK_GAME_ANALYSIS = {
   blackUsername: 'nakamura',
   timeControl: 'RAPID',
   playedAt: '2026-11-01T12:00:00Z',
-  result: 'win',
+  result: 'WIN',
   analysisStatus: 'ANALYZED',
+  movesAnalysed: 6,
+  movesTotal: 6,
   plies: [
     {
       plyNumber: 5,
       movePlayed: 'Bc4',
       playerColor: 'WHITE',
       preMoveFen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
-      postMoveFen: 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3',
       bestMove: 'Bb5',
       evalCp: 40,
       evalLoss: 1.25,
       weaknessSeverity: 'MISTAKE',
       decisionTimeMs: 12000,
       decisionSeverity: 'NO_CONCERN',
-      hasEvaluation: true,
-      hasTiming: true,
     },
   ],
 };
@@ -568,6 +567,14 @@ export async function setupJourneyApiMocks(
     });
   });
 
+  // Everything imported is analysed unless a journey says otherwise (flowchart 2.5; backend #897).
+  await page.route('**/api/analysis/status*', (route) =>
+    route.fulfill({ json: { state: 'ANALYSED', newGamesSinceAnalysis: 0 } })
+  );
+  await page.route('**/api/analysis/start', (route) =>
+    route.fulfill({ status: 202, json: { state: 'RUNNING', positionsAnalysed: 0, positionsTotal: 0 } })
+  );
+
   // Nothing left to prepare unless a journey says otherwise.
   await page.route('**/api/similarity/preparation*', (route) =>
     route.fulfill({
@@ -631,21 +638,18 @@ export async function setupJourneyApiMocks(
       status: 'PROCESSING',
       gamesImported: 5,
       gamesSkipped: 0,
-      analysisStatus: 'NOT_STARTED',
     },
     {
       jobId: 'mock-import-job-1',
       status: 'COMPLETED',
       gamesImported: 12,
       gamesSkipped: 1,
-      analysisStatus: 'ANALYZING',
     },
     {
       jobId: 'mock-import-job-1',
       status: 'COMPLETED',
       gamesImported: 12,
       gamesSkipped: 1,
-      analysisStatus: 'COMPLETED',
     },
   ];
   const sequence = jobStatusSequence || defaultJobSequence;
@@ -890,7 +894,8 @@ export async function setupJourneyApiMocks(
     });
   });
 
-  // Game analysis endpoints
+  // Game analysis endpoints: the start, and the stored read that runs no engine (backend #889).
+  await page.route('**/api/games/*/analysis', (route) => route.fulfill({ json: gameAnalysis }));
   await page.route('**/api/games/*/analyze', async (route) => {
     await route.fulfill({
       status: 200,

@@ -46,7 +46,7 @@ contract:
   - **Import and jobs**:
     - Authenticated imports require `accountId` for the caller's current connection.
     - Guests import by username regardless of connection state.
-    - Any guest can poll any job by id; a signed-in user can poll jobs they started or jobs of an account they are connected to. Triggering analysis for an import job (`POST /api/analysis/trigger`) stays initiator-only; account and game analysis have their own access rules (see *Analysis on request*).
+    - Any guest can poll any job by id; a signed-in user can poll jobs they started or jobs of an account they are connected to. Account and game analysis have their own access rules (see *Analysis on request*).
   - **Account data access**:
     - Authenticated shared-data reads select any existing account by `accountId`.
     - Guest imports and username-based reads ignore connection state.
@@ -60,7 +60,9 @@ contract:
   - **Position Progress**: Dated actual-game encounters form a separate historical baseline and one aggregate observation per interval started by a persisted `SOLVED` puzzle event. Intervals use `Game.playedAt`, remain reconstructible after late imports, and read each game's outcome stored at import (`game.white_outcome`, from `GameOutcomeNormalizer`); see `docs/architecture/backend-architecture.md`.
   - **Progress overview**: `/api/progress/positions` lists practised exact positions with the same per-position computation; `/api/progress/weaknesses` (and `/{clusterId}`) derive cluster progress at read time over the current active snapshot members, over evaluated occurrences only, so the two are not comparable.
   - **Long Decisions**: Individual occurrences expose reliable account-player decision durations derived from PGN clocks; the owner-only API filters by minimum severity (each move judged by its own speed) and/or an inclusive absolute threshold, for one broad time control or all, most severe first. The page opens on all speeds and "Significant and above", shows the server's order, and states each speed's band cut-offs. Each occurrence launches a timed "Practice this decision" session; returning from it or from Line Exploration preserves query, results, scroll position, and timer state; see `docs/architecture/frontend.md`.
-  - **Board cards**: Exact-Position Analysis and Decision Timing share `BoardCard`, its grid and states; Exact-Position cards also share `OccurrenceList`. Similar Positions shares the card and list too. Links carry parameters after the tab (`#similar-positions?fen=`, `#game-analysis?gameId=&ply=`); My Games does not yet read them.
+  - **Board cards**: Exact-Position Analysis and Decision Timing share `BoardCard`, its grid and states; Exact-Position cards also share `OccurrenceList`. Similar Positions shares the card and list too. Links carry parameters after the tab (`#similar-positions?fen=`, `#game-analysis?game=&ply=`); My Games opens that game at that move, and starts its analysis if it was never analysed.
+  - **My Games**: board cards with the stored analysis state and counts, newest first, 50 to a page, for an account or a guest's username. The analysis page is the practice workspace (`PracticeWorkspace`) with a read-only board of the move played; it reads `GET /api/games/{id}/analysis`, starts with `POST /api/games/{id}/analyze` only when asked, and polls while the job waits or runs. Similar positions of the 10 costliest moves are searched by the browser once an analysis requested in that visit stops.
+  - **Account analysis**: Exact-Position Analysis and the Weakness Library share one "Analyze my games" control and one status reader; the header's "Import Games" tab badges a running import or analysis. A guest's analysis token is kept in `sessionStorage` until sign-out.
   - **Similar Positions**: `GET /api/positions/similar` retrieves personal positions for an orthodox FEN (at most 16 pieces and 8 pawns per side).
     - Structural: at most 200 candidates, static relational BM25; `includeQueryPosition` lists the searched position first.
     - Dynamic: only occurrences whose move lost at least an inaccuracy (`EvaluationLossPolicy`, 0.30 pawns).
@@ -85,7 +87,7 @@ contract:
 
 flow:
   - import: guest submits a username or authenticated user selects a current connection → async job fetches and replays shared Chess.com games → store position occurrences.
-  - analysis: requested by `POST /api/analysis/start` (or `POST /api/analysis/trigger`), never started by import → positions reached ≥5 times (`EngineAnalysisOrchestrator`) → positions whose stored evaluations already cover every historical move at the requested MultiPV are skipped → Stockfish depth 16 (`EngineAnalysisService`) → stored position and move evaluations.
+  - analysis: requested by `POST /api/analysis/start`, never started by import → positions reached ≥5 times (`EngineAnalysisOrchestrator`) → positions whose stored evaluations already cover every historical move at the requested MultiPV are skipped → Stockfish depth 16 (`EngineAnalysisService`) → stored position and move evaluations.
   - weakness: weakness request → account-derived aggregation → paginated weaknesses ordered by average loss; puzzle request → active cluster members, ordered by weakness cost and then the caller's account-scoped scheduling history → paginated puzzles.
   - practice: puzzle move → evaluate/continue/attempt/event endpoints → feedback and recorded training events.
   - long decisions: authenticated account, optional time control, and minimum severity or absolute seconds threshold → query eligible occurrences → display each position, move, duration, and game context.

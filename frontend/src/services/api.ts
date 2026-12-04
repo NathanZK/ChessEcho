@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js';
 import { Puzzle, AcceptableMove, type ColorFilter, type PuzzleTag, type PuzzleWeakness } from '@/types/puzzle';
 
-import { AnalyzedPly } from '../utils/gameAnalysisFilters';
+import type { AnalyzedPly, GameAnalysisStatus } from '../utils/gameAnalysisFilters';
 import type { EvaluationLossSeverity } from '../utils/severityNames';
 export type { AnalyzedPly };
 
@@ -337,7 +337,6 @@ export interface JobStatusResponse {
   gamesFound?: number;
   errorMessage?: string | null;
   failureReason?: 'CHESS_COM_UNREACHABLE' | 'CHESS_COM_BUSY' | 'PLAYER_NOT_FOUND' | 'INTERRUPTED' | 'INTERNAL' | null;
-  analysisStatus?: 'NOT_STARTED' | 'ANALYZING' | 'COMPLETED' | 'FAILED';
   accountId?: string;
   platform?: string;
   username?: string;
@@ -1121,22 +1120,48 @@ export async function pollJobStatus(jobId: string): Promise<JobStatusResponse> {
   return await response.json();
 }
 
-/** Starts Stockfish analysis for a completed import job; resolves with the job now marked ANALYZING. */
-export async function triggerAnalysis(
-  jobId: string
-): Promise<Pick<JobStatusResponse, 'jobId' | 'status' | 'analysisStatus'>> {
-  const response = await apiFetch(`${API_BASE_URL}/analysis/trigger`, {
+export interface AccountAnalysis {
+  state: 'NO_GAMES' | 'NOT_ANALYSED' | 'RUNNING' | 'STOPPED' | 'PARTLY_ANALYSED' | 'ANALYSED';
+  positionsAnalysed?: number;
+  positionsTotal?: number;
+  newGamesSinceAnalysis?: number;
+  /** Only on a guest's start. */
+  accessToken?: string;
+}
+
+/** The account whose analysis is meant: an owned account's id when signed in, a username as a guest. */
+export type AnalysisSelector = { accountId?: string; username?: string };
+
+export class AnalysisError extends Error {
+  constructor(readonly status: number) {
+    super(`Analysis request failed: ${status}`);
+  }
+}
+
+/** The header a guest's account and game analysis requests carry. */
+const analysisTokenHeaders = (token?: string | null): Record<string, string> =>
+  token ? { 'X-Analysis-Token': token } : {};
+
+export async function fetchAnalysisStatus(selector: AnalysisSelector, token?: string | null): Promise<AccountAnalysis> {
+  const query = new URLSearchParams(selector.accountId ? { accountId: selector.accountId } : { username: selector.username ?? '' });
+  const response = await apiFetch(`${API_BASE_URL}/analysis/status?${query}`, {
+    credentials: 'include',
+    headers: analysisTokenHeaders(token),
+  });
+  if (!response.ok) throw new AnalysisError(response.status);
+  return await response.json();
+}
+
+/** Starts the account's analysis, or joins the running one. */
+export async function startAnalysis(selector: AnalysisSelector, token?: string | null): Promise<AccountAnalysis> {
+  await ensureCsrfToken();
+  const response = await apiFetch(`${API_BASE_URL}/analysis/start`, {
     method: 'POST',
     credentials: 'include',
-    headers: jsonHeaders(),
-    body: JSON.stringify({ jobId }),
+    headers: { ...jsonHeaders(), ...analysisTokenHeaders(token) },
+    body: JSON.stringify(selector),
   });
-
-  if (!response.ok) {
-    const errBody = await response.json().catch(() => ({}));
-    throw new Error(errBody.error || `Failed to trigger analysis: ${response.status}`);
-  }
-
+  if (!response.ok) throw new AnalysisError(response.status);
   return await response.json();
 }
 
@@ -1499,10 +1524,19 @@ export interface GameSummary {
   platformGameId: string;
   timeControl?: string | null;
   playedAt?: string | null;
+  /** The account's own result: `WIN`, `LOSS`, `DRAW`, or null. */
   result?: string | null;
   whiteUsername: string;
   blackUsername: string;
   pgn?: string | null;
+  analysisStatus?: GameAnalysisStatus;
+  movesAnalysed?: number | null;
+  movesTotal?: number | null;
+  mistakeCount?: number | null;
+  blunderCount?: number | null;
+  openingName?: string | null;
+  /** The game's length in plies. */
+  moveCount?: number | null;
 }
 
 export interface GamePageResponse {
@@ -1520,9 +1554,16 @@ export interface GameAnalysisResponse {
   timeControl?: string | null;
   playedAt?: string | null;
   result?: string | null;
-  analysisStatus: 'COMPLETE' | 'CAPACITY_EXCEEDED';
+  analysisStatus: GameAnalysisStatus;
+  movesAnalysed?: number;
+  movesTotal?: number;
+  /** The evaluated plies of both sides, in move order. */
   plies: AnalyzedPly[];
+  /** Only on a guest's accepted start. */
+  accessToken?: string;
 }
+
+export const GAMES_PAGE_SIZE = 50;
 
 export async function fetchGames(params?: {
   username?: string;
@@ -1530,6 +1571,8 @@ export async function fetchGames(params?: {
   accountId?: string;
   page?: number;
   size?: number;
+  /** A guest's analysis token: without it the list says nothing about analysis. */
+  token?: string | null;
 }): Promise<GamePageResponse> {
   const queryParams = new URLSearchParams();
   if (params?.username) queryParams.set('username', params.username);
@@ -1537,11 +1580,12 @@ export async function fetchGames(params?: {
   if (params?.accountId) queryParams.set('accountId', params.accountId);
   if (params?.page !== undefined) queryParams.set('page', params.page.toString());
   if (params?.size !== undefined) queryParams.set('size', params.size.toString());
-  const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
+  queryParams.set('sort', 'playedAt,desc');
 
-  const response = await apiFetch(`${API_BASE_URL}/games${queryString}`, {
+  const response = await apiFetch(`${API_BASE_URL}/games?${queryParams}`, {
     method: 'GET',
     credentials: 'include',
+    headers: analysisTokenHeaders(params?.token),
   });
 
   if (!response.ok) {
@@ -1553,20 +1597,35 @@ export async function fetchGames(params?: {
   return await response.json();
 }
 
-export async function analyzeGame(gameId: string): Promise<GameAnalysisResponse> {
-  const response = await apiFetch(`${API_BASE_URL}/games/${gameId}/analyze`, {
+/** The stored analysis of a game, without running the engine. */
+export async function fetchGameAnalysis(gameId: string, token?: string | null): Promise<GameAnalysisResponse> {
+  const response = await apiFetch(`${API_BASE_URL}/games/${encodeURIComponent(gameId)}/analysis`, {
+    credentials: 'include',
+    headers: analysisTokenHeaders(token),
+  });
+  if (!response.ok) throw new AnalysisError(response.status);
+  return await response.json();
+}
+
+export interface GameAnalysisStart {
+  analysis: GameAnalysisResponse;
+  /** Set when the engine is busy (429): how long to wait before trying again. */
+  retryAfterMs: number | null;
+}
+
+/** Starts or joins the game's analysis and returns at once. A guest names the account with `username`. */
+export async function startGameAnalysis(gameId: string, username?: string, token?: string | null): Promise<GameAnalysisStart> {
+  await ensureCsrfToken();
+  const response = await apiFetch(`${API_BASE_URL}/games/${encodeURIComponent(gameId)}/analyze`, {
     method: 'POST',
     credentials: 'include',
-    headers: jsonHeaders(),
+    headers: { ...jsonHeaders(), ...analysisTokenHeaders(token) },
+    body: username ? JSON.stringify({ username }) : undefined,
   });
-
-  if (!response.ok && response.status !== 429) {
-    const errBody = (await response.json().catch(() => ({}))) || {};
-    const message = errBody.error || errBody.message || `Failed to analyze game: ${response.status}`;
-    throw new Error(message);
-  }
-
-  return await response.json();
+  if (!response.ok && response.status !== 429) throw new AnalysisError(response.status);
+  // The header is not readable across origins unless exposed; the server always asks for 5 seconds.
+  const seconds = Number(response.headers?.get('Retry-After')) || 5;
+  return { analysis: await response.json(), retryAfterMs: response.status === 429 ? seconds * 1000 : null };
 }
 
 export interface ClusterMemberPosition {

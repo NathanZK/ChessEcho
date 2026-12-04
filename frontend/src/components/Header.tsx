@@ -32,6 +32,8 @@ interface HeaderProps {
   sessionStatus?: HeaderSessionStatus;
   accountStatus: HeaderAccountStatus;
   onExplorePosition?: (position: PositionExplorationStart) => void;
+  /** What is running (an import, an analysis), shown on the "Import Games" tab from every page. */
+  jobBadge?: string | null;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -45,6 +47,7 @@ export const Header: React.FC<HeaderProps> = ({
   sessionStatus,
   accountStatus,
   onExplorePosition,
+  jobBadge,
 }) => {
   const [isExplorePositionOpen, setIsExplorePositionOpen] = useState(false);
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
@@ -153,8 +156,10 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Primary Tab 4: Import Games (placed immediately right of My Games) */}
             <button
               type="button"
+              aria-label="Import Games"
+              aria-describedby={jobBadge ? 'job-badge' : undefined}
               onClick={() => setActiveTab('import')}
-              className={`transition cursor-pointer whitespace-nowrap flex items-center gap-2 pb-1 ${
+              className={`relative transition cursor-pointer whitespace-nowrap flex items-center gap-2 pb-1 ${
                 activeTab === 'import'
                   ? 'border-b-2 border-primary text-primary font-semibold'
                   : 'text-on-surface-variant hover:text-on-surface'
@@ -162,6 +167,16 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Download className="w-3.5 h-3.5 shrink-0" />
               <span>Import Games</span>
+              {/* Hangs under the tab, taking no width: the header has none to spare at 1280 px. */}
+              {jobBadge && (
+                <span
+                  id="job-badge"
+                  data-testid="job-badge"
+                  className="absolute left-1/2 top-full -translate-x-1/2 px-1.5 leading-4 rounded-full text-caption font-bold bg-surface-container-high text-primary border border-primary/30"
+                >
+                  {jobBadge}
+                </span>
+              )}
             </button>
 
             {/* Primary Tab 5: Progress */}
@@ -213,7 +228,7 @@ export const Header: React.FC<HeaderProps> = ({
                     className="w-full text-left px-3 py-2 flex items-center gap-2 text-on-surface-variant hover:text-on-surface hover:bg-surface-bright transition cursor-pointer"
                   >
                     <Compass className="w-3.5 h-3.5 shrink-0 text-primary" />
-                    <span>Explore a position</span>
+                    <span>Explore a position…</span>
                   </button>
                   <button
                     type="button"
@@ -394,7 +409,7 @@ export const Header: React.FC<HeaderProps> = ({
                   className="w-full text-left px-3 py-2 flex items-center gap-2 text-on-surface-variant hover:text-on-surface hover:bg-surface-bright transition cursor-pointer"
                 >
                   <Compass className="w-3.5 h-3.5 shrink-0 text-primary" />
-                  <span>Explore a position</span>
+                  <span>Explore a position…</span>
                 </button>
                 <button
                   type="button"

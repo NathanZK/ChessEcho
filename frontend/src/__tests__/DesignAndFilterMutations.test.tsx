@@ -218,7 +218,7 @@ describe('Targeted Mutation & Invariant Guards', () => {
       );
 
       // Standalone button must not exist
-      expect(screen.queryByRole('button', { name: 'Explore a position' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Explore a position/i })).not.toBeInTheDocument();
 
       // Recurring Weaknesses / Weakness aria-label must be present and legacy label absent
       expect(screen.getByRole('button', { name: /Recurring Weaknesses|Weakness/i })).toBeInTheDocument();

@@ -37,12 +37,10 @@ class EngineAnalysisOrchestrator(
      *
      * @param affectedPositionIds Set of distinct position IDs to analyze.
      * @param analysisMultiPv Optional MultiPV override; null uses the engine default.
-     * @param beforeEachPosition Progress hook run before every position; an exception from it aborts the run.
      */
     fun analyzeAffectedPositions(
         affectedPositionIds: Set<UUID>,
         analysisMultiPv: Int? = null,
-        beforeEachPosition: () -> Unit = {},
     ): AnalysisOutcome {
         if (affectedPositionIds.isEmpty()) return AnalysisOutcome()
 
@@ -61,7 +59,6 @@ class EngineAnalysisOrchestrator(
 
         val failedPositionIds = mutableSetOf<UUID>()
         for (position in qualifyingPositions) {
-            beforeEachPosition()
             try {
                 if (analysisMultiPv == null) {
                     engineAnalysisService.analyzePosition(position)

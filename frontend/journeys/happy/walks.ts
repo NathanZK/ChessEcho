@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { playSanMove } from '../support/practiceDom';
-import { E2E_USERNAME, api, observe, observeWhere, pending, populated } from '../support/journeyEnv';
+import { E2E_USERNAME, REAL, observe, observeWhere, populated } from '../support/journeyEnv';
 
 /*
  * The happy path of each journey that the real backend also runs (issue #911). One function per tab, called by
@@ -11,10 +11,10 @@ import { E2E_USERNAME, api, observe, observeWhere, pending, populated } from '..
 
 type Account = { id: string; platform: string; username: string };
 type Job = { status: string; gamesImported: number; gamesSkipped: number };
-type Game = { id: string; whiteUsername: string; blackUsername: string };
+type Game = { id: string; whiteUsername: string; blackUsername: string; result?: string | null; pgn: string };
 type GamePage = { content: Game[]; totalElements: number };
-type Ply = { movePlayed: string; evalLoss?: number | null };
-type GameAnalysis = { gameId: string; analysisStatus: string; plies: Ply[] };
+type Ply = { movePlayed: string; playerColor: string; evalLoss?: number | null };
+type GameAnalysis = { analysisStatus: string; blackUsername: string; plies: Ply[] };
 type Cluster = { clusterId: string; clusterType: 'STRUCTURAL' | 'DYNAMIC' };
 type Puzzle = { puzzleId: string; fen: string; targetMove: string };
 
@@ -62,36 +62,43 @@ export async function walkMyGames(page: Page): Promise<void> {
   expect(games.totalElements, 'the backend total').toBeGreaterThanOrEqual(games.content.length);
   await expect(page.getByText(games.content[0].blackUsername).first()).toBeVisible();
 
-  // The decided journey (flowchart 2.4), not built yet: each waits here and must fail until then.
-  await pending('every game is a shared board card (F85, F109)', async () => {
-    await expect(page.locator('[data-testid="board-card"]')).toHaveCount(games.content.length, { timeout: 3_000 });
-  });
+  // 2. Every game is a shared board card, and the result is the account's own, as the backend sent it (#889).
+  const cards = page.locator('[data-testid="board-card"]');
+  await expect(cards).toHaveCount(games.content.length);
   await expect(page.getByText(/Stockfish/i)).toHaveCount(0);
-
-  // 2. Analyse the first game: the analysis is populated and has at least one mistake, which the page shows.
-  const analysed = observe<GameAnalysis>(page, /\/api\/games\/[^/]+\/analyze$/, 'POST');
-  await page.getByRole('button', { name: /Analyze/i }).first().click();
-  await pending('analysis opens at once with progress, "Analysing your game…" (F48; backend #889)', async () => {
-    await expect(page.getByText(/Analysing your game…/)).toBeVisible({ timeout: 2_000 });
-  });
-  let analysis = (await analysed).data;
-  if (analysis.analysisStatus !== 'ANALYZED') {
-    // The analysis runs in the background (#889) and the page does not follow it yet (#921): wait on the stored
-    // analysis, then open the game again.
-    const stored = `/games/${analysis.gameId}/analysis`;
-    await expect
-      .poll(async () => (await api<GameAnalysis>(page, 'GET', stored)).data.analysisStatus, { timeout: 120_000, intervals: [1_000] })
-      .toBe('ANALYZED');
-    await page.getByRole('button', { name: 'Back to My Games' }).click();
-    const reopened = observe<GameAnalysis>(page, /\/api\/games\/[^/]+\/analyze$/, 'POST');
-    await page.getByRole('button', { name: /Analyze/i }).first().click();
-    analysis = (await reopened).data;
+  const first = games.content[0];
+  if (first.result) {
+    const words = first.result.charAt(0).toUpperCase() + first.result.slice(1).toLowerCase();
+    await expect(cards.first()).toContainText(words);
   }
-  expect(analysis.analysisStatus, 'analysis status').toBe('ANALYZED');
-  populated(analysis.plies, 'analysed moves');
-  const mistakes = analysis.plies.filter((p) => (p.evalLoss ?? 0) >= MISTAKE_LOSS);
-  populated(mistakes, 'mistakes in the analysed game');
+  // A game you lost as Black is a loss, not White's "1-0" read as a win. The real archive has such games.
+  const lostAsBlack = games.content.findIndex(
+    (g) => g.blackUsername.toLowerCase() === E2E_USERNAME && g.pgn.includes('[Result "1-0"]')
+  );
+  if (REAL) expect(lostAsBlack, 'a game lost as Black in the real list').toBeGreaterThanOrEqual(0);
+  if (lostAsBlack >= 0) {
+    await expect(cards.nth(lostAsBlack)).toContainText('Loss');
+    await expect(cards.nth(lostAsBlack)).not.toContainText(/\bWin\b/);
+  }
+
+  // 3. Analyse the first game: the page opens at once, and the stored analysis it reads ends with every move.
+  // The start's answer or a later stored read, whichever first has every move.
+  const analysed = page
+    .waitForResponse(
+      async (r) =>
+        /\/api\/games\/[^/]+\/(analyze|analysis)$/.test(r.url()) &&
+        r.ok() &&
+        ((await r.json().catch(() => null)) as GameAnalysis | null)?.analysisStatus === 'ANALYZED',
+      { timeout: 120_000 }
+    )
+    .then(async (r) => (await r.json()) as GameAnalysis);
+  await page.getByRole('button', { name: /^(Analyze|View analysis|Continue analysis)$/ }).first().click();
   await expect(page.getByText('Qualifying Mistake Moves')).toBeVisible();
+  const analysis = await analysed;
+  populated(analysis.plies, 'analysed moves');
+  const side = analysis.blackUsername.toLowerCase() === E2E_USERNAME ? 'BLACK' : 'WHITE';
+  const mistakes = analysis.plies.filter((p) => p.playerColor === side && (p.evalLoss ?? 0) >= MISTAKE_LOSS);
+  populated(mistakes, 'your mistakes in the analysed game');
   await expect(page.getByText(mistakes[0].movePlayed).first()).toBeVisible();
 }
 

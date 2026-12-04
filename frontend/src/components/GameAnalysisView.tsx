@@ -1,485 +1,161 @@
 'use client';
 
-import React, { useState, useEffect, useSyncExternalStore, useRef } from 'react';
-import { ArrowLeft, AlertTriangle } from 'lucide-react';
-import {
-  type GameSummary,
-  type GameAnalysisResponse,
-  type AnalyzedPly,
-  type SimilarPositionResult,
-  fetchGames,
-  analyzeGame,
-} from '../services/api';
-import { activeAccountStore } from '../utils/browserStores';
-import {
-  DEFAULT_EVAL_LOSS_THRESHOLD,
-  DEFAULT_TIMING_FILTERS,
-  type DecisionSeverityCategory,
-  filterQualifyingPlies,
-  toggleTimingCategory,
-} from '../utils/gameAnalysisFilters';
-import { GameAnalysisFilterBar } from './GameAnalysisFilterBar';
-import { GameAnalysisPliesList } from './GameAnalysisPliesList';
-import { GameAnalysisMoveDetail } from './GameAnalysisMoveDetail';
-import { GameCard } from './GameCard';
-import { AccountConnectionPromptModal } from './AccountConnectionPromptModal';
-import {
-  filterGamesByTimeControl,
-  getImportPresetForCategory,
-  TIME_CONTROL_CHIPS,
-  type GameTimeControlCategory,
-} from '../utils/timeControl';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AccountNeeded } from './BoardCardGrid';
+import { StatusBanner } from './StatusBanner';
+import { MyGamesList } from './MyGamesList';
+import { GameAnalysisPage, type GameAnalysisPageProps } from './GameAnalysisPage';
+import { createSimilarMemory, type SimilarMemory } from '@/hooks/useSimilarPositions';
+import { similarPrefsStore, type GameAnalysisReturnSnapshot } from '@/utils/browserStores';
+import { readGameLink } from '@/utils/gameAnalysisFilters';
+import type { GameTimeControlCategory } from '@/utils/timeControl';
 
-export interface GameAnalysisViewProps {
-  initialGameId?: string | null;
-  initialPlyNumber?: number | null;
-  initialThreshold?: number;
-  initialTimingFilters?: DecisionSeverityCategory[];
-  initialExpandedSections?: { structural?: boolean; dynamic?: boolean };
-  accountId?: string;
-  guestUsername?: string;
+export interface GameAnalysisViewProps
+  extends Pick<GameAnalysisPageProps, 'onPracticeMistake' | 'onPracticeSimilarPosition' | 'onFindSimilar'> {
   sessionStatus?: 'loading' | 'authenticated' | 'unauthenticated' | 'error';
-  onPracticeMistake?: (ply: AnalyzedPly, analysis: GameAnalysisResponse) => void;
-  onPracticeSimilarPosition?: (match: SimilarPositionResult, analysis: GameAnalysisResponse, activePly?: AnalyzedPly) => void;
-  onNavigateImport?: (timeControls?: string[]) => void;
-  onExpandedSectionsChange?: (sections: { structural?: boolean; dynamic?: boolean }) => void;
-  onThresholdChange?: (threshold: number) => void;
-  onTimingFiltersChange?: (filters: DecisionSeverityCategory[]) => void;
-}
-
-const GamesListView: React.FC<{
-  games: GameSummary[];
-  isLoading: boolean;
-  selectedCategory: GameTimeControlCategory;
-  onSelectCategory: (category: GameTimeControlCategory) => void;
-  onSelectGame: (gameId: string) => void;
-  onNavigateImport?: (timeControls?: string[]) => void;
-}> = ({
-  games,
-  isLoading,
-  selectedCategory,
-  onSelectCategory,
-  onSelectGame,
-  onNavigateImport,
-}) => {
-  const filteredGames = filterGamesByTimeControl(games, selectedCategory);
-  const categoryLabel =
-    TIME_CONTROL_CHIPS.find((c) => c.category === selectedCategory)?.label ||
-    selectedCategory;
-
-  const handleHeaderImport = () => onNavigateImport?.(getImportPresetForCategory(selectedCategory));
-  const handleEmptyImport = () => onNavigateImport?.(['BULLET', 'BLITZ', 'RAPID', 'CLASSICAL']);
-  const handleFilterEmptyImport = () => onNavigateImport?.(getImportPresetForCategory(selectedCategory));
-
-  return (
-    <div className="w-full">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-        <div>
-          <h2 className="text-section font-bold text-on-surface">My Games</h2>
-          <p className="text-caption text-on-surface-variant mt-1">
-            Select a game to analyze and explore mistake patterns.
-          </p>
-        </div>
-        {onNavigateImport && games.length > 0 && (
-          <button
-            type="button"
-            onClick={handleHeaderImport}
-            className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary font-semibold rounded text-caption hover:bg-primary/90 transition cursor-pointer"
-          >
-            <span>Import Games</span>
-          </button>
-        )}
-      </div>
-
-      {/* Filter Chips */}
-      <div className="flex flex-wrap items-center gap-2 mb-6" role="tablist" aria-label="Time-control filters">
-        {TIME_CONTROL_CHIPS.map(({ category, label }) => {
-          const isSelected = selectedCategory === category;
-          return (
-            <button
-              key={category}
-              type="button"
-              role="button"
-              onClick={() => onSelectCategory(category)}
-              className={`px-3 py-1.5 rounded-full text-caption font-semibold transition cursor-pointer border ${
-                isSelected
-                  ? 'bg-primary text-on-primary border-primary'
-                  : 'bg-surface-container-high text-on-surface-variant border-outline-variant hover:text-on-surface hover:bg-surface-container'
-              }`}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
-
-      {isLoading ? (
-        <div className="p-8 text-center text-on-surface-variant text-body">Loading games...</div>
-      ) : games.length === 0 ? (
-        <div className="p-8 text-center text-on-surface-variant text-body bg-surface-container rounded-lg border border-outline-variant space-y-4">
-          <p>No games found. Please import some games to begin analysis.</p>
-          <button
-            type="button"
-            onClick={handleEmptyImport}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-on-primary font-semibold rounded text-caption hover:bg-primary/90 transition cursor-pointer"
-          >
-            <span>Import Games</span>
-          </button>
-        </div>
-      ) : filteredGames.length === 0 ? (
-        <div className="p-8 text-center text-on-surface-variant text-body bg-surface-container rounded-lg border border-outline-variant space-y-4">
-          <p>No {categoryLabel} games found under active filter.</p>
-          <div className="flex items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={handleFilterEmptyImport}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary font-semibold rounded text-caption hover:bg-primary/90 transition cursor-pointer"
-            >
-              <span>Import {categoryLabel} Games</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectCategory('ALL')}
-              className="px-3 py-1.5 bg-surface-container-high border border-outline-variant text-on-surface-variant hover:text-on-surface rounded text-caption font-semibold transition cursor-pointer"
-            >
-              Clear filter
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {filteredGames.map((g) => (
-            <GameCard key={g.id} game={g} onSelectGame={onSelectGame} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
-
-interface GameAnalysisDashboardProps {
-  analysis: GameAnalysisResponse;
-  error: string | null;
-  evalLossThreshold: number;
-  timingFilters: DecisionSeverityCategory[];
-  qualifyingPlies: AnalyzedPly[];
-  activePly: AnalyzedPly | null;
-  initialExpandedSections?: { structural?: boolean; dynamic?: boolean };
+  accountStatus?: 'loading' | 'connected' | 'unconnected' | 'error';
+  /** The connected account, when signed in. */
   accountId?: string;
+  accountUsername?: string;
+  /** The username a signed-out visitor imported. */
   guestUsername?: string;
-  onBackToGames: () => void;
-  onEvalLossThresholdChange: (value: number) => void;
-  onToggleTimingFilter: (category: DecisionSeverityCategory) => void;
-  onSelectPly: (plyNumber: number) => void;
-  onPracticeMistake?: (ply: AnalyzedPly, analysis: GameAnalysisResponse) => void;
-  onPracticeSimilarPosition?: (
-    match: SimilarPositionResult,
-    analysis: GameAnalysisResponse,
-    activePly?: AnalyzedPly
-  ) => void;
-  onExpandedSectionsChange?: (sections: { structural?: boolean; dynamic?: boolean }) => void;
+  accountAnalysisRunning?: boolean;
+  /** The game left open on an earlier visit, to come back to. */
+  snapshot?: GameAnalysisReturnSnapshot | null;
+  onSnapshot?: (snapshot: GameAnalysisReturnSnapshot | null) => void;
+  memory?: SimilarMemory;
+  active?: boolean;
+  onNavigateImport?: (timeControls?: string[]) => void;
+  onRetryAccountLoad?: () => void;
+  /** The session just expired: its banner already offers "Sign in". */
+  sessionExpired?: boolean;
 }
 
-const GameAnalysisDashboard: React.FC<GameAnalysisDashboardProps> = ({
-  analysis,
-  error,
-  evalLossThreshold,
-  timingFilters,
-  qualifyingPlies,
-  activePly,
-  initialExpandedSections,
-  accountId,
-  guestUsername,
-  onBackToGames,
-  onEvalLossThresholdChange,
-  onToggleTimingFilter,
-  onSelectPly,
-  onPracticeMistake,
-  onPracticeSimilarPosition,
-  onExpandedSectionsChange,
-}) => (
-  <div className="w-full">
-    {error && <div className="mb-4 text-caption text-error">{error}</div>}
-    <div className="flex items-center justify-between mb-6 pb-4 border-b border-outline-variant">
-      <button
-        type="button"
-        onClick={onBackToGames}
-        className="flex items-center gap-2 text-caption font-semibold text-primary hover:text-primary/80 transition cursor-pointer"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        <span>Back to My Games</span>
-      </button>
-      <div className="text-right">
-        <span className="text-body font-bold text-on-surface">Game Analysis</span>
-        <span className="text-caption text-on-surface-variant block">
-          {analysis.whiteUsername} vs {analysis.blackUsername} ({analysis.timeControl || 'Unknown'})
-        </span>
-      </div>
-    </div>
+interface OpenGame {
+  gameId: string;
+  restore?: Partial<GameAnalysisReturnSnapshot>;
+  startOnOpen?: boolean;
+  startIfNotAnalysed?: boolean;
+  /** A new visit of the same game starts the page fresh. */
+  visit: number;
+}
 
-    {analysis.analysisStatus === 'CAPACITY_EXCEEDED' && (
-      <div className="p-3 mb-4 bg-amber-500/10 border border-amber-500/30 rounded text-amber-400 text-caption flex items-center gap-2">
-        <AlertTriangle className="w-4 h-4 shrink-0" />
-        <span>Analysis capacity reached; displaying available move evaluations.</span>
-      </div>
-    )}
+let visits = 0;
 
-    <GameAnalysisFilterBar
-      evalLossThreshold={evalLossThreshold}
-      onEvalLossThresholdChange={onEvalLossThresholdChange}
-      timingFilters={timingFilters}
-      onToggleTimingFilter={onToggleTimingFilter}
-    />
-
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <GameAnalysisPliesList
-        totalPliesCount={analysis.plies.length}
-        qualifyingPlies={qualifyingPlies}
-        selectedPlyNumber={activePly?.plyNumber ?? null}
-        onSelectPly={onSelectPly}
-        evalLossThreshold={evalLossThreshold}
-      />
-      <GameAnalysisMoveDetail
-        activePly={activePly}
-        analysis={analysis}
-        evalLossThreshold={evalLossThreshold}
-        accountId={accountId}
-        guestUsername={guestUsername}
-        initialExpandedSections={initialExpandedSections}
-        onExpandedSectionsChange={onExpandedSectionsChange}
-        onPracticeMistake={onPracticeMistake}
-        onPracticeSimilarPosition={onPracticeSimilarPosition}
-      />
-    </div>
-  </div>
-);
-
-function useGameList(
-  initialGameId: string | null,
-  activeAccountId: string | undefined,
-  sessionStatus: 'loading' | 'authenticated' | 'unauthenticated' | 'error' | undefined,
-  setError: (err: string | null) => void
-) {
-  const [games, setGames] = useState<GameSummary[]>([]);
-  const [isLoadingGames, setIsLoadingGames] = useState(false);
-
-  useEffect(() => {
-    if (initialGameId) return;
-
-    if (sessionStatus === 'unauthenticated' || sessionStatus === 'error') {
-      queueMicrotask(() => {
-        setGames([]);
-        setIsLoadingGames(false);
-      });
-      return;
-    }
-
-    if (sessionStatus === 'loading') {
-      queueMicrotask(() => {
-        setIsLoadingGames(true);
-      });
-      return;
-    }
-
-    if (!activeAccountId) {
-      queueMicrotask(() => {
-        setGames([]);
-        setIsLoadingGames(false);
-      });
-      return;
-    }
-
-    let isCurrent = true;
-    queueMicrotask(() => {
-      if (isCurrent) {
-        setIsLoadingGames(true);
-        setError(null);
-      }
-    });
-
-    fetchGames({ page: 0, size: 50, accountId: activeAccountId })
-      .then((res) => {
-        if (isCurrent) setGames(res.content);
-      })
-      .catch((err: unknown) => {
-        if (isCurrent) setError(err instanceof Error ? err.message : 'Failed to load games');
-      })
-      .finally(() => {
-        if (isCurrent) setIsLoadingGames(false);
-      });
-
-    return () => {
-      isCurrent = false;
+/** A link in the address wins over the game left open: it is what was just asked for. */
+function openFrom(hash: string, left: GameAnalysisReturnSnapshot | null | undefined, selector?: string): OpenGame | null {
+  const link = readGameLink(hash);
+  const snapshot = selector && left?.owner && left.owner !== selector ? null : left;
+  if (link) {
+    const restore = snapshot?.gameId === link.gameId ? snapshot : undefined;
+    return {
+      gameId: link.gameId,
+      restore: { ...restore, plyNumber: link.plyNumber ?? restore?.plyNumber },
+      // "Analyze" on a link counts as pressing it, for a game never analysed (flowchart 3.4). The address the page
+      // wrote itself, met again after a reload, is not a press.
+      startIfNotAnalysed: !restore && window.history.state?.ownGame !== link.gameId,
+      visit: ++visits,
     };
-  }, [initialGameId, activeAccountId, sessionStatus, setError]);
-
-  return { games, isLoadingGames };
+  }
+  return snapshot?.gameId ? { gameId: snapshot.gameId, restore: snapshot, visit: ++visits } : null;
 }
 
-function useGameAnalysis(
-  selectedGameId: string | null,
-  initialPlyNumber: number | null,
-  sessionStatus: 'loading' | 'authenticated' | 'unauthenticated' | 'error' | undefined,
-  setIsAccountPromptOpen: (open: boolean) => void,
-  setError: (err: string | null) => void
-) {
-  const [analysis, setAnalysis] = useState<GameAnalysisResponse | null>(null);
-  const [selectedPlyNumber, setSelectedPlyNumber] = useState<number | null>(initialPlyNumber);
+/** My Games: the list of imported games, or the one open on the analysis page. */
+export const GameAnalysisView: React.FC<GameAnalysisViewProps> = (props) => {
+  const { sessionStatus, accountStatus, accountId, guestUsername, snapshot, onSnapshot, active = true } = props;
+  const [ownMemory] = useState(createSimilarMemory);
+  const memory = props.memory ?? ownMemory;
+  const guest = sessionStatus === 'unauthenticated' ? guestUsername : undefined;
+  const selector = accountId ?? guest;
+  const [open, setOpen] = useState<OpenGame | null>(() => openFrom(window.location.hash, snapshot, selector));
+  const [category, setCategory] = useState<GameTimeControlCategory>('ALL');
+  const remember = useCallback(
+    (left: GameAnalysisReturnSnapshot) => onSnapshot?.({ ...left, owner: selector }),
+    [onSnapshot, selector]
+  );
 
+  const openRef = useRef(open);
   useEffect(() => {
-    if (!selectedGameId) return;
-    if (sessionStatus === 'unauthenticated' || sessionStatus === 'error') {
-      queueMicrotask(() => {
-        setIsAccountPromptOpen(true);
-      });
-      return;
-    }
-    let isMounted = true;
-    analyzeGame(selectedGameId)
-      .then((res) => {
-        if (isMounted) {
-          setAnalysis(res);
-          if (initialPlyNumber) setSelectedPlyNumber(initialPlyNumber);
-        }
-      })
-      .catch((err: unknown) => {
-        if (isMounted) setError(err instanceof Error ? err.message : 'Analysis failed');
-      });
-    return () => {
-      isMounted = false;
+    openRef.current = open;
+  });
+  useEffect(() => {
+    // A link followed while the page is mounted (an "Analyze" link on another page).
+    const onHashChange = () => {
+      const link = readGameLink(window.location.hash);
+      if (link && link.gameId !== openRef.current?.gameId) setOpen(openFrom(window.location.hash, null));
     };
-  }, [selectedGameId, initialPlyNumber, sessionStatus, setIsAccountPromptOpen, setError]);
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
-  return { analysis, setAnalysis, selectedPlyNumber, setSelectedPlyNumber };
-}
-
-export const GameAnalysisView: React.FC<GameAnalysisViewProps> = ({
-  initialGameId = null,
-  initialPlyNumber = null,
-  initialThreshold = DEFAULT_EVAL_LOSS_THRESHOLD,
-  initialTimingFilters = DEFAULT_TIMING_FILTERS,
-  initialExpandedSections,
-  accountId,
-  guestUsername,
-  onPracticeMistake,
-  onPracticeSimilarPosition,
-  onNavigateImport,
-  onExpandedSectionsChange,
-  onThresholdChange,
-  onTimingFiltersChange,
-  sessionStatus,
-}) => {
-  const activeAccount = useSyncExternalStore(
-    activeAccountStore.subscribe,
-    activeAccountStore.getSnapshot,
-    activeAccountStore.getServerSnapshot
-  );
-  const activeAccountId = activeAccount?.id || accountId;
-  const [isAccountPromptOpen, setIsAccountPromptOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const { games, isLoadingGames } = useGameList(
-    initialGameId,
-    activeAccountId,
-    sessionStatus,
-    setError
-  );
-  const [selectedCategory, setSelectedCategory] = useState<GameTimeControlCategory>('ALL');
-  const [selectedGameId, setSelectedGameId] = useState<string | null>(initialGameId);
-  const { analysis, setAnalysis, selectedPlyNumber, setSelectedPlyNumber } =
-    useGameAnalysis(selectedGameId, initialPlyNumber, sessionStatus, setIsAccountPromptOpen, setError);
-  const [evalLossThreshold, setEvalLossThreshold] = useState<number>(initialThreshold);
-  const [timingFilters, setTimingFilters] =
-    useState<DecisionSeverityCategory[]>(initialTimingFilters);
-
-  const prevAccountIdRef = useRef(activeAccountId);
+  // One account's open game is never shown under another.
+  const selectorRef = useRef(selector);
   useEffect(() => {
-    if (prevAccountIdRef.current !== activeAccountId) {
-      prevAccountIdRef.current = activeAccountId;
-      if (!initialGameId) {
-        queueMicrotask(() => {
-          setSelectedGameId(null);
-          setAnalysis(null);
-          setSelectedPlyNumber(null);
-          setError(null);
-        });
-      }
+    if (!selector) return;
+    if (selectorRef.current && selectorRef.current !== selector) {
+      setOpen(null);
+      onSnapshot?.(null);
+      if (readGameLink(window.location.hash)) window.history.replaceState(window.history.state, '', '#game-analysis');
     }
-  }, [activeAccountId, initialGameId, setAnalysis, setSelectedPlyNumber]);
+    selectorRef.current = selector;
+  }, [selector, onSnapshot]);
 
-  const handleSelectGame = (id: string) => {
-    if (sessionStatus === 'unauthenticated' || sessionStatus === 'error') {
-      setIsAccountPromptOpen(true);
-      return;
-    }
-    setError(null);
-    setSelectedGameId(id);
-  };
-
-  const handleBackToGames = () => {
-    setSelectedGameId(null);
-    setAnalysis(null);
-    setSelectedPlyNumber(null);
-    setError(null);
-  };
-
-  if (!selectedGameId || !analysis) {
+  if (sessionStatus === 'loading' || accountStatus === 'loading') return <StatusBanner variant="loading" message="Loading games…" />;
+  if (accountStatus === 'error') {
+    return <StatusBanner variant="error" message="We couldn't load your games." action={{ label: 'Retry', onClick: props.onRetryAccountLoad }} />;
+  }
+  if (!selector) {
     return (
-      <>
-        {error && <div className="mt-4 text-caption text-error">{error}</div>}
-        <GamesListView
-          games={games}
-          isLoading={isLoadingGames}
-          selectedCategory={selectedCategory}
-          onSelectCategory={setSelectedCategory}
-          onSelectGame={handleSelectGame}
-          onNavigateImport={onNavigateImport}
-        />
-        <AccountConnectionPromptModal
-          isOpen={isAccountPromptOpen}
-          onDismiss={() => setIsAccountPromptOpen(false)}
-        />
-      </>
+      <AccountNeeded
+        signedOut={sessionStatus === 'unauthenticated'}
+        signInOffered={props.sessionExpired}
+        tab="game-analysis"
+        onGoToImport={() => props.onNavigateImport?.()}
+      />
     );
   }
 
-  const qualifyingPlies = filterQualifyingPlies(analysis.plies, evalLossThreshold, timingFilters);
-  const activePly =
-    qualifyingPlies.find((p) => p.plyNumber === selectedPlyNumber) || qualifyingPlies[0] || null;
+  const requestSimilar = (gameId: string) => memory.levels.set(gameId, similarPrefsStore.getSnapshot().level);
 
-  const handleEvalLossThresholdChange = (newThreshold: number) => {
-    setEvalLossThreshold(newThreshold);
-    onThresholdChange?.(newThreshold);
-  };
-
-  const handleToggleTimingFilter = (cat: DecisionSeverityCategory) => {
-    setTimingFilters((prev) => {
-      const next = toggleTimingCategory(prev, cat);
-      onTimingFiltersChange?.(next);
-      return next;
-    });
-  };
+  if (!open) {
+    return (
+      <MyGamesList
+        key={selector}
+        accountId={accountId}
+        guestUsername={accountId ? undefined : guest}
+        username={props.accountUsername ?? guest}
+        accountAnalysisRunning={props.accountAnalysisRunning}
+        category={category}
+        onSelectCategory={setCategory}
+        onOpen={(gameId, start) => setOpen({ gameId, startOnOpen: start, visit: ++visits })}
+        onAnalyzeRequested={requestSimilar}
+        onNavigateImport={props.onNavigateImport}
+      />
+    );
+  }
 
   return (
-    <GameAnalysisDashboard
-      analysis={analysis}
-      error={error}
-      evalLossThreshold={evalLossThreshold}
-      timingFilters={timingFilters}
-      qualifyingPlies={qualifyingPlies}
-      activePly={activePly}
-      initialExpandedSections={initialExpandedSections}
+    <GameAnalysisPage
+      key={`${selector} ${open.visit}`}
+      gameId={open.gameId}
+      restore={open.restore}
+      startOnOpen={open.startOnOpen}
+      startIfNotAnalysed={open.startIfNotAnalysed}
       accountId={accountId}
-      guestUsername={guestUsername}
-      onBackToGames={handleBackToGames}
-      onEvalLossThresholdChange={handleEvalLossThresholdChange}
-      onToggleTimingFilter={handleToggleTimingFilter}
-      onSelectPly={setSelectedPlyNumber}
-      onPracticeMistake={onPracticeMistake}
-      onPracticeSimilarPosition={onPracticeSimilarPosition}
-      onExpandedSectionsChange={onExpandedSectionsChange}
+      guestUsername={accountId ? undefined : guest}
+      username={props.accountUsername ?? guest}
+      ready
+      memory={memory}
+      active={active}
+      onSnapshot={remember}
+      onBack={() => {
+        setOpen(null);
+        onSnapshot?.(null);
+        window.history.replaceState(window.history.state, '', '#game-analysis');
+      }}
+      onPracticeMistake={props.onPracticeMistake}
+      onPracticeSimilarPosition={props.onPracticeSimilarPosition}
+      onFindSimilar={props.onFindSimilar}
     />
   );
 };
-
-export default GameAnalysisView;

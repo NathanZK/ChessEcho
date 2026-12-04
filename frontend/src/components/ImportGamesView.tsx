@@ -8,7 +8,6 @@ import {
   startImportJob,
   startAccountImportJob,
   pollJobStatus,
-  triggerAnalysis,
   ImportStartError,
   JobStatusResponse,
 } from '../services/api';
@@ -22,6 +21,7 @@ import {
   PERIOD_SHORTCUTS,
   periodWords,
 } from '../utils/importWording';
+import { isImportRunning, visibleImportJob } from '../utils/jobBadge';
 import { MonthPicker } from './MonthPicker';
 import { SectionHeader } from './SectionHeader';
 import { StatusBanner } from './StatusBanner';
@@ -98,14 +98,11 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
   const [isStarting, setIsStarting] = useState(false);
   // A second click before the first answer would "adopt" the user's own new import.
   const isStartingRef = useRef(false);
-  const [isTriggeringAnalysis, setIsTriggeringAnalysis] = useState(false);
   const isAuthenticated = sessionStatus === 'authenticated';
   const hasConnectedAccount = isAuthenticated && accountStatus === 'connected' && !!connectedAccount;
-  // Signed in, a record shows only to its own account: it stays stored, unseen, while disconnected.
-  const isForeignJob =
-    isAuthenticated && (!connectedAccountId || (!!storedJob?.accountId && storedJob.accountId !== connectedAccountId));
-  const activeJob = isForeignJob ? null : storedJob;
-  const isRunning = activeJob?.status === 'QUEUED' || activeJob?.status === 'PROCESSING';
+  // While the session is still settling the page shows the record; only the header badge waits for it.
+  const activeJob = visibleImportJob(storedJob, isAuthenticated ? 'authenticated' : 'unauthenticated', connectedAccountId);
+  const isRunning = isImportRunning(activeJob);
   const foundNothing = activeJob?.status === 'COMPLETED' && activeJob.gamesFound === 0;
   const jobName = connectedAccount?.username || activeJob?.username || username.trim();
   const isImported = activeJob?.status === 'COMPLETED' && !foundNothing;
@@ -186,10 +183,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
 
   // Resume polling on mount or tab change if activeJob is still processing
   const polledJobId = activeJob?.jobId;
-  const shouldPoll =
-    activeJob?.status === 'QUEUED' ||
-    activeJob?.status === 'PROCESSING' ||
-    (activeJob?.status === 'COMPLETED' && activeJob?.analysisStatus === 'ANALYZING');
+  const shouldPoll = isRunning;
   useEffect(() => {
     if (!polledJobId || !shouldPoll) {
       return;
@@ -227,10 +221,7 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
           notifyImportCompletedRef.current();
         }
         setConnection('ok');
-        if (
-          statusUpdate.status !== 'FAILED' &&
-          (statusUpdate.status !== 'COMPLETED' || statusUpdate.analysisStatus === 'ANALYZING')
-        ) {
+        if (statusUpdate.status !== 'FAILED' && statusUpdate.status !== 'COMPLETED') {
           scheduleNext();
         }
       } catch (err: unknown) {
@@ -293,31 +284,6 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
       setIsAssociating(false);
     }
   };
-
-  const handleTriggerAnalysis = async () => {
-    if (!activeJob) return;
-    setIsTriggeringAnalysis(true);
-    setErrorMessage(null);
-    try {
-      const response = await triggerAnalysis(activeJob.jobId);
-      updateActiveJob({ ...activeJob, ...response });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to start engine analysis';
-      setErrorMessage(
-        msg === 'ANALYSIS_NOT_TRIGGERABLE'
-          ? "Engine analysis can't be started for this import right now."
-          : msg
-      );
-    } finally {
-      setIsTriggeringAnalysis(false);
-    }
-  };
-
-  const canTriggerAnalysis =
-    activeJob?.status === 'COMPLETED' &&
-    (activeJob.analysisStatus === undefined ||
-      activeJob.analysisStatus === 'NOT_STARTED' ||
-      activeJob.analysisStatus === 'FAILED');
 
   const handleStartImport = async () => {
     const trimmedUser = (isAuthenticated ? connectedAccount?.username ?? '' : username).trim();
@@ -743,14 +709,6 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
                   </div>
                 </div>
 
-                {/* Engine Analysis Indicator */}
-                {activeJob.analysisStatus === 'ANALYZING' && (
-                  <div className="p-3 bg-primary/10 border border-primary/30 rounded-xl flex items-center gap-2.5 text-caption text-primary">
-                    <span className="material-symbols-outlined animate-spin text-emphasis" aria-hidden="true">sync</span>
-                    <span>Analysis active in background...</span>
-                  </div>
-                )}
-
                 {foundNothing && (
                   <p role="status" className="text-body text-on-surface">
                     No games found for {jobName}
@@ -762,15 +720,6 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
 
                 {isImported && (
                   <div className="p-4 bg-surface-container border border-primary/40 rounded-xl space-y-3">
-                    <p className="text-caption text-on-surface-variant">
-                      {activeJob.analysisStatus === 'ANALYZING'
-                        ? 'Candidate positions are being analyzed in the background.'
-                        : activeJob.analysisStatus === 'COMPLETED'
-                          ? 'Analysis complete.'
-                          : activeJob.analysisStatus === 'FAILED'
-                            ? 'Analysis failed.'
-                            : 'Analysis runs when you start it.'}
-                    </p>
                     {preparation?.state === 'RUNNING' && (
                       <p role="status" className="text-caption text-on-surface-variant">
                         Getting your games ready for similar-position search: {preparation.preparedPositions} of{' '}
@@ -793,17 +742,6 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
                       >
                         Fetch weaknesses
                       </button>
-                      {/* shortcut: analysis still starts here; FE-5 (#916) moves it and removes this button. */}
-                      {canTriggerAnalysis && (
-                        <button
-                          type="button"
-                          onClick={handleTriggerAnalysis}
-                          disabled={isTriggeringAnalysis}
-                          className="px-3.5 py-2 bg-surface-container-high hover:bg-surface-container-highest disabled:opacity-50 text-on-surface font-bold text-caption rounded-lg transition shadow-sm border border-outline-variant cursor-pointer disabled:cursor-not-allowed"
-                        >
-                          {activeJob.analysisStatus === 'FAILED' ? 'Retry analysis' : 'Analyze imported positions'}
-                        </button>
-                      )}
                     </div>
                   </div>
                 )}

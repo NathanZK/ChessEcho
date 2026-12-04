@@ -17,7 +17,7 @@ export const EvalBar: React.FC<EvalBarProps> = ({ evalCp = 0, isExploring = fals
     pawns >= 0 ? `+${pawns.toFixed(2)}` : `${pawns.toFixed(2)}`;
 
   return (
-    <div className="flex flex-col items-center h-[500px] lg:h-[560px] xl:h-[600px] w-8 bg-slate-950 rounded-xl overflow-hidden border border-slate-800 shadow-inner relative select-none">
+    <div data-testid="eval-bar" className="flex flex-col items-center h-[500px] lg:h-[560px] xl:h-[600px] w-8 bg-slate-950 rounded-xl overflow-hidden border border-slate-800 shadow-inner relative select-none">
       {/* Line Exploration Lock Indicator Badge */}
       {isExploring && (
         <div className="absolute top-2 inset-x-0 flex justify-center z-10 pointer-events-none">

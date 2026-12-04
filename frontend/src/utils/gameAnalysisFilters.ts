@@ -1,4 +1,16 @@
-import { decisionSeverityName, EVALUATION_LOSS_LOWER_BOUNDS_PAWNS, type DecisionSeverityCategory } from './severityNames';
+import {
+  classifyEvaluationLoss,
+  decisionSeverityName,
+  evaluationLossName,
+  EVALUATION_LOSS_LOWER_BOUNDS_PAWNS,
+  type DecisionSeverityCategory,
+} from './severityNames';
+
+/** Where one game's analysis stands (backend `GameAnalysisStatus`). */
+export type GameAnalysisStatus = 'NOT_ANALYZED' | 'WAITING' | 'IN_PROGRESS' | 'PARTLY_ANALYZED' | 'ANALYZED';
+
+export const isGameAnalysisRunning = (status: GameAnalysisStatus | undefined) =>
+  status === 'WAITING' || status === 'IN_PROGRESS';
 
 export type { DecisionSeverityCategory };
 
@@ -88,4 +100,74 @@ export function isTimingObservation(ply: AnalyzedPly): boolean {
   const sev = ply.decisionSeverity?.toUpperCase();
   return sev === 'MINOR' || sev === 'SIGNIFICANT' || sev === 'CRITICAL';
 }
+
+/** The account's side of a game: the player of that name, else White. */
+export function userSide(
+  players: { whiteUsername?: string | null; blackUsername?: string | null },
+  username: string | undefined
+): 'WHITE' | 'BLACK' {
+  return username && players.blackUsername?.toLowerCase() === username.toLowerCase() ? 'BLACK' : 'WHITE';
+}
+
+/** The `limit` costliest moves at or above `minLoss` pawns, and how many qualified. */
+export function costliestPlies(plies: AnalyzedPly[], minLoss: number, limit: number) {
+  const qualifying = plies.filter((ply) => matchesEvalLossThreshold(ply.evalLoss, minLoss));
+  const searched = [...qualifying].sort((a, b) => (b.evalLoss ?? 0) - (a.evalLoss ?? 0)).slice(0, limit);
+  return { searched, qualifying: qualifying.length };
+}
+
+/** What an empty move list says; the verdicts on the game wait until every move is analysed. */
+export function emptyListMessage(
+  yourPlies: AnalyzedPly[],
+  threshold: number,
+  status: GameAnalysisStatus,
+  timingFilters: DecisionSeverityCategory[]
+): string {
+  if (status !== 'ANALYZED') return 'No listed moves yet.';
+  const lowest = EVALUATION_LOSS_LOWER_BOUNDS_PAWNS.INACCURACY;
+  if (!yourPlies.some((ply) => matchesEvalLossThreshold(ply.evalLoss, lowest))) {
+    return 'No inaccuracies, mistakes or blunders in this game.';
+  }
+  if (yourPlies.some((ply) => matchesEvalLossThreshold(ply.evalLoss, threshold)) && !timingFilters.includes('All')) {
+    return 'No moves match these filters.';
+  }
+  return `No mistakes at ${threshold.toFixed(2)} pawns (${evaluationLossName(classifyEvaluationLoss(threshold))}).`;
+}
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+/** The line a game card says about its analysis. */
+export function gameCardStatus(game: {
+  analysisStatus?: GameAnalysisStatus;
+  movesAnalysed?: number | null;
+  movesTotal?: number | null;
+  mistakeCount?: number | null;
+  blunderCount?: number | null;
+}): string {
+  const progress = `${game.movesAnalysed ?? 0} of ${game.movesTotal ?? 0} moves`;
+  switch (game.analysisStatus) {
+    case 'WAITING':
+      return 'Waiting…';
+    case 'IN_PROGRESS':
+      return `Analysing… ${progress}`;
+    case 'PARTLY_ANALYZED':
+      return `Partly analysed · ${progress}`;
+    case 'ANALYZED':
+      return `${plural(game.mistakeCount ?? 0, 'mistake')} · ${plural(game.blunderCount ?? 0, 'blunder')}`;
+    default:
+      return 'Not analysed yet';
+  }
+}
+
+/** The game and move a `#game-analysis?game=<id>&ply=<n>` address names. */
+export function readGameLink(hash: string): { gameId: string; plyNumber: number | null } | null {
+  const [tab, query] = hash.replace(/^#/, '').split('?');
+  const params = new URLSearchParams(query);
+  const gameId = params.get('game');
+  if (tab !== 'game-analysis' || !gameId) return null;
+  return { gameId, plyNumber: Number(params.get('ply')) || null };
+}
+
+export const gameLink = (gameId: string, plyNumber: number | null | undefined) =>
+  `#game-analysis?${new URLSearchParams({ game: gameId, ...(plyNumber ? { ply: String(plyNumber) } : {}) })}`;
 

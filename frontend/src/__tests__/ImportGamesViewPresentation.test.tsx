@@ -90,7 +90,6 @@ describe('ImportGamesView Presentation & Header Unification', () => {
         status: 'COMPLETED',
         gamesImported: 42,
         gamesSkipped: 10,
-        analysisStatus: 'COMPLETED',
       });
     });
 

@@ -24,8 +24,6 @@ import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.repository.UserPositionStatsRepository
 import com.chessprobe.repository.UserPositionWeaknessRepository
 import com.chessprobe.service.AccountOwnershipService
-import com.chessprobe.service.AnalysisOutcome
-import com.chessprobe.service.AnalysisTriggerService
 import com.chessprobe.service.ChessComClient
 import com.chessprobe.service.EngineAnalysisOrchestrator
 import com.chessprobe.service.GameImportService
@@ -34,8 +32,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
-import org.mockito.kotlin.anyOrNull
-import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -61,8 +58,6 @@ import kotlin.test.assertTrue
 @ActiveProfiles("test")
 class GameImportServiceAttributionIntegrationTest {
     @Autowired private lateinit var gameImportService: GameImportService
-
-    @Autowired private lateinit var analysisTriggerService: AnalysisTriggerService
 
     @Autowired private lateinit var ownership: AccountOwnershipService
 
@@ -199,78 +194,20 @@ class GameImportServiceAttributionIntegrationTest {
     }
 
     @Test
-    fun `executeImportJob records progress counters and triggered analysis forwards the account position IDs`() {
+    fun `executeImportJob records progress counters and starts no engine analysis`() {
         val account = connectedAccount(userA)
         val job = gameImportService.createImportJob(importRequest(account.id), AuthenticatedPrincipal(userA.id, false))
 
-        val positionsCaptor = argumentCaptor<Set<UUID>>()
-        var intermediateStatus: String? = null
-        var intermediateAnalysisStatus: String? = null
-        var intermediateImported = -1
-        var intermediateProcessed = -1
-        var intermediateEligible = -1
-
-        whenever(engineAnalysisOrchestrator.analyzeAffectedPositions(positionsCaptor.capture(), anyOrNull(), any())).thenAnswer {
-            val inFlight = asyncJobRepository.findById(job.id).orElseThrow()
-            intermediateStatus = inFlight.status
-            intermediateAnalysisStatus = inFlight.analysisStatus
-            intermediateImported = inFlight.gamesImported
-            intermediateProcessed = inFlight.gamesProcessed
-            intermediateEligible = inFlight.eligibleGamesSelected
-            AnalysisOutcome()
-        }
-
         gameImportService.executeImportJob(job.id)
-        assertEquals("NOT_STARTED", awaitTerminal(job.id).analysisStatus, "Import must not start engine analysis (#803)")
-        val finalJob = triggerAndAwaitAnalysis(job.id)
-
-        assertEquals("COMPLETED", intermediateStatus)
-        assertEquals("ANALYZING", intermediateAnalysisStatus)
-        assertEquals(1, intermediateImported)
-        assertEquals(1, intermediateProcessed)
-        assertEquals(1, intermediateEligible)
+        val finalJob = awaitTerminal(job.id)
 
         assertEquals("COMPLETED", finalJob.status)
-        assertEquals("COMPLETED", finalJob.analysisStatus)
         assertEquals(1, finalJob.gamesImported)
         assertEquals(0, finalJob.gamesSkipped)
         assertEquals(1, finalJob.gamesProcessed)
         assertEquals(1, finalJob.eligibleGamesSelected)
-
-        val forwardedPositions = positionsCaptor.firstValue
-        assertTrue(forwardedPositions.isNotEmpty(), "Parser-derived positions must be forwarded to orchestrator")
-        val savedPositions = positionRepository.findAll()
-        assertEquals(savedPositions.map { it.id }.toSet(), forwardedPositions)
-    }
-
-    @Test
-    fun `executeImportJob triggered analysis is FAILED when position analysis fails`() {
-        val account = connectedAccount(userA)
-        val job = gameImportService.createImportJob(importRequest(account.id), AuthenticatedPrincipal(userA.id, false))
-        whenever(engineAnalysisOrchestrator.analyzeAffectedPositions(any(), anyOrNull(), any())).thenReturn(
-            AnalysisOutcome(failedPositionIds = setOf(UUID.randomUUID())),
-        )
-
-        gameImportService.executeImportJob(job.id)
-        awaitTerminal(job.id)
-        val terminalJob = triggerAndAwaitAnalysis(job.id)
-        assertEquals("COMPLETED", terminalJob.status)
-        assertEquals("FAILED", terminalJob.analysisStatus)
-    }
-
-    @Test
-    fun `executeImportJob triggered analysis is FAILED when orchestrator throws an exception`() {
-        val account = connectedAccount(userA)
-        val job = gameImportService.createImportJob(importRequest(account.id), AuthenticatedPrincipal(userA.id, false))
-        whenever(engineAnalysisOrchestrator.analyzeAffectedPositions(any(), anyOrNull(), any())).thenThrow(
-            RuntimeException("Engine failure"),
-        )
-
-        gameImportService.executeImportJob(job.id)
-        awaitTerminal(job.id)
-        val terminalJob = triggerAndAwaitAnalysis(job.id)
-        assertEquals("COMPLETED", terminalJob.status)
-        assertEquals("FAILED", terminalJob.analysisStatus)
+        // Import must not start engine analysis (#803).
+        verifyNoInteractions(engineAnalysisOrchestrator)
     }
 
     @Test
@@ -385,18 +322,6 @@ class GameImportServiceAttributionIntegrationTest {
             )
             engineAnalysisRepository.save(analysis)
         }
-    }
-
-    private fun triggerAndAwaitAnalysis(jobId: UUID): com.chessprobe.domain.AsyncJob {
-        val claimed = analysisTriggerService.claim(jobId, AuthenticatedPrincipal(userA.id, false))
-        analysisTriggerService.runAnalysis(jobId, requireNotNull(claimed.workerToken))
-        val deadline = Instant.now().plus(Duration.ofSeconds(30))
-        while (Instant.now().isBefore(deadline)) {
-            val job = assertNotNull(asyncJobRepository.findById(jobId).orElse(null))
-            if (job.analysisStatus == "COMPLETED" || job.analysisStatus == "FAILED") return job
-            Thread.sleep(50)
-        }
-        throw AssertionError("analysis for job $jobId never reached a terminal status")
     }
 
     private fun awaitTerminal(jobId: UUID): com.chessprobe.domain.AsyncJob {

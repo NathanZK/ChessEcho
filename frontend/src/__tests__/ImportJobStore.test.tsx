@@ -11,7 +11,6 @@ vi.mock('../services/api', async () => {
     ...actual,
     startImportJob: vi.fn(),
     pollJobStatus: vi.fn(),
-    triggerAnalysis: vi.fn(),
     fetchSimilarityPreparation: vi.fn(() => Promise.resolve({ state: 'READY', preparedPositions: 0, totalPositions: 0 })),
   };
 });
@@ -179,143 +178,7 @@ describe('Issue 98 — import job restore and polling', () => {
     vi.useRealTimers();
   });
 
-  it('keeps polling through analysis and stops when analysis becomes terminal', async () => {
-    vi.useFakeTimers();
-    const processingJob: api.JobStatusResponse = {
-      jobId: 'job-analysis-1',
-      status: 'PROCESSING',
-      gamesImported: 10,
-      gamesSkipped: 0,
-    };
-    localStorage.setItem('chessecho_username', 'player1');
-    localStorage.setItem('chessecho_active_job', JSON.stringify(processingJob));
-
-    vi.mocked(api.pollJobStatus)
-      .mockResolvedValueOnce({
-        ...processingJob,
-        status: 'COMPLETED',
-        gamesImported: 20,
-        analysisStatus: 'ANALYZING',
-      })
-      .mockResolvedValueOnce({
-        ...processingJob,
-        status: 'COMPLETED',
-        gamesImported: 20,
-        analysisStatus: 'ANALYZING',
-      })
-      .mockResolvedValueOnce({
-        ...processingJob,
-        status: 'COMPLETED',
-        gamesImported: 20,
-        analysisStatus: 'COMPLETED',
-      });
-
-    render(<ImportGamesView connectedUsername="player1" />);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
-    });
-    expect(api.pollJobStatus).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
-    });
-    expect(api.pollJobStatus).toHaveBeenCalledTimes(2);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
-    });
-    expect(api.pollJobStatus).toHaveBeenCalledTimes(3);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
-    });
-    expect(api.pollJobStatus).toHaveBeenCalledTimes(3);
-  });
-
-  it('resumes polling a persisted completed import while analysis is running', async () => {
-    vi.useFakeTimers();
-    const analyzingJob = {
-      jobId: 'job-analysis-resume',
-      status: 'COMPLETED' as const,
-      gamesImported: 120,
-      gamesSkipped: 5,
-      analysisStatus: 'ANALYZING' as const,
-    };
-    localStorage.setItem('chessecho_username', 'hikaru');
-    localStorage.setItem('chessecho_active_job', JSON.stringify(analyzingJob));
-    vi.mocked(api.pollJobStatus).mockResolvedValue({
-      ...analyzingJob,
-      analysisStatus: 'COMPLETED',
-    });
-
-    render(<ImportGamesView connectedUsername="hikaru" />);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
-    });
-
-    expect(api.pollJobStatus).toHaveBeenCalledTimes(1);
-    expect(api.pollJobStatus).toHaveBeenCalledWith('job-analysis-resume');
-  });
-
-  it('notifies import completion exactly once while analysis polling continues', async () => {
-    vi.useFakeTimers();
-    const processingJob: api.JobStatusResponse = {
-      jobId: 'job-exactly-once',
-      status: 'PROCESSING',
-      gamesImported: 0,
-      gamesSkipped: 0,
-    };
-    localStorage.setItem('chessecho_username', 'newplayer');
-    localStorage.setItem('chessecho_active_job', JSON.stringify(processingJob));
-    const onImportStarted = vi.fn();
-
-    vi.mocked(api.pollJobStatus)
-      .mockResolvedValueOnce({
-        ...processingJob,
-        status: 'COMPLETED',
-        gamesImported: 42,
-        analysisStatus: 'ANALYZING',
-      })
-      .mockResolvedValueOnce({
-        ...processingJob,
-        status: 'COMPLETED',
-        gamesImported: 42,
-        analysisStatus: 'ANALYZING',
-      })
-      .mockResolvedValueOnce({
-        ...processingJob,
-        status: 'COMPLETED',
-        gamesImported: 42,
-        analysisStatus: 'COMPLETED',
-      });
-
-    render(
-      <ImportGamesView
-        connectedUsername="newplayer"
-        onImportStarted={onImportStarted}
-      />
-    );
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
-    });
-    expect(onImportStarted).toHaveBeenCalledTimes(1);
-    expect(onImportStarted).toHaveBeenCalledWith('newplayer');
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
-    });
-    expect(onImportStarted).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
-    });
-    expect(onImportStarted).toHaveBeenCalledTimes(1);
-  });
-
-  it('notifies import completion once for a legacy response without analysisStatus', async () => {
+  it('notifies import completion once', async () => {
     vi.useFakeTimers();
     const processingJob: api.JobStatusResponse = {
       jobId: 'job-legacy-completion',
@@ -352,38 +215,6 @@ describe('Issue 98 — import job restore and polling', () => {
     expect(api.pollJobStatus).toHaveBeenCalledTimes(1);
   });
 
-  it('does not repeat completion notification after reload during analysis', async () => {
-    vi.useFakeTimers();
-    const analyzingJob = {
-      jobId: 'job-reloaded-analysis',
-      status: 'COMPLETED' as const,
-      gamesImported: 42,
-      gamesSkipped: 0,
-      analysisStatus: 'ANALYZING' as const,
-    };
-    localStorage.setItem('chessecho_username', 'reloadedplayer');
-    localStorage.setItem('chessecho_active_job', JSON.stringify(analyzingJob));
-    const onImportStarted = vi.fn();
-    vi.mocked(api.pollJobStatus).mockResolvedValueOnce({
-      ...analyzingJob,
-      analysisStatus: 'COMPLETED',
-    });
-
-    render(
-      <ImportGamesView
-        connectedUsername="reloadedplayer"
-        onImportStarted={onImportStarted}
-      />
-    );
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
-    });
-
-    expect(api.pollJobStatus).toHaveBeenCalledTimes(1);
-    expect(onImportStarted).not.toHaveBeenCalled();
-  });
-
   it('shows import outcomes without rendering the raw processed count', () => {
     const job = {
       jobId: 'job-unknown-total',
@@ -391,7 +222,6 @@ describe('Issue 98 — import job restore and polling', () => {
       gamesImported: 1200,
       gamesSkipped: 200,
       gamesProcessed: 1470,
-      analysisStatus: 'NOT_STARTED' as const,
     };
     localStorage.setItem('chessecho_username', 'hikaru');
     localStorage.setItem('chessecho_active_job', JSON.stringify(job));
@@ -409,152 +239,18 @@ describe('Issue 98 — import job restore and polling', () => {
     expect(screen.queryByText(/^Filtered$/i)).not.toBeInTheDocument();
   });
 
-  it('keeps "Fetch weaknesses" available while clearly distinguishing incomplete analysis', async () => {
-    const analyzingJob = {
-      jobId: 'job-analysis-ui',
-      status: 'COMPLETED' as const,
-      gamesImported: 120,
-      gamesSkipped: 5,
-      analysisStatus: 'ANALYZING' as const,
-    };
+  it('offers "Fetch weaknesses" once the import has finished', async () => {
     localStorage.setItem('chessecho_username', 'hikaru');
-    localStorage.setItem('chessecho_active_job', JSON.stringify(analyzingJob));
-    const { activeJobStore } = await loadBrowserStores();
+    localStorage.setItem(
+      'chessecho_active_job',
+      JSON.stringify({ jobId: 'job-finished', status: 'COMPLETED', gamesImported: 120, gamesSkipped: 5 })
+    );
     const onNavigateTab = vi.fn();
 
     render(<ImportGamesView connectedUsername="hikaru" onNavigateTab={onNavigateTab} />);
 
-    expect(screen.getByText(/Import finished/i)).toBeInTheDocument();
-    expect(screen.getByText(/Candidate positions are being analyzed/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Analysis complete/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Fetch weaknesses' }));
     expect(onNavigateTab).toHaveBeenLastCalledWith('weaknesses');
-
-    act(() => {
-      activeJobStore.set({ ...analyzingJob, analysisStatus: 'COMPLETED' });
-    });
-    expect(screen.getByText(/Analysis complete/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Candidate positions are being analyzed/i)).not.toBeInTheDocument();
-
-    act(() => {
-      activeJobStore.set({
-        ...analyzingJob,
-        analysisStatus: 'FAILED',
-      });
-    });
-    expect(screen.getByText(/Analysis failed/i)).toBeInTheDocument();
-    expect(screen.getByText(/Import finished/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Analysis complete/i)).not.toBeInTheDocument();
-  });
-});
-
-describe('Issue 803 — on-demand engine analysis trigger', () => {
-  const importedJob: api.JobStatusResponse = {
-    jobId: 'job-trigger-1',
-    status: 'COMPLETED',
-    gamesImported: 30,
-    gamesSkipped: 2,
-    analysisStatus: 'NOT_STARTED',
-  };
-
-  const renderWithJob = (job: api.JobStatusResponse) => {
-    localStorage.setItem('chessecho_username', 'hikaru');
-    localStorage.setItem('chessecho_active_job', JSON.stringify(job));
-    return render(<ImportGamesView connectedUsername="hikaru" />);
-  };
-
-  beforeEach(() => {
-    localStorage.clear();
-    vi.clearAllMocks();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
-
-  it.each([
-    ['NOT_STARTED', /Analyze imported positions/i],
-    [undefined, /Analyze imported positions/i],
-    ['FAILED', /Retry analysis/i],
-  ] as const)('offers the trigger button when analysisStatus is %s', (analysisStatus, name) => {
-    renderWithJob({ ...importedJob, analysisStatus });
-
-    expect(screen.getByRole('button', { name })).toBeEnabled();
-  });
-
-  it.each(['ANALYZING', 'COMPLETED'] as const)('hides the trigger button when analysisStatus is %s', (analysisStatus) => {
-    renderWithJob({ ...importedJob, analysisStatus });
-
-    expect(screen.queryByRole('button', { name: /Analyze imported positions/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Retry analysis/i })).not.toBeInTheDocument();
-  });
-
-  it('does not claim analysis runs continuously in the background before it is started', () => {
-    renderWithJob(importedJob);
-
-    expect(screen.queryByText(/continuously analyzing/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/analysis\s+runs when you start it/i)).toBeInTheDocument();
-  });
-
-  it('sends a single trigger request on double click and disables the button while in flight', async () => {
-    let resolveTrigger: (value: api.JobStatusResponse) => void = () => undefined;
-    vi.mocked(api.triggerAnalysis).mockReturnValue(
-      new Promise((resolve) => {
-        resolveTrigger = resolve;
-      })
-    );
-    renderWithJob(importedJob);
-
-    const button = screen.getByRole('button', { name: /Analyze imported positions/i });
-    fireEvent.click(button);
-    fireEvent.click(button);
-
-    expect(api.triggerAnalysis).toHaveBeenCalledTimes(1);
-    expect(api.triggerAnalysis).toHaveBeenCalledWith('job-trigger-1');
-    expect(button).toBeDisabled();
-
-    await act(async () => {
-      resolveTrigger({ ...importedJob, analysisStatus: 'ANALYZING' });
-    });
-  });
-
-  it('marks the job ANALYZING after a 202 and resumes polling job status', async () => {
-    vi.useFakeTimers();
-    vi.mocked(api.triggerAnalysis).mockResolvedValue({ ...importedJob, analysisStatus: 'ANALYZING' });
-    vi.mocked(api.pollJobStatus).mockResolvedValue({ ...importedJob, analysisStatus: 'ANALYZING' });
-    renderWithJob(importedJob);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4000);
-    });
-    expect(api.pollJobStatus).not.toHaveBeenCalled();
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Analyze imported positions/i }));
-    });
-
-    expect(screen.getByText(/analysis active in background/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Analyze imported positions/i })).not.toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem('chessecho_active_job') ?? '{}').analysisStatus).toBe('ANALYZING');
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
-    });
-    expect(api.pollJobStatus).toHaveBeenCalledTimes(1);
-    expect(api.pollJobStatus).toHaveBeenCalledWith('job-trigger-1');
-  });
-
-  it('shows an error and re-enables the button when the trigger is rejected', async () => {
-    vi.mocked(api.triggerAnalysis).mockRejectedValue(new Error('ANALYSIS_NOT_TRIGGERABLE'));
-    renderWithJob({ ...importedJob, analysisStatus: 'FAILED' });
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Retry analysis/i }));
-    });
-
-    expect(screen.getByRole('alert')).toHaveTextContent(/analysis can't be started/i);
-    expect(screen.getByRole('button', { name: /Retry analysis/i })).toBeEnabled();
   });
 });
 

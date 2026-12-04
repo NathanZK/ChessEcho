@@ -336,7 +336,8 @@ flowchart TD
 - **Failure (Agreed):** a failed import shows one plain sentence, for example "Chess.com didn't answer. Try again in a few minutes.", with **Retry**. No exception text or internal codes are shown (F66; backend #896).
 - **Leaving or reloading (Agreed):** the import carries on; the same browser picks it up again on return and reload. Another device does not show it. Fine before deployment.
 - **Lost connection (Agreed):** if checking the import fails, the page keeps trying quietly and shows "Reconnecting…". After about a minute it says "Can't reach ChessProbe right now" with **Try again**, and never asks for a refresh (F68).
-- **While it runs:** the page checks the job every 2 seconds until it finishes or fails; the Start button reads "Import Job Active..." and stays disabled meanwhile.
+- **While it runs:** the app checks the job every 2 seconds until it finishes or fails; the Start button reads "Import Job Active..." and stays disabled meanwhile.
+- **Header badge (Agreed, F199):** while an import or an account analysis runs, the "Import Games" header tab carries a short live badge on every page: "Importing games", with the count of games looked at once there is one (the server sends no total), and "Analysing 40%" for an analysis, both in one badge when they run together. It goes when the job finishes, fails or stops, and at sign-out.
 - **Streaming:** games are read from Chess.com's public archives in memory, with nothing written to disk.
 
 ---

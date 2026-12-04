@@ -6,7 +6,6 @@ import com.chessprobe.service.AccountNotFoundException
 import com.chessprobe.service.AccountSelectionMismatchException
 import com.chessprobe.service.AccountSelectionRequiredException
 import com.chessprobe.service.ActiveImportJobException
-import com.chessprobe.service.AnalysisNotTriggerableException
 import com.chessprobe.service.ChessComUnavailableException
 import com.chessprobe.service.ForbiddenAccountException
 import com.chessprobe.service.PlayerNotFoundException
@@ -233,11 +232,4 @@ class GlobalExceptionHandler {
         ResponseEntity
             .status(HttpStatus.CONFLICT)
             .body(ErrorResponse(error = "ANALYSIS_ALREADY_RUNNING", details = listOf(requireNotNull(ex.message))))
-
-    /** 409 `ANALYSIS_NOT_TRIGGERABLE` when the import job has not completed or analysis is already running. */
-    @ExceptionHandler(AnalysisNotTriggerableException::class)
-    fun handleAnalysisNotTriggerable(ex: AnalysisNotTriggerableException): ResponseEntity<ErrorResponse> =
-        ResponseEntity
-            .status(HttpStatus.CONFLICT)
-            .body(ErrorResponse(error = "ANALYSIS_NOT_TRIGGERABLE", details = listOf(ex.message ?: "Analysis cannot be started")))
 }

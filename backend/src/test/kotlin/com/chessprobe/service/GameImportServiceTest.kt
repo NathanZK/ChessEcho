@@ -421,7 +421,6 @@ class GameImportServiceTest {
         service.executeImportJob(jobId)
 
         assertEquals("COMPLETED", staleJob.status)
-        assertEquals("NOT_STARTED", staleJob.analysisStatus)
         assertNull(staleJob.workerToken)
         assertNull(staleJob.leaseExpiresAt)
         verify(asyncJobRepository, times(1)).saveAndFlush(staleJob)
@@ -530,7 +529,6 @@ class GameImportServiceTest {
         service.executeImportJob(jobId)
 
         assertEquals("FAILED", job.status, "Job must transition to FAILED on batch error, never COMPLETED")
-        assertEquals("NOT_STARTED", job.analysisStatus)
         assertEquals(ImportFailureReason.CHESS_COM_UNREACHABLE, job.failureReason)
     }
 }

@@ -12,10 +12,11 @@ import {
 } from '@/services/api';
 import { formatPlayedDate } from '@/utils/formatters';
 
-const placementToEnPassant = (fen: string) => fen.trim().split(/\s+/).slice(0, 4).join(' ');
+export const placementToEnPassant = (fen: string) => fen.trim().split(/\s+/).slice(0, 4).join(' ');
 const times = (count: number) => `${count} ${count === 1 ? 'time' : 'times'}`;
 
-function ResultCard({ result, samePosition, selector, onPractice }: {
+/** One match, worded the same wherever similar positions are shown (no raw score). */
+export function SimilarResultCard({ result, samePosition, selector, onPractice }: {
   result: SimilarPositionResult;
   samePosition: boolean;
   selector: string;
@@ -135,7 +136,7 @@ export function SimilarResults({ response, loading, failed, preparation, selecto
           onLoadMore={onRetry}
         >
           {ordered.map((result) => (
-            <ResultCard key={`${response?.queryFen} ${result.positionId}`} result={result} samePosition={isSame(result)} selector={selector} onPractice={onPractice} />
+            <SimilarResultCard key={`${response?.queryFen} ${result.positionId}`} result={result} samePosition={isSame(result)} selector={selector} onPractice={onPractice} />
           ))}
         </BoardCardGrid>
       )}

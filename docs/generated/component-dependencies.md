@@ -11,7 +11,6 @@ flowchart LR
     AccountController[AccountController] --> AccountOwnershipService[AccountOwnershipService]
     AnalysisController[AnalysisController] --> AccountAnalysisService[AccountAnalysisService]
     AnalysisController[AnalysisController] --> AccountOwnershipService[AccountOwnershipService]
-    AnalysisTriggerController[AnalysisTriggerController] --> AnalysisTriggerService[AnalysisTriggerService]
     AuthController[AuthController] --> LocalCredentialService[LocalCredentialService]
     AuthController[AuthController] --> SessionCookieWriter[SessionCookieWriter]
     AuthController[AuthController] --> AuthRateLimiter[AuthRateLimiter]

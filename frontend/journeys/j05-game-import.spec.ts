@@ -11,8 +11,8 @@ import { walkImport } from './happy/walks';
  */
 
 const FINISHED_AFTER_ONE_POLL = [
-  { jobId: 'mock-import-job-1', status: 'PROCESSING', gamesImported: 5, gamesSkipped: 0, analysisStatus: 'NOT_STARTED' },
-  { jobId: 'mock-import-job-1', status: 'COMPLETED', gamesImported: 15, gamesSkipped: 1, analysisStatus: 'NOT_STARTED' },
+  { jobId: 'mock-import-job-1', status: 'PROCESSING', gamesImported: 5, gamesSkipped: 0 },
+  { jobId: 'mock-import-job-1', status: 'COMPLETED', gamesImported: 15, gamesSkipped: 1 },
 ];
 
 async function importAsGuest(page: Page) {
@@ -23,11 +23,10 @@ async function importAsGuest(page: Page) {
 
 /*
  * Where analysis starts (flowchart 2.5): "Analyze my games" on Exact-Position Analysis and on the Weakness
- * Library. The endpoints below are PROVISIONAL until backend #897 defines them: a status for the account and a
- * start that returns at once.
+ * Library, over the account's status and a start that returns at once (backend #897).
  */
 type AnalysisState = {
-  state: 'NO_GAMES' | 'NOT_ANALYSED' | 'RUNNING' | 'STOPPED' | 'ANALYSED';
+  state: 'NO_GAMES' | 'NOT_ANALYSED' | 'RUNNING' | 'STOPPED' | 'PARTLY_ANALYSED' | 'ANALYSED';
   positionsAnalysed?: number;
   positionsTotal?: number;
   newGamesSinceAnalysis?: number;
@@ -36,15 +35,13 @@ type AnalysisState = {
 async function scriptAnalysis(page: Page, initial: AnalysisState) {
   let current = initial;
   let starts = 0;
-  await page.route('**/api/analysis/status*', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(current) })
-  );
+  await page.route('**/api/analysis/status*', (route) => route.fulfill({ json: current }));
   await page.route('**/api/analysis/start', async (route) => {
     starts += 1;
     current = { state: 'RUNNING', positionsAnalysed: 0, positionsTotal: 300 };
-    await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify(current) });
+    await route.fulfill({ status: 202, json: current });
   });
-  return { starts: () => starts };
+  return { starts: () => starts, set: (next: AnalysisState) => { current = next; } };
 }
 
 test.describe('Journey J05: Game Import (guest and signed in)', () => {
@@ -75,7 +72,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05: a finished import offers no analysis and no practice', async ({ page }) => {
-    test.fail(true, 'Not built: analysis still starts on Import until FE-5 moves it (F60; #916)');
     // 1. Import a guest's games until the job finishes.
     await setupJourneyApiMocks(page, { authenticated: false, jobStatusSequence: FINISHED_AFTER_ONE_POLL });
     await importAsGuest(page);
@@ -140,7 +136,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
           status: 'COMPLETED',
           gamesImported: 8,
           gamesSkipped: 0,
-          analysisStatus: 'COMPLETED',
           accountId: DEFAULT_MOCK_ACCOUNT.id,
         },
       ],
@@ -171,7 +166,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
     timeControls: ['BLITZ'],
     gamesImported: 5,
     gamesSkipped: 0,
-    analysisStatus: 'NOT_STARTED',
   };
   const adoptedSequence = [
     ADOPTED_JOB,
@@ -352,7 +346,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05 analysis: Exact-Position Analysis with no games says to import', async ({ page }) => {
-    test.fail(true, 'Not built: three empty states on Exact-Position Analysis (F73; backend #897)');
     // 1. A signed-in user with no imported games opens Exact-Position Analysis.
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [] });
     await scriptAnalysis(page, { state: 'NO_GAMES' });
@@ -363,7 +356,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05 analysis: games that are not analysed offer "Analyze my games", which starts it', async ({ page }) => {
-    test.fail(true, 'Not built: "Analyze my games" on Exact-Position Analysis (F73; backend #897)');
     // 1. Games are imported but not analysed.
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [] });
     const analysis = await scriptAnalysis(page, { state: 'NOT_ANALYSED' });
@@ -376,8 +368,16 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
     expect(analysis.starts()).toBe(1);
   });
 
+  test('J05 analysis: before the first position is found, a running analysis does not blame the filters', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [] });
+    await scriptAnalysis(page, { state: 'RUNNING', positionsAnalysed: 0, positionsTotal: 300 });
+    await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('Analysing your games… 0 of 300 positions')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByText('No recurring weaknesses found with these filters.')).toHaveCount(0);
+  });
+
   test('J05 analysis: a running analysis shows its progress and survives a reload', async ({ page }) => {
-    test.fail(true, 'Not built: analysis progress read from the server (F75; backend #897)');
     // 1. An analysis is running when the page opens.
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [] });
     await scriptAnalysis(page, { state: 'RUNNING', positionsAnalysed: 120, positionsTotal: 300 });
@@ -391,7 +391,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05 analysis: new games since the last analysis offer "Analyze new games"', async ({ page }) => {
-    test.fail(true, 'Not built: new-games notice after an analysis (F76; backend #897)');
     // 1. An analysis finished, then 12 more games were imported.
     await setupJourneyApiMocks(page, { authenticated: true });
     await scriptAnalysis(page, { state: 'ANALYSED', newGamesSinceAnalysis: 12 });
@@ -403,7 +402,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05 analysis: an analysis that stopped can be continued', async ({ page }) => {
-    test.fail(true, 'Not built: "Analysis stopped" with Continue (F77; backend #897)');
     // 1. An analysis stopped part-way.
     await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [] });
     await scriptAnalysis(page, { state: 'STOPPED', positionsAnalysed: 120, positionsTotal: 300 });
@@ -415,7 +413,6 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 
   test('J05 analysis: the Weakness Library with games that are not analysed offers "Analyze my games"', async ({ page }) => {
-    test.fail(true, 'Not built: "Analyze my games" on the Weakness Library (F74; backend #897)');
     // 1. Games are imported but not analysed, and no clusters exist.
     await setupJourneyApiMocks(page, { authenticated: true, recurringWeaknesses: [] });
     await scriptAnalysis(page, { state: 'NOT_ANALYSED' });
@@ -424,6 +421,69 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
     // 2. The library says why there is nothing to build from, with the same button.
     await expect(page.getByText('Your games need analysing before weaknesses can be found.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Analyze my games' })).toBeVisible();
+  });
+
+  for (const [state, line, button] of [
+    [{ state: 'ANALYSED', newGamesSinceAnalysis: 12 }, '12 new games since the last analysis.', 'Analyze new games'],
+    [{ state: 'STOPPED', positionsAnalysed: 120, positionsTotal: 300 }, 'Analysis stopped.', 'Continue'],
+    [{ state: 'PARTLY_ANALYSED', positionsAnalysed: 120, positionsTotal: 300 }, 'Analysis stopped.', 'Continue'],
+  ] as const) {
+    test(`J05 analysis: "${button}" on ${state.state} sends one start request and shows the progress`, async ({ page }) => {
+      await setupJourneyApiMocks(page, { authenticated: true, weaknesses: [] });
+      const analysis = await scriptAnalysis(page, state);
+      await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
+      await expect(page.getByText(line)).toBeVisible();
+
+      await page.getByRole('button', { name: button }).click();
+      await expect(page.getByText('Analysing your games… 0 of 300 positions')).toBeVisible();
+      expect(analysis.starts()).toBe(1);
+
+      // The count follows the server.
+      analysis.set({ state: 'RUNNING', positionsAnalysed: 40, positionsTotal: 300 });
+      await expect(page.getByText('Analysing your games… 40 of 300 positions')).toBeVisible();
+    });
+  }
+
+  test('J05 analysis: "Analyze my games" on the Weakness Library starts the same analysis, with no Build clusters', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true, recurringWeaknesses: [] });
+    await page.route('**/api/weaknesses/recurring/freshness*', (route) =>
+      route.fulfill({ json: { built: false, completedAt: null, newAnalyzedGames: null } })
+    );
+    const analysis = await scriptAnalysis(page, { state: 'NOT_ANALYSED' });
+    await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('button', { name: 'Analyze my games' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Build clusters' })).toHaveCount(0);
+
+    const started = page.waitForRequest((r) => /\/api\/analysis\/start$/.test(r.url()));
+    await page.getByRole('button', { name: 'Analyze my games' }).click();
+    expect((await started).postDataJSON()).toEqual({ accountId: DEFAULT_MOCK_ACCOUNT.id });
+    await expect(page.getByText('Analysing your games… 0 of 300 positions')).toBeVisible();
+    expect(analysis.starts()).toBe(1);
+  });
+
+  test('J05 analysis: a guest starts by username, and the progress is still readable after a reload', async ({ page }) => {
+    await page.addInitScript(() => window.localStorage.setItem('chessecho_username', 'carlsen'));
+    await setupJourneyApiMocks(page, { authenticated: false, weaknesses: [] });
+    // As the backend does (#897): a guest reads the run only with the token the start returned.
+    let started = false;
+    const running = { state: 'RUNNING', positionsAnalysed: 120, positionsTotal: 300 };
+    await page.route('**/api/analysis/status*', (route) => {
+      if (!started) return route.fulfill({ json: { state: 'NOT_ANALYSED' } });
+      return route.request().headers()['x-analysis-token'] === 'guest-token'
+        ? route.fulfill({ json: running })
+        : route.fulfill({ status: 401, json: { error: 'UNAUTHENTICATED' } });
+    });
+    await page.route('**/api/analysis/start', (route) => {
+      started = true;
+      expect(route.request().postDataJSON()).toEqual({ username: 'carlsen' });
+      return route.fulfill({ status: 202, json: { ...running, accessToken: 'guest-token' } });
+    });
+    await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Analyze my games' }).click();
+    await expect(page.getByText('Analysing your games… 120 of 300 positions')).toBeVisible();
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('Analysing your games… 120 of 300 positions')).toBeVisible();
   });
 
   test('after the import, one quiet line shows the games being prepared for similar-position search', async ({ page }) => {
@@ -462,6 +522,93 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
   });
 });
 
+// A running import or analysis shows on the "Import Games" header tab, from every tab (flowchart 2.5; #835).
+test.describe('J05: header progress badge', () => {
+  const RUNNING = { jobId: 'mock-import-job-1', status: 'PROCESSING', gamesImported: 5, gamesSkipped: 0 };
+  const TABS = ['weaknesses', 'puzzles', 'game-analysis', 'progress', 'weakness-analysis', 'import'];
+  const badge = (page: Page) => page.getByRole('banner').getByTestId('job-badge');
+  const openTab = (page: Page, tab: string) => page.evaluate((t) => { window.location.hash = t; }, tab);
+
+  test('while an import runs the badge shows its progress on every tab, in plain words', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: false, jobStatusSequence: [RUNNING] });
+    await importAsGuest(page);
+    for (const tab of TABS) {
+      await openTab(page, tab);
+      await expect(badge(page), `#${tab}`).toHaveText('Importing games: 5');
+    }
+    await expect(page.getByRole('banner')).not.toContainText(/QUEUED|PROCESSING|COMPLETED|FAILED/);
+  });
+
+  test('while an account analysis runs the same badge shows its progress, and goes when it stops', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true });
+    const analysis = await scriptAnalysis(page, { state: 'RUNNING', positionsAnalysed: 120, positionsTotal: 300 });
+    await page.goto('/#puzzles', { waitUntil: 'domcontentloaded' });
+    await expect(badge(page)).toHaveText('Analysing 40%');
+    analysis.set({ state: 'STOPPED', positionsAnalysed: 150, positionsTotal: 300 });
+    await expect(badge(page)).toHaveCount(0);
+  });
+
+  for (const outcome of ['COMPLETED', 'FAILED']) {
+    test(`the badge goes when the import is ${outcome}, even from another tab`, async ({ page }) => {
+      await setupJourneyApiMocks(page, { authenticated: false, jobStatusSequence: [RUNNING, { ...RUNNING, status: outcome }] });
+      await importAsGuest(page);
+      await expect(badge(page)).toBeVisible();
+      await openTab(page, 'puzzles');
+      await expect(badge(page)).toHaveCount(0, { timeout: 10_000 });
+    });
+  }
+
+  test('the badge goes at sign-out and does not come back after a reload', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true, accounts: [DEFAULT_MOCK_ACCOUNT], jobStatusSequence: [RUNNING] });
+    await page.goto('/#import', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /Start Import/i }).click();
+    await expect(badge(page)).toBeVisible();
+    await page.getByRole('button', { name: /Sign out/i }).click();
+    await expect(badge(page)).toHaveCount(0);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('banner').getByRole('link', { name: /Sign In/i })).toBeVisible();
+    await expect(badge(page)).toHaveCount(0);
+  });
+
+  test('a reload with no running job shows no badge', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true });
+    await page.goto('/#puzzles', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('banner').getByRole('button', { name: 'Import Games' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(badge(page)).toHaveCount(0);
+  });
+
+  test('an import and an analysis share one badge that overlaps nothing at 1280 px', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await setupJourneyApiMocks(page, {
+      authenticated: true,
+      accounts: [DEFAULT_MOCK_ACCOUNT],
+      jobStatusSequence: [{ ...RUNNING, gamesImported: 12_000, accountId: DEFAULT_MOCK_ACCOUNT.id }],
+    });
+    await scriptAnalysis(page, { state: 'RUNNING', positionsAnalysed: 300, positionsTotal: 300 });
+    await page.goto('/#import', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /Start Import/i }).click();
+    await expect(badge(page)).toHaveText('Importing games: 12,000 · Analysing 100%');
+    await expect(badge(page)).toHaveCount(1);
+
+    const header = page.getByRole('banner');
+    const label = await header.getByRole('button', { name: 'Import Games' }).getByText('Import Games').boundingBox();
+    const shown = await badge(page).boundingBox();
+    const bar = await header.boundingBox();
+    const signOut = await header.getByRole('button', { name: /Sign out/i }).boundingBox();
+    if (!label || !shown || !bar || !signOut) throw new Error('the header is not rendered');
+    expect(shown.y, 'clear of the tab label').toBeGreaterThanOrEqual(label.y + label.height);
+    expect(shown.y + shown.height, 'inside the header').toBeLessThanOrEqual(bar.y + bar.height);
+    // The badge takes no width from the header, so the account controls stay on screen.
+    expect(signOut.x + signOut.width, 'Sign out on screen').toBeLessThanOrEqual(1280);
+    for (const name of ['My Games', 'Progress']) {
+      const tab = await header.getByRole('button', { name }).boundingBox();
+      if (!tab) throw new Error(`${name} is not rendered`);
+      expect(shown.y, `clear of ${name}`).toBeGreaterThanOrEqual(tab.y + tab.height - 1);
+    }
+  });
+});
+
 // Runs on the mocked API by default and on the real backend with JOURNEY_BACKEND=real (issue #911).
 test.describe('J05 happy path @real', () => {
   test('connect the Chess.com account, import its games, and see the import finish', async ({ page }) => {
@@ -485,7 +632,7 @@ test.describe('Import: agreed states without a test (G12)', () => {
   });
 
   test('after Disconnect a running import carries on, and connecting the same name again shows it', async ({ page }) => {
-    const running = { jobId: 'mock-import-job-9', status: 'PROCESSING', gamesImported: 5, gamesSkipped: 0, analysisStatus: 'NOT_STARTED' };
+    const running = { jobId: 'mock-import-job-9', status: 'PROCESSING', gamesImported: 5, gamesSkipped: 0 };
     await setupJourneyApiMocks(page, { authenticated: true, accounts: [DEFAULT_MOCK_ACCOUNT], jobStatusSequence: [running] });
     let connected = true;
     await page.route('**/api/accounts', (route) => {

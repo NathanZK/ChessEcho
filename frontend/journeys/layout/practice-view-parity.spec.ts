@@ -89,6 +89,7 @@ const ENTRIES: Entry[] = [
     open: async (page) => {
       await page.goto('/#game-analysis', { waitUntil: 'domcontentloaded' });
       await page.getByRole('button', { name: /Analyze/i }).first().click();
+      await page.getByRole('tab', { name: 'Similar' }).click();
       await page.getByRole('button', { name: /Structural Similarities/i }).click();
       await page.getByRole('button', { name: /^Practice$/ }).first().click();
     },
@@ -392,7 +393,6 @@ test.describe('The game analysis page shares the practice workspace layout (G13)
   test.use({ viewport: VIEWPORT });
 
   test('the analysis board and sidebar sit where the practice ones do, within 2 px', async ({ page }) => {
-    test.fail(true, 'Not built: one extracted workspace layout shared by practice and game analysis (F108; G13)');
     await setupJourneyApiMocks(page, { authenticated: true, puzzles: [DEFAULT_MOCK_PUZZLE], games: [DEFAULT_MOCK_GAME] });
     const boxes = async (name: string) => {
       const board = await page.locator('[data-testid="practice-board-area"]').boundingBox();

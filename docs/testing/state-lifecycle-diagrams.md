@@ -46,7 +46,7 @@ stateDiagram-v2
 
 ### 2. Import Job Lifecycle
 
-This diagram models the backend asynchronous import job lifecycle (`AsyncJob.ALLOWED_STATUSES`) and analysis pipeline (`AsyncJob.analysisStatus`):
+This diagram models the backend asynchronous import job lifecycle (`AsyncJob.ALLOWED_STATUSES`) and the account analysis a user starts (`/api/analysis/status`):
 
 ```mermaid
 stateDiagram-v2
@@ -62,11 +62,15 @@ stateDiagram-v2
     PROCESSING --> COMPLETED: Ingestion complete
     PROCESSING --> FAILED: Network or parse error
 
-    state AnalysisLifecycle {
-        [*] --> NOT_STARTED
-        NOT_STARTED --> ANALYZING: 5+ encounters
-        ANALYZING --> AnalysisDone: Depth 16 evals stored
-        ANALYZING --> AnalysisError: Engine crash or timeout
+    state AccountAnalysis {
+        [*] --> NOT_ANALYSED
+        NOT_ANALYSED --> RUNNING: user presses Analyze my games
+        RUNNING --> ANALYSED: every queued position evaluated
+        RUNNING --> STOPPED: restart or engine failure
+        RUNNING --> PARTLY_ANALYSED: no engine capacity
+        STOPPED --> RUNNING: Continue
+        PARTLY_ANALYSED --> RUNNING: Continue
+        ANALYSED --> RUNNING: Analyze new games
     }
 
     COMPLETED --> [*]
@@ -76,7 +80,7 @@ stateDiagram-v2
 **Asynchronous Import & Analysis Guarantees:**
 - **Job Status (`AsyncJob.status`)**: Follows strict unidirectional transitions: `QUEUED` &rarr; `PROCESSING` &rarr; `COMPLETED` / `FAILED`. Only one active (`QUEUED` or `PROCESSING`) job is permitted per Chess.com account connection (enforced by a partial unique index).
 - **Processing Sub-states**: Monthly PGN archives downloaded from Chess.com are parsed in-memory with zero temporary disk writes. Positions encountered are persisted as 4-field FEN occurrences.
-- **Engine Analysis (`AsyncJob.analysisStatus`)**: Operates as an independent background pipeline. Positions meeting the $\ge 5$ encounter threshold are queued for Stockfish depth 16 evaluation. Successful completion marks terminal `COMPLETED`; it does not invalidate the similarity caches, which are invalidated by the import's derived processing instead.
+- **Account analysis (`AccountAnalysisState`)**: Never started by an import. A start queues the account's positions with $\ge 5$ encounters and no evaluation; the state is read from the server, so it survives a reload.
 
 ---
 

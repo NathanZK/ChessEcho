@@ -28,9 +28,8 @@ export const DECISION_NAMES = { MINOR: 'Minor', SIGNIFICANT: 'Significant', CRIT
 /** Why a queue puzzle hurt: the tags of `GET /api/puzzles`. */
 export const PUZZLE_TAG_NAMES = { LOSS: 'Loss weakness', DECISION_TIME: 'Decision timing weakness' } as const;
 
-/** The timing filter choices: "All", the three named bands, and "None" for moves with no timing concern. */
+/** A timing filter: "All", one of the named bands, or "None" for moves with no timing concern. */
 export type DecisionSeverityCategory = 'All' | (typeof DECISION_NAMES)[keyof typeof DECISION_NAMES] | 'None';
-export const DECISION_SEVERITY_CATEGORIES: DecisionSeverityCategory[] = ['All', ...Object.values(DECISION_NAMES), 'None'];
 
 /** The name of a timing severity, or null for one that carries no band name (no concern, unknown, missing). */
 export function decisionSeverityName(severity: string | null | undefined): (typeof DECISION_NAMES)[keyof typeof DECISION_NAMES] | null {
@@ -79,3 +78,14 @@ export const EVALUATION_LOSS_THRESHOLD_OPTIONS = EVALUATION_LOSS_THRESHOLD_VALUE
   );
   return { value, label: `Threshold: ${value.toFixed(1)} pawns${band ? ` (${EVALUATION_LOSS_NAMES[band]})` : ''}` };
 });
+
+/** The move levels similar positions can be found for at "Analyze", as My Games words them (F102). */
+export const SIMILAR_LEVEL_LABELS = {
+  INACCURACY: 'Inaccuracies and worse',
+  MISTAKE: 'Mistakes and worse',
+  BLUNDER: 'Blunders only',
+} as const;
+export type SimilarLevel = keyof typeof SIMILAR_LEVEL_LABELS;
+
+/** The thinking-time chips of the game analysis page. */
+export const GAME_TIMING_CATEGORIES: DecisionSeverityCategory[] = ['All', DECISION_NAMES.SIGNIFICANT, DECISION_NAMES.CRITICAL];

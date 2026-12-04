@@ -75,7 +75,7 @@ async function connectAccount(page: Page): Promise<Account> {
   return connected.data;
 }
 
-async function importGames(page: Page, account: Account): Promise<string> {
+async function importGames(page: Page, account: Account): Promise<void> {
   const started = await api<{ jobId: string }>(page, 'POST', '/games/import', {
     accountId: account.id,
     username: account.username,
@@ -90,15 +90,16 @@ async function importGames(page: Page, account: Account): Promise<string> {
   expect(job.status, 'import job').toBe('COMPLETED');
   // Games already in the shared database are skipped, so a repeat import is still a populated one.
   expect(job.gamesImported + job.gamesSkipped, 'games imported or already present').toBeGreaterThan(0);
-  return started.data.jobId;
 }
 
-async function analyseGames(page: Page, jobId: string): Promise<void> {
-  await api(page, 'POST', '/analysis/trigger', { jobId });
-  await until('the analysis to finish', 120_000, async () => {
-    const polled = await api<{ analysisStatus: string }>(page, 'GET', `/jobs/${jobId}`);
-    return ['COMPLETED', 'FAILED'].includes(polled.data.analysisStatus) ? polled.data : undefined;
+async function analyseGames(page: Page, accountId: string): Promise<void> {
+  const started = await api<{ state: string }>(page, 'POST', '/analysis/start', { accountId });
+  expect([200, 202], 'start analysis').toContain(started.status);
+  const finished = await until('the analysis to finish', 120_000, async () => {
+    const polled = await api<{ state: string }>(page, 'GET', `/analysis/status?accountId=${accountId}`);
+    return polled.data.state === 'RUNNING' ? undefined : polled.data;
   });
+  expect(finished.state, 'analysis state').toBe('ANALYSED');
 }
 
 type Cluster = { clusterId: string; clusterType: 'STRUCTURAL' | 'DYNAMIC' };
@@ -188,9 +189,9 @@ export async function prepare(page: Page, upTo: Stage, mocks: HappyMocks = {}): 
   const account = await connectAccount(page);
   if (!reach('imported')) return;
   // Games already in the shared database are skipped by the importer, so every run can import first.
-  const jobId = await importGames(page, account);
+  await importGames(page, account);
   if (!reach('analysed')) return;
-  await analyseGames(page, jobId);
+  await analyseGames(page, account.id);
   if (!reach('clustered')) return;
   const clusters = await buildClusters(page, account.id);
   populated(clusters, 'clusters of both types');

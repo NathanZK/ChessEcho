@@ -206,7 +206,7 @@ class GameImportService(
      * Asynchronously executes a game import job by ID.
      * Loads the AsyncJob, fetches archive index, filters out completed past archives,
      * fetches unimported past months + current month, parses positions and updates UserPositionStats.
-     * Engine analysis is never started here; it is requested explicitly via AnalysisTriggerService.
+     * Engine analysis is never started here; it is requested explicitly via [AccountAnalysisService].
      *
      * Transaction boundaries are explicitly managed via TransactionTemplate around database operations,
      * ensuring no database transaction remains open during external HTTP calls to Chess.com.

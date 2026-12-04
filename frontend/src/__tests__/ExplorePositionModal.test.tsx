@@ -21,7 +21,7 @@ afterEach(() => {
 
 function openExploreModal() {
   fireEvent.click(screen.getByRole('button', { name: 'Explore / Tools' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Explore a position' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Explore a position…' }));
 }
 
 describe('shared Explore a position entry', () => {
@@ -29,11 +29,11 @@ describe('shared Explore a position entry', () => {
     renderHeader();
     // Desktop:
     fireEvent.click(screen.getByRole('button', { name: 'Explore / Tools' }));
-    expect(screen.getByRole('menuitem', { name: 'Explore a position' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Explore a position…' })).toBeInTheDocument();
 
     // Mobile menu trigger:
     fireEvent.click(screen.getByRole('button', { name: /Navigation menu/i }));
-    const mobileMenuItems = screen.getAllByRole('menuitem', { name: 'Explore a position' });
+    const mobileMenuItems = screen.getAllByRole('menuitem', { name: 'Explore a position…' });
     expect(mobileMenuItems.length).toBeGreaterThanOrEqual(1);
   });
 

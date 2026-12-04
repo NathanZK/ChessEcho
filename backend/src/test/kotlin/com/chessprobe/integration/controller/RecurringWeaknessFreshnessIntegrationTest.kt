@@ -1,12 +1,13 @@
 package com.chessprobe.integration.controller
 
-import com.chessprobe.domain.AsyncJob
+import com.chessprobe.domain.AnalysisRunState
 import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.UserPositionStats
 import com.chessprobe.domain.clustering.ClusterType
 import com.chessprobe.domain.clustering.PositionClusterSnapshot
 import com.chessprobe.domain.clustering.PositionClusterSnapshotStatus
+import com.chessprobe.repository.AccountAnalysisRepository
 import com.chessprobe.service.clustering.PositionClusteringService
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
@@ -30,6 +31,9 @@ import kotlin.test.assertTrue
 class RecurringWeaknessFreshnessIntegrationTest : RecurringWeaknessApiFixture() {
     @Autowired
     private lateinit var clusteringService: PositionClusteringService
+
+    @Autowired
+    private lateinit var accountAnalysisRepository: AccountAnalysisRepository
 
     private fun freshness(account: ChessAccount) = json(exchange("/api/weaknesses/recurring/freshness?username=${account.username}"))
 
@@ -123,20 +127,12 @@ class RecurringWeaknessFreshnessIntegrationTest : RecurringWeaknessApiFixture() 
         )
     }
 
-    /** Runs the real account analysis (`POST /api/analysis/trigger`) with the engine call replaced. */
+    /** Runs the real account analysis (`POST /api/analysis/start`) with the engine call replaced. */
     private fun analyseAccount(account: ChessAccount) {
-        val job =
-            asyncJobRepository.save(
-                AsyncJob(chessAccount = account, username = account.username, platform = "CHESS_COM", status = "COMPLETED"),
-            )
-        val triggered = exchange("/api/analysis/trigger", HttpMethod.POST, body = """{"jobId":"${job.id}"}""")
-        assertEquals(HttpStatus.ACCEPTED, triggered.statusCode, triggered.body)
-        awaitAnalysis(job.id)
-    }
-
-    private fun awaitAnalysis(jobId: UUID) {
+        val started = exchange("/api/analysis/start", HttpMethod.POST, body = """{"username":"${account.username}"}""")
+        assertEquals(HttpStatus.ACCEPTED, started.statusCode, started.body)
         repeat(200) {
-            if (asyncJobRepository.findById(jobId).orElseThrow().analysisStatus == "COMPLETED") return
+            if (accountAnalysisRepository.findById(account.id).orElse(null)?.runState == AnalysisRunState.COMPLETED) return
             Thread.sleep(100)
         }
         error("analysis did not complete")
@@ -404,8 +400,9 @@ class RecurringWeaknessFreshnessIntegrationTest : RecurringWeaknessApiFixture() 
         assertEquals(HttpStatus.ACCEPTED, imported.statusCode, imported.body)
         val importJobId = UUID.fromString(objectMapper.readTree(imported.body).path("jobId").asText())
         awaitImport(importJobId)
-        val analysed = exchange("/api/analysis/trigger", HttpMethod.POST, body = """{"jobId":"$importJobId"}""")
-        assertEquals(HttpStatus.ACCEPTED, analysed.statusCode, analysed.body)
+        val analysed = exchange("/api/analysis/start", HttpMethod.POST, body = """{"username":"$username"}""")
+        // 202 when positions are queued, 200 when the import left nothing to analyse.
+        assertTrue(analysed.statusCode.is2xxSuccessful, analysed.body)
         drainAsyncWorkerQuiescence(accountId = account.id, timeoutMs = 20_000)
 
         assertTrue(occurrenceRepository.countByChessAccountId(account.id) > 2, "the import added games")

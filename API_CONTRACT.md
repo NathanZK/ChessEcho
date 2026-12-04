@@ -177,7 +177,6 @@ curl http://localhost:8080/api/jobs/3fa85f64-5717-4562-b3fc-2c963f66afa6
   "gamesFound": 125,
   "errorMessage": null,
   "failureReason": "CHESS_COM_UNREACHABLE | CHESS_COM_BUSY | PLAYER_NOT_FOUND | INTERRUPTED | INTERNAL (only when FAILED)",
-  "analysisStatus": "NOT_STARTED | ANALYZING | COMPLETED | FAILED",
   "accountId": "account-uuid",
   "configurationState": "READY"
 }
@@ -189,8 +188,7 @@ canonical sorted time controls, and player color when the job is resolved.
 Any guest can poll any job by id (an unguessable UUID; the response holds only
 counts, dates and a public username). An authenticated caller can poll a job they
 started, or any job of an account they are connected to (including a guest's);
-otherwise `403 FORBIDDEN`. Starting analysis (section 3a) keeps the stricter
-rule: guests only for guest jobs, users only for their own jobs.
+otherwise `403 FORBIDDEN`.
 There is at most one `QUEUED`/`PROCESSING` job per account.
 
 `gamesFound` is the number of games Chess.com returned for the chosen time
@@ -200,9 +198,8 @@ was nothing in the period. `errorMessage` is always `null`: a failed job carries
 
 `status` tracks game ingestion only; import never runs Stockfish.
 Progress counters are updated after each archive. `gamesProcessed` counts every game examined,
-including imported, skipped, and games excluded by import criteria. `analysisStatus` stays `NOT_STARTED`
-after import and tracks the independent analysis lifecycle once analysis is started with
-`POST /api/analysis/trigger` (section 3a); an analysis failure does not change a completed import status.
+including imported, skipped, and games excluded by import criteria. An import never starts analysis; that is
+requested separately (section 3a).
 
 #### `404 Not Found`
 ```json
@@ -216,29 +213,7 @@ after import and tracks the independent analysis lifecycle once analysis is star
 
 ---
 
-## 3a. Trigger Engine Analysis
-
-Starts Stockfish analysis for the positions of a completed import job's account. Runs asynchronously;
-poll `GET /api/jobs/{id}` until `analysisStatus` is `COMPLETED` or `FAILED`. Allowed when the import
-`status` is `COMPLETED` and analysis is `NOT_STARTED`, `COMPLETED` or `FAILED` (re-run / retry).
-
-- **Endpoint:** `POST /api/analysis/trigger`
-- **Body:** `{ "jobId": "3fa85f64-5717-4562-b3fc-2c963f66afa6" }`
-
-### Responses
-#### `202 Accepted`
-```json
-{ "jobId": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "status": "COMPLETED", "analysisStatus": "ANALYZING" }
-```
-#### `409 Conflict`
-`{"error": "ANALYSIS_NOT_TRIGGERABLE", ...}` when the import has not completed or analysis is already
-running (a run still ANALYZING 30 minutes after it was triggered is treated as abandoned and may be re-triggered).
-#### `400` / `401` / `403` / `404`
-Missing `jobId`; or the same ownership and lookup rules as `GET /api/jobs/{id}`.
-
----
-
-## 3b. Account Analysis
+## 3a. Account Analysis
 
 Starts and reports engine analysis of an account's eligible unanalysed positions, without an import job id. A position
 is eligible when some account reached it with one colour at least `chess.analysis.min-occurrences` times (default 5).
@@ -341,7 +316,7 @@ curl "http://localhost:8080/api/games?username=magnuscarlsen&platform=CHESS_COM&
 - `moveCount` is the game's length in plies; `openingName` is the last segment of the PGN's `ECOUrl` with hyphens as
   spaces; `eco` is its `ECO` tag. Each is `null` when unavailable.
 - A guest sees `NOT_ANALYZED` with no progress or counts unless `X-Analysis-Token` holds the account's token
-  (section 3b).
+  (section 3a).
 
 ---
 
@@ -445,7 +420,7 @@ Every time the account reached one position, good moves included.
 - `evalLoss` is in pawns and `null` when the move is not evaluated, with
   `severity` `UNEVALUATED`. `timeControl` is the game's stored value.
   `gameAnalysed` is true when the game's `analysisStatus` is `ANALYZED`
-  (section 4). A guest without the account's `X-Analysis-Token` (section 3b) gets `false`.
+  (section 4). A guest without the account's `X-Analysis-Token` (section 3a) gets `false`.
 
 ```json
 {
@@ -1161,7 +1136,7 @@ the same account runs first (`WAITING`). Only plies without an evaluation are an
 
 - Signed-in callers: no body; any existing game.
 - Guests: body `{"username": "string"}`. A game of another account is `404`, a missing username `400`, and the token
-  rules of section 3b apply; the response carries `accessToken`.
+  rules of section 3a apply; the response carries `accessToken`.
 - `429 Too Many Requests` with `Retry-After: 5` when the account has no job and no engine capacity is free. The body
   is the stored analysis the caller may read (for a guest without the token, `NOT_ANALYZED` with no plies); nothing is
   recorded or started.
