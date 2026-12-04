@@ -33,27 +33,15 @@ export interface WeaknessesListProps {
   refreshKey?: number;
   sessionStatus?: 'loading' | 'authenticated' | 'unauthenticated' | 'error';
   accountStatus?: 'loading' | 'connected' | 'unconnected' | 'error';
-  initialClusterType?: 'STRUCTURAL' | 'DYNAMIC';
-  initialExpandedClusterId?: string;
-  initialEvidencePage?: number;
+  practisedClusterId?: string;
+  onPractisedChecked?: () => void;
+  openClusterId?: string;
+  onOpenClusterChange?: (clusterId: string | null) => void;
 }
 
 export const WeaknessesList: React.FC<WeaknessesListProps> = (props) => {
   if (props.mode === 'library') {
-    return (
-      <WeaknessLibraryView
-        accountId={props.accountId}
-        username={props.username}
-        isAnalysisActive={props.isAnalysisActive}
-        sessionStatus={props.sessionStatus}
-        onSelectPractice={props.onSelectPractice}
-        onWeaknessCountChange={props.onWeaknessCountChange}
-        refreshKey={props.refreshKey}
-        initialClusterType={props.initialClusterType}
-        initialExpandedClusterId={props.initialExpandedClusterId}
-        initialEvidencePage={props.initialEvidencePage}
-      />
-    );
+    return <WeaknessLibraryView {...props} />;
   }
 
   return <ExactPositionView {...props} />;

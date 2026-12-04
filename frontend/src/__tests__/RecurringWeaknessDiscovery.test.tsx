@@ -8,528 +8,229 @@ vi.mock('../services/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/api')>();
   return {
     ...actual,
-    fetchWeaknesses: vi.fn().mockResolvedValue([]),
-    fetchRecurringWeaknesses: vi.fn().mockResolvedValue([]),
+    fetchRecurringWeaknesses: vi.fn(),
+    fetchClusterFreshness: vi.fn(),
+    fetchActiveDiscoveryJob: vi.fn(),
+    fetchSimilarityPreparation: vi.fn(),
     triggerRecurringDiscovery: vi.fn(),
     getRecurringDiscoveryJobStatus: vi.fn(),
     cancelRecurringDiscoveryJob: vi.fn(),
+    getClusterPositions: vi.fn(),
   };
 });
 
-describe('Recurring Weakness Discovery & Polling (#735)', () => {
+const job = (patch: Partial<api.RecurringDiscoveryJobResponse> = {}): api.RecurringDiscoveryJobResponse => ({
+  jobId: 'job-1',
+  accountId: 'account-1',
+  status: 'PROCESSING',
+  progressPercent: 10,
+  stage: 'EVALUATION',
+  createdAt: '2026-11-09T00:00:00Z',
+  updatedAt: '2026-11-09T00:01:00Z',
+  ...patch,
+});
+
+const cluster: api.RecurringWeaknessResponse = {
+  clusterId: 'cluster-1',
+  clusterType: 'STRUCTURAL',
+  representativeFen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2',
+  memberPositionCount: 1,
+  totalOccurrences: 5,
+  distinctGamesCount: 4,
+  mistakeCount: 3,
+  rates: null,
+  evaluatedOccurrences: 0,
+  unevaluatedOccurrences: 5,
+  evalLossDistribution: {},
+  evalLossPercentages: null,
+  meanMistakeLoss: null,
+  criticality: null,
+  timeControlDecisionStats: [],
+  playablePositionCount: 1,
+  results: { wins: 0, draws: 0, losses: 0, scoreRate: null },
+  formatBreakdown: {},
+};
+
+const account = { mode: 'library' as const, accountId: 'account-1', sessionStatus: 'authenticated' as const, onSelectPractice: vi.fn() };
+const guest = { mode: 'library' as const, username: 'magnus', sessionStatus: 'unauthenticated' as const, onSelectPractice: vi.fn() };
+
+const buildButton = () => screen.findByRole('button', { name: 'Build clusters' });
+const tick = async (ms = 1600) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+describe('Weakness Library build lifecycle (#917)', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    window.sessionStorage.clear();
+    window.history.replaceState(null, '');
+    vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValue([]);
+    vi.mocked(api.fetchClusterFreshness).mockResolvedValue({ built: false, completedAt: null, newAnalyzedGames: null });
+    vi.mocked(api.fetchActiveDiscoveryJob).mockResolvedValue(null);
+    vi.mocked(api.fetchSimilarityPreparation).mockResolvedValue({ state: 'READY', preparedPositions: 0, totalPositions: 0 });
   });
 
   afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  const defaultProps = {
-    mode: 'library' as const,
-    accountId: 'test-account-uuid',
-    username: 'magnus',
-    onSelectPractice: vi.fn(),
-  };
-
-  it('renders "Find Recurring Weaknesses" action button in the toolbar', async () => {
-    render(<WeaknessesList {...defaultProps} />);
-
-    const findBtn = screen.getByRole('button', { name: /Find Recurring Weaknesses/i });
-    expect(findBtn).toBeInTheDocument();
-  });
-
-  it('displays connection prompt when attempting discovery without a connected account', async () => {
-    render(<WeaknessesList {...defaultProps} accountId={undefined} username={undefined} />);
-
-    const findBtn = screen.getByRole('button', { name: /Find Recurring Weaknesses/i });
-    fireEvent.click(findBtn);
-
-    expect(screen.getByRole('heading', { name: 'Connect Account' })).toBeInTheDocument();
-  });
-
-  it('lets an unauthenticated guest start discovery by username, poll with its token, and cancel it (#832)', async () => {
-    const guestJob: api.RecurringDiscoveryJobResponse = {
-      jobId: 'guest-job-1',
-      accountId: 'guest-account-uuid',
-      status: 'PROCESSING',
-      progressPercent: 10,
-      stage: 'EVALUATION',
-      createdAt: '2026-11-09T00:00:00Z',
-      updatedAt: '2026-11-09T00:01:00Z',
-      guestAccessToken: 'guest-secret',
-    };
-    const polledJob = { ...guestJob, progressPercent: 40, guestAccessToken: undefined };
-    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValueOnce(guestJob);
-    vi.mocked(api.getRecurringDiscoveryJobStatus).mockResolvedValue(polledJob);
-    vi.mocked(api.cancelRecurringDiscoveryJob).mockResolvedValueOnce({
-      ...polledJob,
-      status: 'CANCELLED',
-      stage: 'CANCELLED',
-    });
-
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      render(<WeaknessesList {...defaultProps} accountId={undefined} username="magnus" sessionStatus="unauthenticated" />);
-
-      fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
-      expect(screen.queryByRole('heading', { name: 'Connect Account' })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
-
-      await waitFor(() => {
-        expect(api.triggerRecurringDiscovery).toHaveBeenCalledWith(
-          expect.objectContaining({ accountId: undefined, username: 'magnus' })
-        );
-      });
-      const cancelBtn = await screen.findByRole('button', { name: /Cancel Discovery/i });
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1600);
-      });
-      expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledWith('guest-job-1', 'guest-secret');
-
-      fireEvent.click(cancelBtn);
-      await waitFor(() => {
-        expect(api.cancelRecurringDiscoveryJob).toHaveBeenCalledWith('guest-job-1', 'guest-secret');
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  const runPollingWith = async (pollError: Error, ticks: number) => {
-    const job: api.RecurringDiscoveryJobResponse = {
-      jobId: 'job-rejected',
-      accountId: 'test-account-uuid',
-      status: 'PROCESSING',
-      progressPercent: 10,
-      stage: 'EVALUATION',
-      createdAt: '2026-11-09T00:00:00Z',
-      updatedAt: '2026-11-09T00:01:00Z',
-    };
-    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValueOnce(job);
-    vi.mocked(api.getRecurringDiscoveryJobStatus).mockRejectedValue(pollError);
-
-    render(<WeaknessesList {...defaultProps} sessionStatus="authenticated" />);
-    fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
-    await waitFor(() => expect(api.triggerRecurringDiscovery).toHaveBeenCalled());
-
-    for (let i = 0; i < ticks; i += 1) {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1600);
-      });
-    }
-  };
-
-  it('stops polling at once with a readable message when access to the job is lost', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      await runPollingWith(new api.DiscoveryApiError('You no longer have access to this discovery job.', 403, 'FORBIDDEN'), 4);
-
-      expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledTimes(1);
-      expect(await screen.findByText(/no longer have access to this discovery job/)).toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('retries transient poll failures before giving up', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      await runPollingWith(new Error('Network down'), 14);
-
-      expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledTimes(10);
-      expect(await screen.findByText(/Network down/)).toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('displays connection prompt when authenticated but accountId is missing', async () => {
-    render(<WeaknessesList {...defaultProps} accountId={undefined} username="magnus" sessionStatus="authenticated" />);
-
-    const findBtn = screen.getByRole('button', { name: /Find Recurring Weaknesses/i });
-    fireEvent.click(findBtn);
-
-    expect(screen.getByRole('heading', { name: 'Connect Account' })).toBeInTheDocument();
-  });
-
-  it('forwards accountId without username to discovery and cancels without a guest token when authenticated', async () => {
-    const mockJob: api.RecurringDiscoveryJobResponse = {
-      jobId: 'job-isolation-123',
-      accountId: 'test-account-uuid',
-      status: 'PROCESSING',
-      progressPercent: 35,
-      stage: 'CLUSTERING',
-      createdAt: '2026-11-09T00:00:00Z',
-      updatedAt: '2026-11-09T00:01:00Z',
-    };
-    const cancelledJob: api.RecurringDiscoveryJobResponse = {
-      ...mockJob,
-      status: 'CANCELLED',
-      stage: 'CANCELLED',
-    };
-
-    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValueOnce(mockJob);
-    vi.mocked(api.getRecurringDiscoveryJobStatus).mockResolvedValue(mockJob);
-    vi.mocked(api.cancelRecurringDiscoveryJob).mockResolvedValueOnce(cancelledJob);
-
-    render(<WeaknessesList {...defaultProps} accountId="test-account-uuid" username="magnus" sessionStatus="authenticated" />);
-
-    // 1. Explicit cluster selection initiates discovery with accountId and without username
-    fireEvent.click(screen.getByRole('button', { name: /Structural Weakness Clusters/i }));
-    await waitFor(() => {
-      expect(api.triggerRecurringDiscovery).toHaveBeenCalledWith(
-        expect.objectContaining({
-          accountId: 'test-account-uuid',
-          username: undefined,
-          clusterType: 'STRUCTURAL',
-        })
-      );
-    });
-
-    // 2. Cancel discovery in progress
-    const cancelBtn = await screen.findByRole('button', { name: /Cancel Discovery/i });
-    fireEvent.click(cancelBtn);
-
-    await waitFor(() => {
-      expect(api.cancelRecurringDiscoveryJob).toHaveBeenCalledWith('job-isolation-123', null);
-    });
-  });
-
-  it('opens discovery modal, submits parameters, and renders progress banner', async () => {
-    const mockJob: api.RecurringDiscoveryJobResponse = {
-      jobId: 'job-123',
-      accountId: 'test-account-uuid',
-      status: 'PROCESSING',
-      progressPercent: 35,
-      stage: 'CLUSTERING',
-      createdAt: '2026-11-09T00:00:00Z',
-      updatedAt: '2026-11-09T00:01:00Z',
-    };
-
-    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValueOnce(mockJob);
-    vi.mocked(api.getRecurringDiscoveryJobStatus).mockResolvedValue(mockJob);
-
-    render(<WeaknessesList {...defaultProps} />);
-
-    const findBtn = screen.getByRole('button', { name: /Find Recurring Weaknesses/i });
-    fireEvent.click(findBtn);
-
-    // Modal is open
-    expect(screen.getByRole('dialog', { name: /Discover Recurring Weaknesses/i })).toBeInTheDocument();
-
-    // Toggle Blitz pill off and on
-    const blitzPill = screen.getByRole('button', { name: /^Blitz$/i });
-    fireEvent.click(blitzPill); // unchecked
-    fireEvent.click(blitzPill); // checked again
-
-    // Submit discovery
-    const startBtn = screen.getByRole('button', { name: /Start Discovery/i });
-    fireEvent.click(startBtn);
-
-    await waitFor(() => {
-      expect(api.triggerRecurringDiscovery).toHaveBeenCalledWith(
-        expect.objectContaining({
-          accountId: 'test-account-uuid',
-          timeControls: expect.arrayContaining(['RAPID', 'BLITZ', 'BULLET']),
-          minEvalLoss: 0.8,
-        })
-      );
-    });
-
-    // Modal closes and progress banner appears
-    await waitFor(() => {
-      expect(screen.getByText(/Stage: CLUSTERING/i)).toBeInTheDocument();
-      expect(screen.getByText(/35%/i)).toBeInTheDocument();
-    });
-  });
-
-  it('cancels discovery job when Cancel button is clicked in the progress banner', async () => {
-    const mockJob: api.RecurringDiscoveryJobResponse = {
-      jobId: 'job-123',
-      accountId: 'test-account-uuid',
-      status: 'PROCESSING',
-      progressPercent: 50,
-      stage: 'EVALUATION',
-      createdAt: '2026-11-09T00:00:00Z',
-      updatedAt: '2026-11-09T00:01:00Z',
-    };
-
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      // A slow start keeps the modal, with its own "Cancel" button, mounted while the test waits (#875).
-      vi.mocked(api.triggerRecurringDiscovery).mockImplementationOnce(
-        () => new Promise((resolve) => setTimeout(() => resolve(mockJob), 50))
-      );
-      vi.mocked(api.getRecurringDiscoveryJobStatus).mockResolvedValue(mockJob);
-      vi.mocked(api.cancelRecurringDiscoveryJob).mockResolvedValueOnce({
-        ...mockJob,
-        status: 'CANCELLED',
-      });
-
-      render(<WeaknessesList {...defaultProps} />);
-
-      fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
-      fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
-
-      const bannerCancel = screen.findByRole('button', { name: /Cancel Discovery/i });
-      expect(screen.getByRole('button', { name: /^Cancel$/ })).toBeInTheDocument();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(50);
-      });
-      fireEvent.click(await bannerCancel);
-
-      expect(api.cancelRecurringDiscoveryJob).toHaveBeenCalledWith('job-123', null);
-      expect(api.getRecurringDiscoveryJobStatus).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('cleans up polling timers when component unmounts', async () => {
-    vi.useFakeTimers();
-
-    const mockJob: api.RecurringDiscoveryJobResponse = {
-      jobId: 'job-123',
-      accountId: 'test-account-uuid',
-      status: 'PROCESSING',
-      progressPercent: 10,
-      stage: 'INGESTION',
-      createdAt: '2026-11-09T00:00:00Z',
-      updatedAt: '2026-11-09T00:01:00Z',
-    };
-
-    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValueOnce(mockJob);
-    vi.mocked(api.getRecurringDiscoveryJobStatus).mockResolvedValue(mockJob);
-
-    const { unmount } = render(<WeaknessesList {...defaultProps} />);
-
-    fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
-    });
-
-    unmount();
-
-    // Advance timers - should not trigger any further status calls
-    const initialCallCount = vi.mocked(api.getRecurringDiscoveryJobStatus).mock.calls.length;
-    act(() => {
-      vi.advanceTimersByTime(5000);
-    });
-
-    expect(vi.mocked(api.getRecurringDiscoveryJobStatus).mock.calls.length).toBe(initialCallCount);
-
     vi.useRealTimers();
   });
 
-  it('renders error banner with retry button and dismiss when discovery job fails', async () => {
-    const failedJob: api.RecurringDiscoveryJobResponse = {
-      jobId: 'job-fail-1',
-      accountId: 'test-account-uuid',
-      status: 'FAILED',
-      progressPercent: 20,
-      stage: 'FAILED',
-      errorMessage: 'Clustering generation failed: STRUCTURAL: out of memory',
-      createdAt: '2026-11-09T00:00:00Z',
-      updatedAt: '2026-11-09T00:01:00Z',
-    };
-
-    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValueOnce(failedJob);
-
-    render(<WeaknessesList {...defaultProps} />);
-
-    fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
-
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toBeInTheDocument();
-      expect(screen.getByText('Discovery Failed')).toBeInTheDocument();
-      expect(
-        screen.getByText('Clustering generation failed: STRUCTURAL: out of memory')
-      ).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Retry Discovery/i })).toBeInTheDocument();
-    });
-
-    // Dismiss banner
-    const dismissBtn = screen.getByRole('button', { name: /Dismiss banner/i });
-    fireEvent.click(dismissBtn);
-
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  it('reads on opening and starts nothing', async () => {
+    render(<WeaknessesList {...account} />);
+    await buildButton();
+    expect(api.fetchRecurringWeaknesses).toHaveBeenCalledWith('account-1', undefined);
+    expect(api.triggerRecurringDiscovery).not.toHaveBeenCalled();
   });
 
-  it('clicking retry button on failed discovery banner triggers discovery again', async () => {
-    const failedJob: api.RecurringDiscoveryJobResponse = {
-      jobId: 'job-fail-1',
-      accountId: 'test-account-uuid',
-      status: 'FAILED',
-      progressPercent: 20,
-      stage: 'FAILED',
-      errorMessage: 'Clustering generation failed',
-      createdAt: '2026-11-09T00:00:00Z',
-      updatedAt: '2026-11-09T00:01:00Z',
-    };
+  it('keeps a guest job token, polls and cancels with it, and drops it when the job ends', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValue(job({ guestAccessToken: 'secret' }));
+    vi.mocked(api.getRecurringDiscoveryJobStatus).mockResolvedValue(job({ progressPercent: 40 }));
+    vi.mocked(api.cancelRecurringDiscoveryJob).mockResolvedValue(job({ status: 'CANCELLED' }));
+    render(<WeaknessesList {...guest} />);
 
-    const retriedJob: api.RecurringDiscoveryJobResponse = {
-      jobId: 'job-retry-2',
-      accountId: 'test-account-uuid',
-      status: 'PROCESSING',
-      progressPercent: 10,
-      stage: 'INITIALIZING',
-      createdAt: '2026-11-09T00:02:00Z',
-      updatedAt: '2026-11-09T00:02:00Z',
-    };
+    fireEvent.click(await buildButton());
+    await screen.findByRole('button', { name: 'Cancel Discovery' });
+    expect(api.triggerRecurringDiscovery).toHaveBeenCalledWith({ username: 'magnus' });
+    expect(window.sessionStorage.getItem('chessecho_discovery_job')).toContain('secret');
 
-    vi.mocked(api.triggerRecurringDiscovery)
-      .mockResolvedValueOnce(failedJob)
-      .mockResolvedValueOnce(retriedJob);
+    await tick();
+    expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledWith('job-1', 'secret');
 
-    render(<WeaknessesList {...defaultProps} />);
-
-    fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Retry Discovery/i })).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: /Retry Discovery/i }));
-
-    await waitFor(() => {
-      expect(api.triggerRecurringDiscovery).toHaveBeenCalledTimes(2);
-      expect(screen.getByText(/Discovering Recurring Weaknesses/i)).toBeInTheDocument();
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Discovery' }));
+    await waitFor(() => expect(api.cancelRecurringDiscoveryJob).toHaveBeenCalledWith('job-1', 'secret'));
+    await waitFor(() => expect(window.sessionStorage.getItem('chessecho_discovery_job')).toBeNull());
   });
 
-  it('renders warning banner with partial results warning when completed with warningMessage', async () => {
-    const partialJob: api.RecurringDiscoveryJobResponse = {
-      jobId: 'job-part-1',
-      accountId: 'test-account-uuid',
-      status: 'COMPLETED',
-      progressPercent: 100,
-      stage: 'COMPLETE',
-      warningMessage: 'Partial discovery: structural clustering failed; dynamic clusters refreshed.',
-      createdAt: '2026-11-09T00:00:00Z',
-      updatedAt: '2026-11-09T00:01:00Z',
-    };
+  it('follows a running guest job after a reload, with the stored token', async () => {
+    window.sessionStorage.setItem('chessecho_discovery_job', JSON.stringify({ username: 'magnus', token: 'secret' }));
+    vi.mocked(api.fetchActiveDiscoveryJob).mockResolvedValue(job());
+    render(<WeaknessesList {...guest} />);
 
-    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValueOnce(partialJob);
-
-    render(<WeaknessesList {...defaultProps} />);
-
-    fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Partial Discovery Results')).toBeInTheDocument();
-      expect(
-        screen.getByText('Partial discovery: structural clustering failed; dynamic clusters refreshed.')
-      ).toBeInTheDocument();
-    });
-
-    // Dismiss banner
-    const dismissBtn = screen.getByRole('button', { name: /Dismiss banner/i });
-    fireEvent.click(dismissBtn);
-
-    expect(screen.queryByText('Partial Discovery Results')).not.toBeInTheDocument();
+    expect(await screen.findByText('Discovering Recurring Weaknesses...')).toBeInTheDocument();
+    expect(api.fetchActiveDiscoveryJob).toHaveBeenCalledWith(undefined, 'magnus', 'secret');
+    expect(await buildButton()).toBeDisabled();
   });
 
-  it('does not render warning banner when discovery completes without warningMessage', async () => {
-    const successJob: api.RecurringDiscoveryJobResponse = {
-      jobId: 'job-succ-1',
-      accountId: 'test-account-uuid',
-      status: 'COMPLETED',
-      progressPercent: 100,
-      stage: 'COMPLETE',
-      warningMessage: null,
-      createdAt: '2026-11-09T00:00:00Z',
-      updatedAt: '2026-11-09T00:01:00Z',
-    };
+  it('reports a start conflict and picks up the running build', async () => {
+    vi.mocked(api.triggerRecurringDiscovery).mockRejectedValue(
+      new api.DiscoveryApiError('A discovery job is already running for this account.', 409)
+    );
+    vi.mocked(api.fetchActiveDiscoveryJob).mockResolvedValueOnce(null).mockResolvedValue(job());
+    render(<WeaknessesList {...account} />);
 
-    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValueOnce(successJob);
-
-    render(<WeaknessesList {...defaultProps} />);
-
-    fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
-
-    await waitFor(() => {
-      expect(screen.queryByText('Partial Discovery Results')).not.toBeInTheDocument();
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    });
+    fireEvent.click(await buildButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent('already running for this account');
+    expect(await screen.findByText('Discovering Recurring Weaknesses...')).toBeInTheDocument();
   });
 
-  it('dismisses discovery modal when Escape key is pressed', () => {
-    render(<WeaknessesList {...defaultProps} />);
+  it.each([
+    ['at once when access to the job is lost', new api.DiscoveryApiError('You no longer have access.', 403), 1],
+    ['after ten transient failures', new Error('Network down'), 10],
+  ])('stops polling %s', async (_name, error, polls) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValue(job());
+    vi.mocked(api.getRecurringDiscoveryJobStatus).mockRejectedValue(error);
+    render(<WeaknessesList {...account} />);
+    fireEvent.click(await buildButton());
+    await screen.findByRole('button', { name: 'Cancel Discovery' });
 
-    fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
-    expect(screen.getByRole('dialog', { name: /Discover Recurring Weaknesses/i })).toBeInTheDocument();
+    for (let i = 0; i < 14; i += 1) await tick();
 
-    fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: /Discover Recurring Weaknesses/i })).not.toBeInTheDocument();
+    expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledTimes(polls);
+    expect(screen.getByRole('alert')).toHaveTextContent(error.message);
+    expect(await buildButton()).toBeEnabled();
   });
 
   it('ignores a status poll that resolves after the job was cancelled (#879)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const job: api.RecurringDiscoveryJobResponse = {
-        jobId: 'job-stale-poll',
-        accountId: 'test-account-uuid',
-        status: 'PROCESSING',
-        progressPercent: 40,
-        stage: 'EVALUATION',
-        createdAt: '2026-11-09T00:00:00Z',
-        updatedAt: '2026-11-09T00:01:00Z',
-      };
-      let resolveInFlightPoll!: (value: api.RecurringDiscoveryJobResponse) => void;
-      vi.mocked(api.triggerRecurringDiscovery).mockResolvedValueOnce(job);
-      vi.mocked(api.getRecurringDiscoveryJobStatus).mockImplementationOnce(
-        () => new Promise((resolve) => { resolveInFlightPoll = resolve; })
-      );
-      vi.mocked(api.cancelRecurringDiscoveryJob).mockResolvedValueOnce({
-        ...job,
-        status: 'CANCELLED',
-        stage: 'CANCELLED',
-      });
+    let resolvePoll!: (value: api.RecurringDiscoveryJobResponse) => void;
+    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValue(job());
+    vi.mocked(api.getRecurringDiscoveryJobStatus).mockImplementation(() => new Promise((resolve) => (resolvePoll = resolve)));
+    vi.mocked(api.cancelRecurringDiscoveryJob).mockResolvedValue(job({ status: 'CANCELLED' }));
+    render(<WeaknessesList {...account} />);
+    fireEvent.click(await buildButton());
+    const cancel = await screen.findByRole('button', { name: 'Cancel Discovery' });
+    await tick();
 
-      render(<WeaknessesList {...defaultProps} />);
-      fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
-      fireEvent.click(screen.getByRole('button', { name: /Start Discovery/i }));
-      const cancelBtn = await screen.findByRole('button', { name: /Cancel Discovery/i });
+    await act(async () => {
+      fireEvent.click(cancel);
+      await Promise.resolve();
+      resolvePoll(job({ progressPercent: 60 }));
+    });
+    await tick(3200);
 
-      // The first poll is now in flight and stays unresolved.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1600);
-      });
-      expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledTimes(1);
-
-      // The stale PROCESSING response lands after the cancel, before React has re-rendered: act holds the render
-      // (and so the poll effect's cleanup) back until it returns.
-      await act(async () => {
-        fireEvent.click(cancelBtn);
-        await Promise.resolve();
-        resolveInFlightPoll({ ...job, progressPercent: 60 });
-      });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(3200);
-      });
-
-      expect(screen.queryByText(/Discovering Recurring Weaknesses/i)).not.toBeInTheDocument();
-      expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(screen.queryByText('Discovering Recurring Weaknesses...')).not.toBeInTheDocument();
+    expect(api.getRecurringDiscoveryJobStatus).toHaveBeenCalledTimes(1);
   });
 
-  it('dismisses account prompt modal when Escape key is pressed', () => {
-    render(<WeaknessesList {...defaultProps} accountId={undefined} username={undefined} />);
+  it('stops polling when the page goes away', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(api.fetchActiveDiscoveryJob).mockResolvedValue(job());
+    const { unmount } = render(<WeaknessesList {...account} />);
+    await screen.findByText('Discovering Recurring Weaknesses...');
+    unmount();
+    await tick(5000);
+    expect(api.getRecurringDiscoveryJobStatus).not.toHaveBeenCalled();
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: /Find Recurring Weaknesses/i }));
-    expect(screen.getByRole('dialog', { name: /Connect Account/i })).toBeInTheDocument();
+  it('retries a failed rebuild as a rebuild', async () => {
+    vi.mocked(api.fetchClusterFreshness).mockResolvedValue({ built: true, completedAt: null, newAnalyzedGames: 1 });
+    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValue(job({ status: 'FAILED', errorMessage: 'out of memory' }));
+    render(<WeaknessesList {...account} />);
 
-    fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: /Connect Account/i })).not.toBeInTheDocument();
+    expect(await screen.findByText('1 new game since these clusters were built.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Rebuild clusters' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry Discovery' }));
+
+    await waitFor(() => expect(api.triggerRecurringDiscovery).toHaveBeenCalledTimes(2));
+    expect(api.triggerRecurringDiscovery).toHaveBeenLastCalledWith({ accountId: 'account-1', rebuild: true });
+  });
+
+  it('shows a partial-results warning that can be dismissed', async () => {
+    vi.mocked(api.triggerRecurringDiscovery).mockResolvedValue(job({ status: 'COMPLETED', warningMessage: 'Dynamic only.' }));
+    render(<WeaknessesList {...account} />);
+    fireEvent.click(await buildButton());
+
+    expect(await screen.findByText('Dynamic only.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss banner' }));
+    expect(screen.queryByText('Dynamic only.')).not.toBeInTheDocument();
+  });
+
+  it('lists clusters of a half-built account and still offers Build clusters', async () => {
+    vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValue([cluster]);
+    render(<WeaknessesList {...account} />);
+    expect(await screen.findByTestId('weakness-cluster-card')).toBeInTheDocument();
+    expect(await buildButton()).toBeEnabled();
+    expect(screen.getByText('5 of 5 not analysed yet')).toBeInTheDocument();
+    expect(screen.queryByTestId('loss-share-bar')).not.toBeInTheDocument();
+  });
+
+  it('closes the dialog and reloads when a rebuild replaced the weakness', async () => {
+    vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValue([cluster]);
+    vi.mocked(api.getClusterPositions).mockRejectedValue(new Error('CLUSTER_SUPERSEDED'));
+    render(<WeaknessesList {...account} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'See variations' }));
+
+    expect(await screen.findByText('These clusters were rebuilt.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(api.fetchRecurringWeaknesses).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks a guest to sign in for variations, without reading them', async () => {
+    vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValue([cluster]);
+    render(<WeaknessesList {...guest} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Practice' }));
+
+    expect(screen.getByRole('dialog')).toHaveTextContent('Sign in to see variations.');
+    expect(api.getClusterPositions).not.toHaveBeenCalled();
+  });
+
+  it('reads nothing for a signed-in user with no connected account', () => {
+    render(<WeaknessesList mode="library" sessionStatus="authenticated" accountStatus="unconnected" onSelectPractice={vi.fn()} />);
+    expect(screen.getByText('Connect your Chess.com account on the Import page to see your positions.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go to Import' })).toBeInTheDocument();
+    expect(api.fetchRecurringWeaknesses).not.toHaveBeenCalled();
   });
 });

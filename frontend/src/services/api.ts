@@ -1222,11 +1222,8 @@ export interface RecurringDiscoveryRequest {
   accountId?: string;
   username?: string;
   clusterType?: ClusterType;
-  timeControls?: string[];
-  minMistakeSeverity?: string;
-  minEvalLoss?: number;
-  fromDate?: string;
-  toDate?: string;
+  /** Generate again clusters that already exist; without it a built type is reused. */
+  rebuild?: boolean;
 }
 
 export type DiscoveryJobStatus = 'QUEUED' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
@@ -1288,20 +1285,63 @@ function discoveryJobTokenHeaders(guestAccessToken?: string | null): Record<stri
 export interface RecurringWeaknessResponse {
   clusterId: string;
   clusterType: ClusterType;
-  recommendationPriority: number;
   representativeFen: string;
   memberPositionCount: number;
   totalOccurrences: number;
   distinctGamesCount: number;
   mistakeCount: number;
-  mistakeFrequency: number;
-  blunderRate: number;
+  rates: { inaccuracy: number; mistake: number; blunder: number } | null;
   evaluatedOccurrences: number;
   unevaluatedOccurrences: number;
   evalLossDistribution: Record<string, number>;
-  evalLossPercentages: Record<string, number>;
-  timingProfile: Record<string, number>;
+  /** The four evaluated bands as percentages of evaluated occurrences; null when none is evaluated. */
+  evalLossPercentages: Record<string, number> | null;
+  meanMistakeLoss: number | null;
+  criticality: EvaluationLossSeverity | null;
+  timeControlDecisionStats: Array<{
+    timeControl: string;
+    occurrences: number;
+    averageDecisionTimeMs: number;
+    decisionSeverity: DecisionSeverity;
+  }>;
+  playablePositionCount: number;
+  results: { wins: number; draws: number; losses: number; scoreRate: number | null };
   formatBreakdown: Record<string, number>;
+}
+
+export interface ClusterFreshnessResponse {
+  built: boolean;
+  completedAt: string | null;
+  newAnalyzedGames: number | null;
+}
+
+const clusterSelector = (accountId?: string, username?: string) =>
+  new URLSearchParams(accountId ? { accountId } : { username: username ?? '' });
+
+export async function fetchClusterFreshness(accountId?: string, username?: string): Promise<ClusterFreshnessResponse> {
+  const response = await apiFetch(`${API_BASE_URL}/weaknesses/recurring/freshness?${clusterSelector(accountId, username)}`, {
+    credentials: 'include',
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to read cluster freshness: ${response.status}`);
+  }
+  return await response.json();
+}
+
+/** The account's running discovery job, or null when none is running (204). */
+export async function fetchActiveDiscoveryJob(
+  accountId?: string,
+  username?: string,
+  guestAccessToken?: string | null
+): Promise<RecurringDiscoveryJobResponse | null> {
+  const response = await apiFetch(`${API_BASE_URL}/weaknesses/recurring/jobs/active?${clusterSelector(accountId, username)}`, {
+    credentials: 'include',
+    headers: discoveryJobTokenHeaders(guestAccessToken),
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to read the running discovery job: ${response.status}`);
+  }
+  return response.status === 204 ? null : await response.json();
 }
 
 export async function triggerRecurringDiscovery(
@@ -1486,6 +1526,11 @@ export interface ClusterMemberPosition {
   platformGameId: string;
   plyNumber: number;
   moveNumber: number;
+  occurrenceCount?: number;
+  lastPlayedAt?: string | null;
+  /** Most severe band among the evaluated occurrences; null when none is evaluated. */
+  headlineBand?: EvaluationLossSeverity | null;
+  occurrences?: PositionOccurrence[];
 }
 
 export interface ClusterMemberPositionsResponse {

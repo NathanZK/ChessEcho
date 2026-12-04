@@ -135,7 +135,7 @@ export type PracticePuzzlesViewProps = {
 // new tab cannot silently fall through to another tab's name (issue 841). null: no back target.
 const RETURN_TAB_LABELS: Record<TabType, string | null> = {
   puzzles: null,
-  weaknesses: 'Weaknesses',
+  weaknesses: 'Weakness Library',
   'weakness-analysis': 'Exact-Position Analysis',
   'long-decisions': 'Decision Timing',
   'similar-positions': 'Similar Positions',

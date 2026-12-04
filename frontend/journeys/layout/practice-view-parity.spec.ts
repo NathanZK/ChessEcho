@@ -43,7 +43,6 @@ const ENTRIES: Entry[] = [
       await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
       await page.locator('[data-testid="weakness-cluster-card"]').first().getByRole('button', { name: /^Practice$/ }).click();
     },
-    expectedFailure: 'Not built: "Practice" on a J01 card opening the J02 queue (#851, flowchart 2.1)',
   },
   {
     name: 'J06 Decision Timing',

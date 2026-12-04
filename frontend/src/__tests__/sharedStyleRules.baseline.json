@@ -5,9 +5,6 @@
   "components/ChessBoardArea.tsx": {
     "source branch": 1
   },
-  "components/EvidencePositionCard.tsx": {
-    "own board import": 1
-  },
   "components/ExplorePositionModal.tsx": {
     "own position input": 2
   },
@@ -37,10 +34,6 @@
   "components/SimilarPositionsView.tsx": {
     "own card markup": 2,
     "own position input": 1
-  },
-  "components/WeaknessLibraryView.tsx": {
-    "own board import": 1,
-    "own card markup": 2
   },
   "types/puzzle.ts": {
     "source branch": 3

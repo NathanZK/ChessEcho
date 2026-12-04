@@ -35,13 +35,13 @@ test.describe('Journey J12: Multi-Tab Sign-Out Synchronization', () => {
     await pageA.getByRole('button', { name: /Sign out/i }).click();
 
     // 6. Verify Tab A immediately transitions to unauthenticated guest status
-    await expect(pageA.getByRole('link', { name: /Sign In/i })).toBeVisible();
+    await expect(pageA.getByRole('banner').getByRole('link', { name: /Sign In/i })).toBeVisible();
     await expect(pageA.getByRole('link', { name: /Register/i })).toBeVisible();
     await expect(pageA.getByRole('button', { name: /Sign out/i })).toHaveCount(0);
 
     // 7. Assert Tab B receives BroadcastChannel('chessprobe_auth') LOGOUT message and transitions
     // to unauthenticated status immediately WITHOUT manual page reload
-    await expect(pageB.getByRole('link', { name: /Sign In/i })).toBeVisible();
+    await expect(pageB.getByRole('banner').getByRole('link', { name: /Sign In/i })).toBeVisible();
     await expect(pageB.getByRole('link', { name: /Register/i })).toBeVisible();
     await expect(pageB.getByRole('button', { name: /Sign out/i })).toHaveCount(0);
 

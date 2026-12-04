@@ -49,12 +49,6 @@ const PROVISIONAL: Record<string, Record<string, string>> = {
 
 /** Fields the backend no longer sends that the current screens still read, each with the issue that removes them. */
 const RETIRED: Record<string, Record<string, string>> = {
-  RecurringWeaknessResponse: {
-    recommendationPriority: '#851',
-    mistakeFrequency: '#851',
-    blunderRate: '#851',
-    timingProfile: '#851',
-  },
 };
 
 function unexplained(dto: string, fixture: Record<string, unknown>): string[] {

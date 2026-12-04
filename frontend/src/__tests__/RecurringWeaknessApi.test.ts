@@ -29,19 +29,21 @@ describe('Recurring Weakness API client', () => {
   const mockWeakness: RecurringWeaknessResponse = {
     clusterId: 'c1111111-2222-3333-4444-555555555555',
     clusterType: 'STRUCTURAL',
-    recommendationPriority: 0.25,
     representativeFen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
     memberPositionCount: 5,
     totalOccurrences: 20,
     distinctGamesCount: 15,
     mistakeCount: 12,
-    mistakeFrequency: 60,
-    blunderRate: 25,
+    rates: { inaccuracy: 10, mistake: 20, blunder: 25 },
+    meanMistakeLoss: 1.1,
+    criticality: 'MISTAKE',
+    playablePositionCount: 1,
+    results: { wins: 2, draws: 1, losses: 1, scoreRate: 62.5 },
     evaluatedOccurrences: 20,
     unevaluatedOccurrences: 0,
     evalLossDistribution: { '0.8-1.5': 8, '1.5-3.0': 4 },
     evalLossPercentages: { '0.8-1.5': 66.7, '1.5-3.0': 33.3 },
-    timingProfile: { 'FAST': 3, 'NORMAL': 10, 'SLOW': 7 },
+    timeControlDecisionStats: [],
     formatBreakdown: { 'RAPID': 12, 'BLITZ': 8 },
   };
 
@@ -57,8 +59,7 @@ describe('Recurring Weakness API client', () => {
 
     const request: RecurringDiscoveryRequest = {
       accountId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
-      timeControls: ['RAPID', 'BLITZ'],
-      minEvalLoss: 0.8,
+      rebuild: true,
     };
 
     const result = await triggerRecurringDiscovery(request);
@@ -176,12 +177,12 @@ describe('Recurring Weakness API client', () => {
       vi.fn().mockResolvedValue({
         ok: false,
         status: 400,
-        json: async () => ({ error: 'Invalid time controls' }),
+        json: async () => ({ error: 'Invalid cluster type' }),
       })
     );
 
     await expect(
-      triggerRecurringDiscovery({ accountId: 'uuid', timeControls: ['INVALID'] })
-    ).rejects.toThrow('Invalid time controls');
+      triggerRecurringDiscovery({ accountId: 'uuid' })
+    ).rejects.toThrow('Invalid cluster type');
   });
 });

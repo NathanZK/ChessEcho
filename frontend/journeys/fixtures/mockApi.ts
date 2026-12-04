@@ -186,19 +186,21 @@ export const DEFAULT_MOCK_GAME_ANALYSIS = {
 export const DEFAULT_MOCK_RECURRING_WEAKNESS = {
   clusterId: 'cluster-uuid-1',
   clusterType: 'STRUCTURAL',
-  recommendationPriority: 0.85,
   representativeFen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
   memberPositionCount: 4,
   totalOccurrences: 18,
   distinctGamesCount: 14,
   mistakeCount: 10,
-  mistakeFrequency: 55,
-  blunderRate: 30,
+  rates: { inaccuracy: 0, mistake: 33.3, blunder: 22.2 },
   evaluatedOccurrences: 18,
   unevaluatedOccurrences: 0,
-  evalLossDistribution: { MISTAKE: 6, BLUNDER: 4 },
-  evalLossPercentages: { MISTAKE: 60, BLUNDER: 40 },
-  timingProfile: { NO_CONCERN: 2, MINOR: 9, SIGNIFICANT: 5, CRITICAL: 2 },
+  evalLossDistribution: { NO_CONCERN: 8, MISTAKE: 6, BLUNDER: 4 },
+  evalLossPercentages: { NO_CONCERN: 44.4, INACCURACY: 0, MISTAKE: 33.3, BLUNDER: 22.2 },
+  meanMistakeLoss: 1.4,
+  criticality: 'MISTAKE',
+  timeControlDecisionStats: [],
+  playablePositionCount: 4,
+  results: { wins: 6, draws: 2, losses: 6, scoreRate: 50 },
   formatBreakdown: { RAPID: 10, BLITZ: 8 },
 };
 
@@ -206,8 +208,6 @@ export const DEFAULT_MOCK_DYNAMIC_RECURRING_WEAKNESS = {
   ...DEFAULT_MOCK_RECURRING_WEAKNESS,
   clusterId: 'cluster-uuid-2',
   clusterType: 'DYNAMIC',
-  mistakeFrequency: 65,
-  blunderRate: 40,
 };
 
 export const DEFAULT_MOCK_CLUSTER_POSITION = {
@@ -959,6 +959,14 @@ export async function setupJourneyApiMocks(
       }),
     });
   });
+
+  // Built whenever there is a list, with nothing newer and no build running, unless a journey says otherwise.
+  await page.route('**/api/weaknesses/recurring/freshness*', async (route) => {
+    const listed = recurringWeaknessResolver?.(new URLSearchParams()) ?? recurringWeaknesses;
+    const built = listed.length > 0;
+    await route.fulfill({ json: { built, completedAt: built ? '2026-11-09T00:00:00Z' : null, newAnalyzedGames: built ? 0 : null } });
+  });
+  await page.route('**/api/weaknesses/recurring/jobs/active*', (route) => route.fulfill({ status: 204, body: '' }));
 
   await page.route('**/api/weaknesses/recurring*', async (route) => {
     if (await applyRouteFault(route, currentRouteFaults.recurringWeaknesses)) return;

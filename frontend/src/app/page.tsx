@@ -67,6 +67,16 @@ export default function Home() {
   }, []);
 
   const [weaknessCount, setWeaknessCount] = useState<number>(0);
+  // What the Weakness Library gets back after practice or Similar Positions took the user away.
+  const [libraryContext, setLibraryContext] = useState<LibraryPracticeContext>({});
+  const handlePractisedChecked = React.useCallback(
+    () => setLibraryContext((context) => ({ ...context, practisedClusterId: undefined })),
+    []
+  );
+  const handleOpenClusterChange = React.useCallback(
+    (clusterId: string | null) => setLibraryContext((context) => ({ ...context, openClusterId: clusterId ?? undefined })),
+    []
+  );
   const [hasLongDecisionReturnContext, setHasLongDecisionReturnContext] = useState(false);
   const [hasSimilarPositionsReturnContext, setHasSimilarPositionsReturnContext] = useState(false);
   const [hasGameAnalysisReturnContext, setHasGameAnalysisReturnContext] = useState(false);
@@ -80,6 +90,7 @@ export default function Home() {
     practiceActionsRef.current?.clearAccountUiState();
     setWeaknessCount(0);
     resetLists();
+    setLibraryContext({});
     setHasLongDecisionReturnContext(false);
     setHasSimilarPositionsReturnContext(false);
     setHasGameAnalysisReturnContext(false);
@@ -142,7 +153,6 @@ export default function Home() {
   const [minEvalLoss, setMinEvalLoss] = useState<number>(DEFAULT_EVAL_LOSS_THRESHOLD);
   const [minMistakeCount, setMinMistakeCount] = useState<number>(3);
   const [puzzleColorFilter, setPuzzleColorFilter] = useState<'BOTH' | 'WHITE' | 'BLACK'>('BOTH');
-  const [weaknessClusterSnapshot, setWeaknessClusterSnapshot] = useState<LibraryPracticeContext | null>(null);
 
   const handleMinEvalLossChange = (val: number) => {
     practiceActionsRef.current?.invalidatePuzzleRequests();
@@ -196,7 +206,7 @@ export default function Home() {
     context?: LibraryPracticeContext
   ) => {
     if (context) {
-      setWeaknessClusterSnapshot(context);
+      setLibraryContext(context);
     }
     const returnTab = activeTab === 'weakness-analysis' ? 'weakness-analysis' : 'weaknesses';
     if (returnTab === 'weakness-analysis') keepList(returnTab);
@@ -316,6 +326,7 @@ export default function Home() {
         setActiveTab={(tab) => {
           // Choosing a tab in the header ends a Similar Positions visit another page started.
           lists.endSimilarVisit();
+          setLibraryContext((context) => ({ ...context, openClusterId: undefined }));
           changeTab(tab);
         }}
         onExplorePosition={handleExplorePosition}
@@ -382,12 +393,17 @@ export default function Home() {
                 !!session.activeUsername && activeJobStatus?.analysisStatus === 'ANALYZING'
               }
               sessionStatus={session.sessionStatus}
+              accountStatus={session.accountStatus}
+              onRetryAccountLoad={session.retryAccountLoad}
+              onNavigateImport={() => changeTab('import')}
+              onFindSimilar={(fen) => findSimilar('weaknesses', fen)}
               onSelectPractice={handleSelectPracticeFromLibrary}
               onWeaknessCountChange={setWeaknessCount}
               refreshKey={weaknessRefreshKey}
-              initialClusterType={weaknessClusterSnapshot?.clusterType}
-              initialExpandedClusterId={weaknessClusterSnapshot?.expandedClusterId}
-              initialEvidencePage={weaknessClusterSnapshot?.evidencePage}
+              practisedClusterId={libraryContext.practisedClusterId}
+              onPractisedChecked={handlePractisedChecked}
+              openClusterId={libraryContext.openClusterId}
+              onOpenClusterChange={handleOpenClusterChange}
             />
           )}
 
