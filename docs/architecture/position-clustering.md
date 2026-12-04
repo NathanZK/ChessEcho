@@ -40,11 +40,13 @@ flowchart TD
     OutlierEviction --> Snapshot
 ```
 
+The candidate corpus is the account's personal positions (`PersonalPositionCorpusProvider` for structural, `PersonalDynamicCorpusProvider` for dynamic), minus Black to move after 1. e4 or 1. d4: book replies that would otherwise pile up as an opening "weakness" (`OPENING_REPLY_PLACEMENTS` in `PositionClusteringService`).
+
 ### 2.1 Decoupled Clustering Modes (`ClusterType`)
 - **`ClusterType.STRUCTURAL`**: Uses static relational BM25 token representation partitioned into pawn-structure and piece-placement subvectors. A configurable internal weighting parameter $\alpha \in [0.0, 1.0]$ (default $\alpha = 0.60$) balances structural pawn tokens ($v_P$) and piece placement tokens ($v_{Pc}$):
   $$v(p) = [\sqrt{\alpha}\hat{v}_{\text{pawn}}, \sqrt{1-\alpha}\hat{v}_{\text{piece}}]$$
   Vectors use true cosine similarity with explicit zero-norm guards for boundary states.
-- **`ClusterType.DYNAMIC`**: Uses precomputed quiescence-extended tactical continuations stored in `position_continuation_artifact`. The engine contract enforces a nominal depth-10 search (single-threaded, 16MB Hash, `Ponder=false`) preserving all MultiPV-1 moves, followed by an 8-ply bounded quiescence search (5,000 node cap). Only positions resolving cleanly (`RESOLVED_QUIET` via `QUIET_STOP` or `RESOLVED_TERMINAL` via checkmate/stalemate) are eligible for clustering tokens. Incomplete lines (`INCOMPLETE_LIMIT` from `PLY_LIMIT`, `NODE_LIMIT`, or `PV_EXHAUSTED`) and unanalyzed positions are excluded from vector generation and assigned `ISOLATE` with explicit `isolation_reason` metadata, tracked alongside `analyzed_position_count` and `eligible_position_count` on `PositionClusterSnapshot`.
+- **`ClusterType.DYNAMIC`**: Uses precomputed quiescence-extended tactical continuations stored in `position_continuation_artifact`. The engine contract enforces a nominal depth-10 search (single-threaded, 16MB Hash, `Ponder=false`) preserving all MultiPV-1 moves, followed by a bounded quiescence extension (depth 8, at most 10 plies, 5,000 node cap, 5,000 ms timeout). `SimilarityPreparationService` seeds a `PENDING` artifact for each of the account's positions after every completed import, and `DynamicContinuationCoordinator` resolves them in the background; a build starts none of this. Only positions resolving cleanly (`RESOLVED_QUIET` via `QUIET_STOP` or `RESOLVED_TERMINAL` via checkmate/stalemate) are eligible for clustering tokens. Incomplete lines (`INCOMPLETE_LIMIT` from `PLY_LIMIT`, `NODE_LIMIT`, or `PV_EXHAUSTED`) and unanalyzed positions are excluded from vector generation and assigned `ISOLATE` with explicit `isolation_reason` metadata, tracked alongside `analyzed_position_count` and `eligible_position_count` on `PositionClusterSnapshot`.
 
 ### 2.2 Relaxed Mutual Nearest Neighbors (MNN) Graph Construction
 To construct robust thematic similarity graphs while avoiding disconnected components:
@@ -211,7 +213,7 @@ The following trace demonstrates how two distinct historical positions sharing a
    At $B_k$, the White bishop has been captured on h7 and Black's king is exposed on h7. The position remains forcing (unresolved tactical tension). Quiescence extension (`resolveForcingPvContinuation`) is triggered directly on $B_k$.
 
 ### 5.3 Quiescence Extension & Termination
-- **Quiescence Options**: `maxDepth = 8, maxNodes = 5000L, timeoutMs = 250L, maxPlies = 10`.
+- **Quiescence Options**: `maxDepth = 8, maxNodes = 5000L, timeoutMs = 5000L, maxPlies = 10` (`DynamicContinuationCoordinator.defaultQuiescenceOptions`).
 - **Returned Continuation Moves**:
   - Position A: `f3g5 h7g8` (Ng5+ Kg8) $\to$ `TerminationReason.QUIET_STOP`
   - Position B: `f3g5 h7g6` (Ng5+ Kg6) $\to$ `TerminationReason.QUIET_STOP`

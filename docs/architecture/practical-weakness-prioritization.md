@@ -1,14 +1,14 @@
 # Practical Weakness Prioritization Specification
 
 ## Purpose
-Specifies the mathematical formulas, confidence-interval derivations, and configuration parameters used by `PracticalEvidenceService` to compute `recommendationPriority`.
+Specifies the mathematical formulas, confidence-interval derivations, and configuration parameters used to compute `recommendationPriority`: `PracticalEvidenceService` tallies wins, draws and losses, and `WeaknessPriorityPolicy` classifies them and adjusts priority.
 
 ---
 
 ## 1. Overview & Separation of Concerns
 
 ChessProbe separates objective engine evaluation loss from empirical practical performance:
-- **Objective Priority (`priority`)**: Determined by historical mistake count, average centipawn evaluation loss, and recency decay. It is never overwritten by practical ranking.
+- **Objective Priority (`priority`)**: Determined by historical mistake count, evaluation loss (in pawns), and recency decay. It is never overwritten by practical ranking.
 - **Recommendation Priority (`recommendationPriority`)**: Confidence-gated adjustment applied to `priority` based on whether the player statistically underperforms or overperforms an empirical baseline across historical games reaching the position.
 
 When practical ranking is disabled via `CHESS_WEAKNESS_PRACTICAL_RANKING_ENABLED=false`, `recommendationPriority` equals `priority`.
@@ -21,13 +21,13 @@ When practical ranking is disabled via `CHESS_WEAKNESS_PRACTICAL_RANKING_ENABLED
 For a given position and player account:
 1. Only completed games with a known decisive or drawn result are eligible.
 2. If the position occurred multiple times within the same game, the game is counted exactly once (deduplicated by game ID).
-3. If distinct eligible games $N < \text{sampleFloor}$ (default 5), evidence is classified as **INCONCLUSIVE**, and priority is unchanged.
+3. If distinct eligible games $N < \text{sampleFloor}$ (default 5), evidence is classified as **INSUFFICIENT**, and priority is unchanged.
 
 The empirical score rate $\hat{p}$ is defined as:
 $$\hat{p} = \frac{\text{wins} + 0.5 \times \text{draws}}{N}$$
 
 ### 2.2 Conservative Wilson Score Confidence Interval
-To account for uncertainty in small samples, `PracticalEvidenceService` computes a conservative Bernoulli Wilson score interval $(p^-, p^+)$ at confidence parameter $z$:
+To account for uncertainty in small samples, `WeaknessPriorityPolicy` computes a conservative Bernoulli Wilson score interval $(p^-, p^+)$ at confidence parameter $z$:
 
 $$p^\pm = \frac{\hat{p} + \frac{z^2}{2N} \pm z \sqrt{\frac{\hat{p}(1 - \hat{p})}{N} + \frac{z^2}{4N^2}}}{1 + \frac{z^2}{N}}$$
 
@@ -76,5 +76,5 @@ With default maximum adjustment $\Delta = 0.25$:
 ---
 
 ## 4. Rollback and Operational Safeguards
-1. **Dynamic Disabling**: Setting `CHESS_WEAKNESS_PRACTICAL_RANKING_ENABLED=false` immediately disables practical score calculation without database modification or data loss.
+1. **Disabling**: Setting `CHESS_WEAKNESS_PRACTICAL_RANKING_ENABLED=false` and restarting the backend (properties are bound at startup) stops practical evidence from adjusting priority, without database modification or data loss.
 2. **Fail-Closed Validation**: Invalid parameter values (e.g. sample floor < 1, z-score <= 0) throw `IllegalArgumentException` during Spring bean initialization.

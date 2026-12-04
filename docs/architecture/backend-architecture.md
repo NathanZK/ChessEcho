@@ -16,7 +16,7 @@ the linked subsystem documents below retain deeper domain detail.
 | Persistence | Spring Data repositories persist users, identities, sessions, accounts, jobs, games, positions, occurrences, engine evaluations, and training attempts/events in PostgreSQL. Flyway applies the pre-deployment baseline at `backend/src/main/resources/db/migration/V1__baseline.sql`; database constraints and triggers enforce invariants in addition to service checks. |
 | External/process | `ChessComClient` calls the Chess.com PubAPI. `StockfishService` manages the Stockfish subprocess for analysis and move evaluation. |
 
-The endpoint diagrams and tables below cover 28 method mappings across all 14
+The endpoint diagrams and tables below cover 38 method mappings across all 17
 current controllers, including routes behind profile/property conditions.
 
 ### Decoupled Processing Lifecycles
@@ -36,21 +36,20 @@ flowchart TB
     end
 
     subgraph Workflows ["Decoupled Processing Lifecycles"]
-        W1["1. Game Ingestion Pipeline<br/>Async Job: Archives to Replay,<br/>Occurrences & Candidate Eval"]
+        W1["1. Game Ingestion Pipeline<br/>Async Job: Archives to Replay,<br/>Occurrences (no engine analysis)"]
         W2["2. Weakness & Practice Derivation<br/>Read-Time Join: Occurrences,<br/>Evaluations, Recency Decay"]
         W3["3. Thematic Clustering & Discovery<br/>Async Snapshot Job:<br/>Relaxed MNN + CWTS Leiden"]
-        W4["4. Dynamic Similarity Retrieval<br/>Online Query: DynamicInvertedIndex<br/>+ Stockfish MultiPV Rerank"]
-        W5["5. Individual Game Analysis<br/>On-Demand: Ply Evaluation,<br/>Mistake Review (429 Throttled)"]
-        W6["6. Interactive Move Evaluation<br/>Online Query: Live Stockfish<br/>via MoveEvaluationService"]
+        W4["4. Dynamic Similarity Retrieval<br/>Online Query: DynamicInvertedIndex<br/>+ Stockfish Rerank"]
+        W5["5. On-Request Engine Analysis<br/>AccountAnalysisQueue: account positions<br/>or one game's plies (429 Throttled)"]
+        W6["6. Interactive Move Evaluation<br/>Online Query: stored analysis first,<br/>else Stockfish (MoveEvaluationService)"]
     end
 
     PubAPI -.-> W1
     W1 --> DB_Core
-    W1 -.-> Stockfish
-    Stockfish -.-> DB_Core
 
     DB_Core --> W2
     DB_User --> W2
+    DB_Clusters --> W2
 
     DB_Core --> W3
     W3 --> DB_Clusters
@@ -62,6 +61,7 @@ flowchart TB
     W5 -.-> Stockfish
     W5 --> DB_Core
 
+    DB_Core --> W6
     W6 -.-> Stockfish
 ```
 
@@ -90,8 +90,11 @@ by itself authorize access to an account or job.
 
 The CSRF interceptor checks non-safe methods only when the path matches one of
 these registrations: `/api/logout`, `/api/dev/session`, `/api/accounts`,
-`/api/accounts/*/connection`, `/api/games/import`, `/api/register`, and
-`/api/login`. For those handlers it compares `X-XSRF-TOKEN` with the
+`/api/accounts/*/connection`, `/api/games/import`, `/api/games/*/analyze`,
+`/api/analysis/start`, `/api/puzzles/attempt`, `/api/puzzles/events`,
+`/api/weaknesses/recurring/discover`, and `/api/weaknesses/recurring/jobs/*/cancel`
+(`SessionWebConfig`), plus `/api/register` and `/api/login` (`LocalAuthWebConfig`).
+For those handlers it compares `X-XSRF-TOKEN` with the
 `XSRF-TOKEN` cookie in constant time. GET, HEAD, OPTIONS, and CORS preflight are
 exempt. Other POST/DELETE routes do not acquire CSRF protection merely by using
 the same controller package.
@@ -111,7 +114,8 @@ credential.
 `UNAUTHENTICATED` and 403 `CSRF_FAILED`; account absence/denial to 404/403;
 request validation to 400 `VALIDATION_ERROR`; and resource absence to 404
 `NOT_FOUND`, using structured `ErrorResponse` bodies. It also maps duplicate
-registration and active-import conflicts to 409. Endpoint tables call out
+registration, a lost active-import insert race (a start normally adopts the
+active job), and an analysis already running for a guest without its token to 409. Endpoint tables call out
 additional route-specific responses.
 
 See [identity and session](identity-and-session.md) and
@@ -164,9 +168,7 @@ flowchart TB
     Worker --> PubAPI["Chess.com archives<br/>and monthly games"]
     PubAPI --> Parse["Parse PGN and<br/>replay positions"]
     Parse --> UserData[("Game, Position,<br/>PositionOccurrence")]
-    UserData --> Qualify[Qualify affected positions]
-    Qualify --> Stockfish[Stockfish subprocess]
-    Stockfish --> EngineData[("EngineAnalysis and<br/>MoveEvaluation")]
+    UserData --> Prepare["Queue similarity preparation<br/>(no engine analysis)"]
     Worker --> Poll["GET /api/jobs/{id}"]
     Poll --> Status[JobStatusResponse]
     Games[GET /api/games] --> GameService["GameService and<br/>account resolution"]
@@ -174,12 +176,13 @@ flowchart TB
     GameRows --> GamePage[Page of GameDto]
 ```
 
-The import controller creates a job and submits its ID to
-`GameImportService.executeImportJob`; the worker is asynchronous. The worker
+The import controller creates a job (or adopts the account's active one) and
+submits a new job's ID to `GameImportService.executeImportJob`; the worker is
+asynchronous. The worker
 reconstructs its command from the persisted immutable account/date/time-control/
 color snapshot, not a later request. Transactions wrap database work rather
-than outbound Chess.com calls. The job tracks import and analysis status
-separately, uses worker tokens and leases, records progress, and can fail on
+than outbound Chess.com calls. The job tracks import status (derived-processing
+status is read from `ArchiveDerivedProcessing`), uses worker tokens and leases, records progress, and can fail on
 invalid persisted configuration or failed work. A database constraint prevents
 overlapping active imports for one account. A scheduled sweep recovers
 `PROCESSING` jobs whose lease lapsed and `QUEUED` jobs older than
@@ -190,34 +193,37 @@ idempotent, so a re-submitted job that is already running is a no-op. After each
 committed derived-processing batch, `DerivedProcessingCoordinator` invalidates the
 account's `PositionSimilarityCache` and `DynamicSimilarityCache` entries.
 
-An analysis trigger claims the job with a fresh worker token. The running
-analysis renews that claim before each position and stops, without writing a
-result, once the claim is no longer its own. A claim not renewed for 30 minutes
-is stale and may be re-triggered. Positions whose existing analysis already
-evaluates every historical move and records (`multi_pv`) at least the requested
-MultiPV are skipped before any Stockfish search; new historical moves since the
-last analysis, or a higher MultiPV, make a position eligible again.
+Import runs no engine analysis. A completed job queues similarity preparation
+(`SimilarityPreparationService.prepare`, which only writes pending rows and
+queues ids); `GET /api/similarity/preparation` reports its progress. Engine
+analysis is started on request (`POST /api/analysis/start`,
+`POST /api/games/{id}/analyze`) and runs on the in-memory `AccountAnalysisQueue`,
+one job per account at a time. An account start queues only positions reached
+at least `chess.analysis.min-occurrences` times that have no stored engine
+analysis yet and that one account (this one or another sharing the position)
+has reached that often with one colour (`GameRepository.PENDING_POSITION_IDS`), so a position analysed
+once is not queued again by an account start, even when new moves were played
+there; a game's own analysis evaluates every ply of that game.
 
-Analysis is global per position. The orchestrator selects qualifying affected
-positions; `EngineAnalysisService` evaluates missing candidates without holding
+Analysis is global per position. `EngineAnalysisOrchestrator` selects positions
+reached at least `chess.analysis.min-occurrences` times; `EngineAnalysisService` evaluates missing candidates without holding
 a database transaction around Stockfish. Unique position/move constraints
 provide conflict-safe recovery. Evaluations persist root-relative centipawn
 and mate scores (`baselineEvalMate`, `bestMoveEvalMate`, `evalMate`), which are
-mutually exclusive and disallow zero mate. Evaluation loss uses an 8-case
-piecewise function bounded in [0.0, 20.0]; losing mate against negative centipawns
+mutually exclusive and disallow zero mate. Evaluation loss (`EvaluationLossPolicy`)
+uses an 8-case piecewise function bounded in [0.0, 20.0]; losing mate against negative centipawns
 returns null (horizon effect), causing downstream ranking and progress to skip
 null-loss occurrences.
 
 `GameParserService` replays PGN into account/game/color-scoped occurrences. Its
 position key hashes the first four FEN fields; `EngineAnalysis` and its move
 evaluations are shared by position, while weakness ranking is recalculated for
-the selected account. The active import threshold is five occurrences by
-default.
+the selected account. The analysis occurrence threshold is five by default.
 
 | Method and path | Controller inputs and execution/data path | Response | Access boundary |
 |---|---|---|---|
-| `POST /api/games/import` | `GameImportController`; optional principal and validated `ImportGamesRequest` JSON → `GameImportService.createImportJob` → connection check and persisted immutable `AsyncJob`; submits job ID to `@Async executeImportJob`. | 202 `ImportJobResponse`. | Optional session and CSRF. Guests select by username regardless of connection state; authenticated requests require an explicit currently connected account UUID. |
-| `GET /api/jobs/{id}` | `GameImportController`; UUID and optional principal → direct `AsyncJobRepository` load plus optional `ArchiveDerivedProcessingRepository` status lookup → `AccountOwnershipService.authorizeJobRead` → `JobStatusResponse`. | 200 `JobStatusResponse`. | Optional session; any guest may poll a job by id, and authenticated callers jobs they initiated or of an account they are connected to. Missing or unresolved jobs map to 404. |
+| `POST /api/games/import` | `GameImportController`; optional principal and validated `ImportGamesRequest` JSON → `GameImportService.startImportJob` → connection check, then the account's active job (adopted) or a persisted immutable `AsyncJob`; submits a new job's ID to `@Async executeImportJob`. | 202 `ImportJobResponse` (`adopted` true for an active job); 404 `PLAYER_NOT_FOUND` / 503 `CHESS_COM_UNAVAILABLE` when a guest's new player cannot be confirmed. | Optional session and CSRF. Guests select by username regardless of connection state; authenticated requests require an explicit currently connected account UUID. |
+| `GET /api/jobs/{id}` | `GameImportController`; UUID and optional principal → `ImportJobStatusService` (`AsyncJobRepository` load plus `ArchiveDerivedProcessingRepository` derived-status lookup) → `AccountOwnershipService.authorizeJobRead` → `JobStatusResponse`. | 200 `JobStatusResponse`. | Optional session; any guest may poll a job by id, and authenticated callers jobs they initiated or of an account they are connected to. Missing or unresolved jobs map to 404. |
 | `GET /api/games` | `GameController`; optional query inputs `username`, `platform` (default `CHESS_COM`), `accountId`, Spring `Pageable`; optional principal → `GameService` → `AccountOwnershipService` and `GameRepository` → `Page<GameDto>`. | 200 page of `GameDto`. | Optional session. Authenticated reads select any existing account UUID; username-based guest reads ignore connection state. |
 | `POST /api/games/{id}/analyze` | `GameAnalysisController` → `GameAnalysisService.start` → `AccountAnalysisQueue` job analysing the game's unevaluated plies. | 202 `GameAnalysisResponseDto`, or 429 with `Retry-After: 5` when no capacity is free. | Optional session and CSRF; guests name the game's username. |
 | `GET /api/games/{id}/analysis` | `GameAnalysisController` → `GameAnalysisService.read` → `GameReviewReader`; never runs the engine. | 200 `GameAnalysisResponseDto`. | Any signed-in user, or a guest with the account's analysis token. |
@@ -254,7 +260,7 @@ and [practical weakness prioritization](practical-weakness-prioritization.md).
 | Method and path | Controller inputs and execution/data path | Response | Access boundary |
 |---|---|---|---|
 | `GET /api/positions/weaknesses` | `WeaknessController`; optional `platform`, `username`, `accountId`, `minEvalLoss` (default 0.8), `minMistakeCount` (default 3), `page` (default 0), `size` (default 20), `phase`, `timeControl`; required `playerColor`; optional principal → `WeaknessCalculationService` → occurrence/game (filtered by phase and speed), engine/move-evaluation and practical-evidence reads → cost order (average loss, times reached, position, color) → page slice. | 200 list of `WeaknessResponse`. | Optional session; authenticated shared reads select any existing account ID, while guest username reads ignore connection state. GET is CSRF-exempt. |
-| `GET /api/positions/{positionId}/occurrences` | `WeaknessController`; account selection as the weakness route; required `playerColor` (`WHITE`/`BLACK`); optional `phase`, `timeControl`, `page` (default 0), `size` (default 50) → `PositionOccurrenceService` → occurrence/game and engine/move-evaluation reads → newest-first page slice. | 200 `PositionOccurrencesResponse`. | Same as the weakness route. GET is CSRF-exempt. |
+| `GET /api/positions/{positionId}/occurrences` | `WeaknessController`; account selection as the weakness route; required `playerColor` (`WHITE`/`BLACK`); optional `phase`, `timeControl`, `page` (default 0), `size` (default 50) → `PositionOccurrenceService` → occurrence/game and engine/move-evaluation reads → newest-first page slice; `gameAnalysed` per occurrence from `GameReviewReader.analysedGameIds`. | 200 `PositionOccurrencesResponse`. | Same as the weakness route. GET is CSRF-exempt. |
 | `GET /api/puzzles` | `PuzzleController`; optional `platform`, `username`, `accountId`, `playerColor`, `clusterId`, `clusterType`, `tag` (repeatable), `timeControl`, `minMistakeCount` (default 0), `limit` (default 5), `page` (default 0), `queueStartedAt`; optional principal → `ClusterPuzzleService` (one `REPEATABLE_READ` transaction, a fixed number of queries) → recurring-weakness read → per-weakness adaptive scheduling for a signed-in caller → page slice. | 200 list of `PuzzleResponse` with `X-Queue-Started-At`; 404 `CLUSTER_SUPERSEDED`. | Optional session; authenticated shared reads select any existing account ID, while guest username reads ignore connection state. GET is CSRF-exempt. |
 
 ## Continuation and move evaluation
@@ -266,18 +272,24 @@ flowchart TB
     Continuation --> Engine["EngineMoveProvider<br/>and Stockfish"]
     Engine --> Candidates["ContinuationResponse<br/>or 404"]
     EvalRoute["GET /api/puzzles/<br/>evaluate-move"] --> EvalService[MoveEvaluationService]
-    EvalService --> Stockfish[Stockfish subprocess]
-    Stockfish --> EvalResponse[MoveEvaluationResponse]
+    EvalService --> Stored[("Position and<br/>EngineAnalysis")]
+    Stored --> EvalResponse[MoveEvaluationResponse]
+    EvalService -->|"no stored loss<br/>for the move"| Stockfish[Stockfish subprocess]
+    Stockfish --> EvalResponse
 ```
 
 `ContinuationService` returns `EngineMoveProvider` candidates from Stockfish
-for the only `ContinuationMode`, `ENGINE`. Move evaluation validates FEN and move legality before calling
-Stockfish.
+for the only `ContinuationMode`, `ENGINE`. Move evaluation validates FEN and move
+legality, then returns the stored analysis of the position (`PositionRepository`
+by four-field hash, `EngineAnalysisRepository`) when it has a best move and a
+stored loss for the move; otherwise it searches with Stockfish. Nothing is
+persisted. `evalCp` is null when the loss cannot be computed (the loss is then
+reported as 0.0).
 
 | Method and path | Controller inputs and execution/data path | Response | Access boundary |
 |---|---|---|---|
 | `GET /api/puzzles/continuation` | `PuzzleController`; required `fen`; optional `mode` (default and only value `ENGINE`) → `ContinuationService` → `EngineMoveProvider`/Stockfish. | 200 `ContinuationResponse`, or 404 when no candidates exist. | No principal; GET is CSRF-exempt. |
-| `GET /api/puzzles/evaluate-move` | `PuzzleController`; required `fen` and `move` → `MoveEvaluationService` validates position/move and calls Stockfish. | 200 `MoveEvaluationResponse`; invalid FEN/move maps to 400. | No principal; GET is CSRF-exempt. |
+| `GET /api/puzzles/evaluate-move` | `PuzzleController`; required `fen` and `move` → `MoveEvaluationService` validates position/move, reads stored analysis, else calls Stockfish. | 200 `MoveEvaluationResponse`; invalid FEN/move maps to 400. | No principal; GET is CSRF-exempt. |
 
 See [puzzle continuation architecture](puzzle-continuation.md) for the
 provider pattern and candidate collection.
@@ -290,9 +302,9 @@ flowchart TB
     AttemptRoute["POST /api/puzzles/<br/>attempt"] --> AttemptService[TrainingAttemptService]
     AttemptService --> AttemptRepo[(TrainingAttemptRepository)]
     AttemptRepo --> AttemptResponse[TrainingAttemptResponse]
-    EventRoute["POST /api/puzzles/<br/>events"] --> EventController["PuzzleEventController<br/>direct path"]
-    EventController --> EventRepos[("AccountOwnership, occurrence,<br/>user, event repositories")]
-    EventRepos --> EventResponse[202 accepted or 404]
+    EventRoute["POST /api/puzzles/<br/>events"] --> EventService[PuzzleSubmissionService]
+    EventService --> EventRepos[("AccountOwnership, occurrence,<br/>user, event repositories")]
+    EventRepos --> EventResponse["202, 404 or 409"]
     ProgressRoute["GET /api/positions/<br/>{positionId}/progress"] --> Progress[ProgressService]
     PositionsRoute["GET /api/progress/<br/>positions"] --> Practiced[PracticedPositionProgressService]
     Practiced --> Progress
@@ -303,8 +315,9 @@ flowchart TB
 ```
 
 A training attempt is saved through `TrainingAttemptService`; a scheduling
-event is written directly by `PuzzleEventController` after resolving the
-account and matching occurrence (retaining only `SOLVED` and `FAILED` outcomes).
+event is written by `PuzzleSubmissionService` after resolving the account and
+matching occurrence (an identified `SOLVED`/`FAILED` submission is idempotent per
+`submissionId`).
 `ProgressService` reconstructs baseline and SOLVED-gated intervals deterministically
 in memory on each read from the explicitly selected current connection's
 occurrences, their `Game.playedAt` timestamps, and the authenticated user's SOLVED
@@ -316,8 +329,8 @@ or persisted progress rows.
 
 | Method and path | Controller inputs and execution/data path | Response | Access boundary |
 |---|---|---|---|
-| `POST /api/puzzles/attempt` | `TrainingAttemptRequest` JSON and optional principal → `TrainingAttemptService` validates timing, outcome, `solved` and the position (`PositionRepository` for `positionId`, `FenPositionValidator` for `fen`), optionally resolves `accountId`, then inserts through `TrainingAttemptRepository`. | 200 `TrainingAttemptResponse`; 404 for an unknown `positionId`. | Optional session; authenticated attempts on a `positionId` must select an account (a typed-in `fen` need not), and account UUIDs require a session. No CSRF registration. |
-| `POST /api/puzzles/events` | `PuzzleEventRequest` JSON and required principal → direct `AccountOwnershipService.resolveSharedAccount`, `PositionOccurrenceRepository` lookup, `AppUserRepository` reference, then `PuzzleSchedulingEventRepository.save`. | 202 empty body; 404 if no matching occurrence. | Required session. No CSRF registration. |
+| `POST /api/puzzles/attempt` | `TrainingAttemptRequest` JSON and optional principal → `TrainingAttemptService` validates timing, outcome, `solved` and the position (`PositionRepository` for `positionId`, `FenPositionValidator` for `fen`), optionally resolves `accountId`, then inserts through `TrainingAttemptRepository`. | 200 `TrainingAttemptResponse`; 404 for an unknown `positionId`. | Optional session; authenticated attempts on a `positionId` must select an account (a typed-in `fen` need not), and account UUIDs require a session. CSRF required. |
+| `POST /api/puzzles/events` | `PuzzleEventController`; `PuzzleEventRequest` JSON and required principal → `PuzzleSubmissionService`: `AccountOwnershipService.resolveSharedAccount`, `PositionOccurrenceRepository` lookup, then a `PuzzleSchedulingEventRepository` insert (idempotent with `submissionId` and `submittedMove`). | 202 with a `PuzzleSubmissionReceipt`, or empty for a plain event; 404 if no matching occurrence; 409 `PUZZLE_SUBMISSION_CONFLICT` for a reused `submissionId`. | Required session. CSRF required. |
 | `GET /api/puzzles/{positionId}/attempt-count`, `GET /api/puzzles/attempt-count` | `PuzzleEventController`; `accountId` and `playerColor` for a stored position, or `fen` and `playerColor` → `PuzzleSubmissionService` reads the user's `training_attempt` rows for that position hash and colour. | 200 `PuzzleAttemptCountResponse`. | Required session. GET is CSRF-exempt. |
 | `GET /api/positions/{positionId}/progress` | `ProgressController`; UUID path value, required `playerColor`, current connected `accountId`, positive finite `minEvalLoss`, and principal → `ProgressService` verifies the connection and reads that account's occurrences plus the user's SOLVED events and engine evaluation; classifies mistakes using the selected Weaknesses threshold and computes baseline/intervals in memory. | 200 `ProgressResponse`; 400 for missing selection or invalid threshold; 404 for unknown/unconnected account. | Required session and current connection. No derived progress row is written. |
 | `GET /api/progress/positions` | `PracticeProgressController`; `accountId`, `page` (0), `size` (50, max 100), principal → `PracticedPositionProgressService` computes every practised position and colour with a fixed number of queries, then pages. | 200 `PracticedPositionsResponse`. | Required session and current connection. |
@@ -343,7 +356,7 @@ Discovers thematic weakness clusters across account positions using graph commun
 | `POST /api/weaknesses/recurring/jobs/{jobId}/cancel` | `RecurringWeaknessController`; job UUID, optional token and principal → `cancelAuthorizedJob` → transitions job to CANCELLED. | 200 `RecurringDiscoveryJobResponse`. | As job status; CSRF required. |
 | `GET /api/weaknesses/recurring` | `RecurringWeaknessController`; `accountId`/`username`, optional `clusterType` and principal → `RecurringWeaknessQueryService.getRecurringWeaknesses` → statistics computed from the active snapshots, both types ranked by mean mistake loss. | 200 list of `RecurringWeaknessResponse`. | Optional session. |
 | `GET /api/weaknesses/recurring/freshness` | `RecurringWeaknessController`; account selection as the list → `RecurringWeaknessQueryService.getFreshness`. | 200 `ClusterFreshnessResponse`. | Optional session. |
-| `GET /api/weaknesses/recurring/{clusterId}/positions` | `RecurringWeaknessController`; cluster UUID, `page`, `size`, `playableOnly`, optional `accountId` → `RecurringWeaknessQueryService.getClusterPositions` → one row per member position with its occurrences, paged by position. | 200 `ClusterMemberPositionsResponse`; 404, or 404 `CLUSTER_SUPERSEDED` after a rebuild. | Required session connected to the account. |
+| `GET /api/weaknesses/recurring/{clusterId}/positions` | `RecurringWeaknessController`; cluster UUID, `page`, `size`, `playableOnly`, optional `accountId` → `RecurringWeaknessQueryService.getClusterPositions` → one row per member position with its occurrences, paged by position; each `ClusterOccurrenceDto.gameAnalysed` comes from `GameReviewReader.analysedGameIds` for the page's games. | 200 `ClusterMemberPositionsResponse`; 404, or 404 `CLUSTER_SUPERSEDED` after a rebuild. | Required session connected to the account. |
 
 ## Tactical position similarity
 
@@ -351,14 +364,15 @@ Retrieves structurally or dynamically similar positions across historical games 
 
 | Method and path | Controller inputs and execution/data path | Response | Access boundary |
 |---|---|---|---|
-| `GET /api/positions/similar` | `PositionSimilarityController`; `fen`, optional `accountId`/`username`, `limit` (default 20), `depth` (default 8), `multiPv` (default 1), `mode` (`STRUCTURAL` or `DYNAMIC`), optional principal → `PositionSimilarityService`. Mode `STRUCTURAL` uses an in-memory inverted index on pawn and piece placement subvectors; mode `DYNAMIC` uses `DynamicInvertedIndex` with depth-16 MultiPV Stockfish candidate reranking under `SimilarityConcurrencyManager`. | 200 `SimilarPositionsResponse`; 400 for invalid FEN or parameters. | Optional session. GET is CSRF-exempt. |
+| `GET /api/positions/similar` | `PositionSimilarityController`; `fen`, optional `accountId`/`username`, `limit` (default 20), `depth` (default 8), `multiPv` (default 1), `mode` (`STRUCTURAL` or `DYNAMIC`), optional principal → `PositionSimilarityService`. Mode `STRUCTURAL` uses an in-memory inverted index on pawn and piece placement subvectors; mode `DYNAMIC` uses `DynamicInvertedIndex` with Stockfish candidate reranking (depth raised to at least 16, one line; `multiPv` is unused) under `SimilarityConcurrencyManager`. | 200 `SimilarPositionsResponse`; 400 for invalid FEN or parameters. | Optional session. GET is CSRF-exempt. |
+| `GET /api/similarity/preparation` | `PreparationController`; `accountId`, or guest `username` with `platform` (default `CHESS_COM`), optional principal → `SimilarityPreparationService.progress`; read-only, never starts work. | 200 `PreparationProgressResponse` (state, prepared and total positions). | Signed-in callers name an account they are connected to (403/404); guests name a username (401 with `accountId`). GET is CSRF-exempt. |
 
 ## Stockfish Subprocess Lifecycle and Concurrency Model
 
 Stockfish execution in ChessProbe is decoupled across five distinct lifecycles:
-1. **Batch Background Analysis** (`EngineAnalysisService`): Invoked during game imports to analyze qualifying positions reached $\ge 5$ times. Executes depth-16 MultiPV-5 analysis sequentially with global deduplication across users.
-2. **Dynamic Similarity Evaluation** (`PositionSimilarityService`): Evaluates candidate positions for query-time similarity matching using `DynamicInvertedIndex` tokens. Guarded by `SimilarityConcurrencyManager`.
-3. **Interactive Move Evaluation** (`MoveEvaluationService`): Validates and scores user moves on-the-fly during freeform position exploration (`ExplorePositionModal`) and puzzle retry.
+1. **Position Analysis** (`EngineAnalysisService`): Run by the on-request account analysis jobs (item 5), never by import, on positions reached $\ge 5$ times. Executes depth-16 MultiPV-5 analysis sequentially with global deduplication across users.
+2. **Dynamic Similarity Evaluation** (`PositionSimilarityService`, `DynamicQueryResolver`): Evaluates candidate positions for query-time similarity matching using `DynamicInvertedIndex` tokens. Guarded by `SimilarityConcurrencyManager`. The preparation worker queued after import (`DynamicContinuationCoordinator`) starts its next position only while no permit is held.
+3. **Interactive Move Evaluation** (`MoveEvaluationService`): Judges every practice move that the position's stored data does not know (from every entry, since #956, as well as exploration moves), from stored analysis when it covers the move, otherwise with a live search.
 4. **Continuation Opponent Moves** (`EngineMoveProvider`): Generates candidate continuation lines for puzzle practice.
 5. **On-Request Analysis Jobs** (`AccountAnalysisService`, `GameAnalysisService`): Analyse an account's eligible positions or every ply of one game in the background. `AccountAnalysisQueue` runs one job per account at a time; its state is in memory (single backend instance), and finished or interrupted work is derived from stored evaluations, the `account_analysis` row and `game.analysis_requested_at`.
 
@@ -370,7 +384,7 @@ Stockfish execution in ChessProbe is decoupled across five distinct lifecycles:
 ### Concurrency Control & Throttling
 - **`SimilarityConcurrencyManager`**: Implements a bounded counting semaphore (configured via `chess.similarity.dynamic.max-concurrent-sessions`, default 2) protecting host CPU resources against thread saturation.
 - **Dynamic Retrieval Fallback**: When all permits are in use during a `GET /api/positions/similar?mode=DYNAMIC` request, `PositionSimilarityService` returns a clean response with `fallbackReason: "CAPACITY_EXCEEDED"` without blocking the HTTP worker thread.
-- **Analysis Job Throttling**: Each position of an analysis job holds one permit. Jobs of all accounts take turns on one permit fewer than the pool holds (at least one), so interactive searches keep one; a job waits up to `chessprobe.analysis.capacity-wait-ms` (default 60 s) before the job stops. `POST /api/games/{id}/analyze` returns **`429 Too Many Requests`** with **`Retry-After: 5`** when the account has no job and no permit is free.
+- **Analysis Job Throttling**: Each position of an analysis job holds one permit. Jobs of all accounts take turns on one permit fewer than the pool holds (at least one), so interactive searches keep one; a job waits up to `chessprobe.analysis.capacity-wait-ms` (default 60 s) before the job stops. `POST /api/games/{id}/analyze` returns **`429 Too Many Requests`** with **`Retry-After: 5`** when the account has no job and no permit is free. Move evaluation and continuation take no permit.
 
 ## Configuration and operational dependencies
 
@@ -378,7 +392,7 @@ Stockfish execution in ChessProbe is decoupled across five distinct lifecycles:
 |---|---|
 | Database/schema | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and `SPRING_DATASOURCE_PASSWORD` (required outside the `dev` and `local` profiles; the `DatasourcePasswordStartupGuard` environment post-processor refuses to start without it); Hibernate validates the schema and Flyway loads `V1__baseline.sql`. |
 | Chess.com PubAPI | `CHESS_PUBAPI_USERNAME` and `CHESS_PUBAPI_CONTACT` are required to build the User-Agent. `CHESS_PUBAPI_DELAY_MS`, `CHESS_PUBAPI_MAX_RETRIES`, `CHESS_PUBAPI_INITIAL_BACKOFF_MS`, and `CHESS_PUBAPI_MAX_BACKOFF_MS` control pacing/retries; `Retry-After` is capped by the max backoff. `CHESS_PUBAPI_CONNECT_TIMEOUT_MS` (5000), `CHESS_PUBAPI_READ_TIMEOUT_MS` (30000) bound each request, and `CHESS_PUBAPI_LOCK_WAIT_MS` (60000) bounds the wait for the global serialization lock, which is held per HTTP attempt so retry backoff never blocks other requests. Requests are globally serialized; 429 and selected transient 5xx responses are retried. |
-| Stockfish | `STOCKFISH_PATH` selects the executable. Import analysis uses depth 16 and an occurrence threshold of 5 by default; `ENGINE_ANALYSIS_MULTI_PV` sets candidate breadth. Continuation uses `ENGINE_CONTINUATION_MULTI_PV` and `ENGINE_CONTINUATION_MAX_EVAL_LOSS`; move exploration uses `ENGINE_EXPLORATION_MAX_EVAL_LOSS`. |
+| Stockfish | `STOCKFISH_PATH` selects the executable. Account analysis uses depth 16 and an occurrence threshold of 5 by default (`chess.analysis.min-occurrences`); `chessprobe.analysis.capacity-wait-ms` (60000) bounds its wait for a permit; `ENGINE_ANALYSIS_MULTI_PV` sets candidate breadth. Continuation uses `ENGINE_CONTINUATION_MULTI_PV` and `ENGINE_CONTINUATION_MAX_EVAL_LOSS`; move exploration uses `ENGINE_EXPLORATION_MAX_EVAL_LOSS`. |
 | Sessions/CSRF | `CHESSPROBE_AUTH_COOKIE_SECURE`, `CHESSPROBE_AUTH_COOKIE_SAME_SITE`, `CHESSPROBE_AUTH_SESSION_IDLE_TIMEOUT`, `CHESSPROBE_AUTH_SESSION_ABSOLUTE_TIMEOUT`, and `CHESSPROBE_AUTH_DEV_MODE_ENABLED`; defaults are documented in `application.yml`. |
 | Practical ranking | `CHESS_WEAKNESS_PRACTICAL_*` settings control enablement, sample floor, comparator/confidence policy, observation window, and policy version. See [practical weakness prioritization](practical-weakness-prioritization.md). |
 | CORS | `AppConfig` allows credentialed requests from `http://localhost:3000` and `http://127.0.0.1:3000` with the configured API methods and headers. |

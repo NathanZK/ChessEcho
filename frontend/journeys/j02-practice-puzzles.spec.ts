@@ -78,7 +78,7 @@ test.describe('Journey J02: the shared practice board from Practice Puzzles', ()
 
   /**
    * Ported from the retired model-based practice suite (Path 1). Truthfulness of
-   * the answer (INV-03) and mistake rejection are application behavior, not model
+   * the answer (INV-11) and mistake rejection are application behavior, not model
    * behavior, so they are asserted here directly.
    */
   test('hides the solution before solving and rejects a mistake with a clean reset', async ({
@@ -94,7 +94,7 @@ test.describe('Journey J02: the shared practice board from Practice Puzzles', ()
     const boardArea = page.locator('[data-testid="practice-board-area"]');
     await expect(boardArea).toBeVisible();
 
-    // INV-03: target move and exploration controls stay hidden before solving.
+    // INV-11: target move and exploration controls stay hidden before solving.
     await expect(page.getByRole('button', { name: /Continue Exploration →/i })).not.toBeVisible();
     await expect(page.getByText('d4 is the recommended move')).not.toBeVisible();
 
