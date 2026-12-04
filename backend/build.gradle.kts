@@ -84,6 +84,22 @@ tasks.withType<Test> {
     environment("SPRING_DATASOURCE_PASSWORD", "test-only")
 }
 
+// The retrieval benchmark (#823) runs Stockfish for an hour or more: only its own task, started by hand, runs it.
+tasks.named<Test>("test") {
+    useJUnitPlatform { excludeTags("retrieval-benchmark") }
+}
+
+tasks.register<Test>("retrievalBenchmark") {
+    description = "Builds a retrieval-benchmark dataset or runs the benchmark (RB_* environment variables)."
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("retrieval-benchmark") }
+    setJvmArgs(listOf("-Xmx6g", "-XX:+UseG1GC"))
+    testLogging { showStandardStreams = true }
+    outputs.upToDateWhen { false }
+}
+
 ktlint {
     version.set("1.4.1")
     verbose.set(true)
@@ -136,6 +152,8 @@ pitest {
 
     targetClasses.set(effectiveTargetClasses)
     targetTests.set(effectiveTargetTests)
+    // The retrieval benchmark (#823) needs Stockfish and RB_* settings; a broad targetTests must not pick it up.
+    excludedTestClasses.set(setOf("com.chessprobe.benchmark.retrieval.RetrievalBenchmarkTask"))
     mutators.set(
         setOf(
             "CONDITIONALS_BOUNDARY",

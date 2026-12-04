@@ -1,0 +1,20 @@
+{
+  "engineSha256": "none",
+  "files": {
+    "motif-pools.json.gz": "16c7cbbc45b4b36cbbc698ded2b08d0811c3d16d36116dcce4adaaa9fdc3a275"
+  },
+  "info": {
+    "candidatesPerQuery": 200,
+    "distinctPositions": 252,
+    "dropped": [
+      "gameUrl",
+      "fen (before the setup move)",
+      "moves",
+      "canonicalFen"
+    ],
+    "fenField": "rootFen (the position after the puzzle setup move; #607 tokenised its canonical form)",
+    "queries": 32,
+    "source": "tactical-motif-frozen-pools.json (#607), Lichess Open Puzzles (CC0)",
+    "sourceCommit": "a9869eb60f2fd9d272d30784776313269e3f60d3"
+  }
+}

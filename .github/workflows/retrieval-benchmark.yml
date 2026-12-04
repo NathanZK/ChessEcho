@@ -1,0 +1,112 @@
+name: Retrieval Benchmark
+
+# Dynamic-retrieval recall/MRR/MAP baseline (#823). Started by hand only; never part of CI or any required check.
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: 'build-dataset builds a corpus and its Depth-16 cache for review; benchmark measures the committed (or given) set'
+        type: choice
+        options: [benchmark, build-dataset]
+        default: benchmark
+      corpus:
+        description: 'main (Lichess 2025-06, ~10,000 positions) or second (Lichess 2025-07, ~5,000)'
+        type: choice
+        options: [main, second]
+        default: main
+      size:
+        description: 'trial (~100 positions / 20 queries; proves the chain, figures not read) or full'
+        type: choice
+        options: [trial, full]
+        default: trial
+      dataset_run:
+        description: 'Optional run id of a build-dataset run whose artifact to use instead of the committed set'
+        required: false
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.task }}-${{ inputs.corpus }}
+  cancel-in-progress: false
+
+env:
+  # Stockfish 19, the one pinned engine for datasets, Depth-16 caches and benchmark runs.
+  STOCKFISH_URL: https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-linux-x86-64-universal.tar.gz
+  STOCKFISH_TARBALL_SHA256: 9defc0d4e55d49c65a6d042f3e571a39fcea499ade6dbe741b53b8c65e03611f
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      RB_TASK: ${{ inputs.task }}
+      RB_CORPUS: ${{ inputs.corpus }}
+      RB_SIZE: ${{ inputs.size }}
+      RB_MONTH: ${{ inputs.corpus == 'main' && '2025-06' || '2025-07' }}
+      RB_OUT_DIR: ${{ github.workspace }}/backend/build/retrieval-benchmark
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install pinned Stockfish 19
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/sf.tar.gz" "$STOCKFISH_URL"
+          echo "$STOCKFISH_TARBALL_SHA256  $RUNNER_TEMP/sf.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/sf" && tar -xzf "$RUNNER_TEMP/sf.tar.gz" -C "$RUNNER_TEMP/sf"
+          binary=$(find "$RUNNER_TEMP/sf" -type f -name 'stockfish*' ! -name '*.tar*' -perm -u+x | head -n 1)
+          test -n "$binary"
+          echo "RB_STOCKFISH=$binary" >> "$GITHUB_ENV"
+          sha256sum "$binary"
+
+      - name: Use dataset from run ${{ inputs.dataset_run }}
+        if: inputs.dataset_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          # A benchmark reads that corpus; building the second corpus reads the main one to drop its FENs.
+          name: retrieval-dataset-${{ inputs.task == 'build-dataset' && 'main' || inputs.corpus }}-${{ inputs.size }}
+          run-id: ${{ inputs.dataset_run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/dataset
+      - name: Point at the downloaded dataset
+        if: inputs.dataset_run != ''
+        run: echo "RB_DATASET_DIR=$RUNNER_TEMP/dataset" >> "$GITHUB_ENV"
+
+      - name: Build dataset (streams the start of the monthly file only)
+        if: inputs.task == 'build-dataset'
+        run: |
+          export RB_PGN="$RUNNER_TEMP/month.pgn"
+          mkfifo "$RB_PGN"
+          # The reader stops at the first part it needs; closing the FIFO ends zstd and curl, so the rest is never sent.
+          # Opening the FIFO blocks until the benchmark JVM opens it, so curl starts only then: a download left idle
+          # while Gradle compiles is dropped by the server.
+          ( exec 3> "$RB_PGN"; curl -sSfL "https://database.lichess.org/standard/lichess_db_standard_rated_${RB_MONTH}.pgn.zst" | zstd -dc >&3 ) &
+          ./gradlew retrievalBenchmark --no-daemon
+
+      - name: Run benchmark
+        if: inputs.task == 'benchmark'
+        run: ./gradlew retrievalBenchmark --no-daemon
+
+      - name: Write summary
+        if: always()
+        run: |
+          if [ -f "$RB_OUT_DIR/summary.md" ]; then cat "$RB_OUT_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Upload output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: retrieval-${{ inputs.task == 'build-dataset' && 'dataset' || 'benchmark' }}-${{ inputs.corpus }}-${{ inputs.size }}
+          path: backend/build/retrieval-benchmark
+          if-no-files-found: warn
+          retention-days: 30
