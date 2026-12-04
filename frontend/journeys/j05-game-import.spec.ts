@@ -477,6 +477,8 @@ test.describe('Import: agreed states without a test (G12)', () => {
     await page.route('**/api/jobs/*', (route) => route.abort('connectionrefused'));
     await page.clock.install();
     await importAsGuest(page);
+    // Jump only once a check has failed: before that, no check is scheduled and the jump would skip nothing.
+    await expect(page.getByText('Reconnecting…')).toBeVisible();
     await page.clock.fastForward('01:10');
     await expect(page.getByText("Can't reach ChessProbe right now")).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
