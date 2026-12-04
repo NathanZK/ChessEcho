@@ -115,7 +115,7 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
       const countdownBtn = screen.getByRole('button', { name: 'Countdown' });
       const offBtn = screen.getByRole('button', { name: 'Off' });
 
-      expect(countdownBtn.className).toContain('bg-emerald-600 text-white shadow-sm');
+      expect(countdownBtn.className).toContain('bg-emerald-700 text-white shadow-sm');
       expect(offBtn.className).toContain('text-slate-400');
 
       fireEvent.click(offBtn);

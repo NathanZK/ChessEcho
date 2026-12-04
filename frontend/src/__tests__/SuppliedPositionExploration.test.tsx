@@ -651,6 +651,7 @@ describe('user-supplied position exploration', () => {
     // 1. Submit initial move
     fireEvent.click(within(getVisibleBoard()).getByTestId('play-e4'));
     expect(await screen.findByText('Evaluating move...')).toBeInTheDocument();
+    expect(screen.getByText('Evaluating…')).toHaveAttribute('role', 'status');
     expect(getVisibleBoard()).toHaveAttribute('data-position', AFTER_E4_FEN);
     expect(api.evaluateMove).toHaveBeenCalledTimes(1);
 
@@ -662,6 +663,7 @@ describe('user-supplied position exploration', () => {
     // 3. Evaluation fails with network error
     rejectEval(new Error('Network connection dropped'));
     expect(await screen.findByText('Move Evaluation Failed')).toBeInTheDocument();
+    expect(screen.queryByText('Evaluating…')).not.toBeInTheDocument();
     expect(screen.getByText('Network connection dropped')).toBeInTheDocument();
     // Provisional position must be preserved
     expect(getVisibleBoard()).toHaveAttribute('data-position', AFTER_E4_FEN);
@@ -691,8 +693,34 @@ describe('user-supplied position exploration', () => {
 
     // 6. On success, post-evaluation exploration actions become available
     expect(await screen.findByText('Puzzle Solved! 🎉')).toBeInTheDocument();
+    expect(screen.queryByText('Evaluating…')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Continue Exploration/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Continue Exploration/i }));
     expect(screen.getByRole('button', { name: 'Practice Puzzles' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['answers', false],
+    ['fails', true],
+  ])('shows "Evaluating…" on the board for an exploration move until the engine %s', async (_, fails) => {
+    render(<Home />);
+    await waitFor(() => expect(screen.getByText('No Practice Puzzles Available')).toBeInTheDocument());
+    openExploreModal();
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('FEN Position'), { target: { value: START_FEN } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    fireEvent.click(within(getVisibleBoard()).getByTestId('play-e4'));
+    fireEvent.click(await screen.findByRole('button', { name: /Continue Exploration/i }));
+
+    let succeed: (value: null) => void = () => {};
+    let fail: (reason: Error) => void = () => {};
+    vi.mocked(api.evaluateMove).mockReturnValueOnce(new Promise((resolve, reject) => { succeed = resolve; fail = reject; }));
+    fireEvent.click(within(getVisibleBoard()).getByTestId('play-black-c5'));
+
+    expect(await screen.findByText('Evaluating…')).toBeInTheDocument();
+
+    await act(async () => (fails ? fail(new Error('offline')) : succeed(null)));
+
+    await waitFor(() => expect(screen.queryByText('Evaluating…')).not.toBeInTheDocument());
   });
 });

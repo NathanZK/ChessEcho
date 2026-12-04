@@ -179,7 +179,7 @@ function AnalysisBoard({ ply, side, noun, canStep, onStep }: {
           flipLabel="Flip board"
         />
       </div>
-      <div className="flex flex-wrap items-center justify-between text-caption text-on-surface-variant/70 border-t border-outline-variant/60 pt-2 px-1">
+      <div className="flex flex-wrap items-center justify-between text-caption text-on-surface-variant border-t border-outline-variant/60 pt-2 px-1">
         <span>&larr; Prev {noun} &bull; &rarr; Next {noun}</span>
         <button
           type="button"

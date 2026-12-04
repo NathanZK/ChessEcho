@@ -58,7 +58,7 @@ export interface WeaknessClusterCardProps {
 export function WeaknessClusterCard({ cluster, isStartingPractice, onSeeVariations, onPractice }: WeaknessClusterCardProps) {
   const { results } = cluster;
   return (
-    <div data-testid="weakness-cluster-card">
+    <div data-testid="weakness-cluster-card" data-cluster-id={cluster.clusterId}>
       <BoardCard
         fen={cluster.representativeFen}
         orientation={cluster.representativeFen.split(' ')[1] === 'b' ? 'BLACK' : 'WHITE'}

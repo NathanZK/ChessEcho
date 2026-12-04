@@ -89,7 +89,7 @@ export const ExplorePositionModal: React.FC<ExplorePositionModalProps> = ({ onSu
           <PositionInput input={input} onSideAdded={continueWith} autoFocus />
           <div className="flex justify-end">
             <button
-              className="rounded-xl bg-emerald-600 px-5 py-2.5 text-body font-bold text-white transition hover:bg-emerald-500"
+              className="rounded-xl bg-emerald-700 px-5 py-2.5 text-body font-bold text-white transition hover:bg-emerald-800"
               type="submit"
             >
               Continue

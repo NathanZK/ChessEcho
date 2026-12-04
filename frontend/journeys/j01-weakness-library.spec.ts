@@ -10,7 +10,7 @@ import {
   type MockOptions,
 } from './fixtures/mockApi';
 import { buildExactPlyChessComUrl } from '../src/utils/urlUtils';
-import { prepare } from './support/journeyEnv';
+import { prepare, REAL, expectDeterministicBuilds } from './support/journeyEnv';
 import { walkLibrary } from './happy/walks';
 
 /*
@@ -787,8 +787,14 @@ test.describe('Journey J01: Find similar positions from a variation (#918 AC9)',
 test.describe('J01 happy path @real', () => {
   test('the weaknesses shown are the backend\'s clusters, both types populated', async ({ page }) => {
     // Setup is strict: on the real backend it must produce clusters of both types.
-    await prepare(page, 'clustered', libraryMocks());
+    // As on a new database: no clusters until the page asks for a build.
+    let built = false;
+    page.on('request', (request) => {
+      if (request.url().endsWith('/api/weaknesses/recurring/discover')) built = true;
+    });
+    await prepare(page, 'prepared', libraryMocks({ recurringWeaknessResolver: () => (built ? RANKED : []) }));
     await walkLibrary(page);
+    if (REAL) await expectDeterministicBuilds(page);
   });
 });
 

@@ -153,7 +153,7 @@ export const BoardControls: React.FC<BoardControlsProps> = ({
             onClick={onNextPuzzle}
             title={next.name}
             aria-label={next.name}
-            className="flex items-center space-x-1 px-2.5 h-9 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-caption font-bold transition shadow-md shadow-emerald-900/40 cursor-pointer"
+            className="flex items-center space-x-1 px-2.5 h-9 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-caption font-bold transition shadow-md shadow-emerald-900/40 cursor-pointer"
           >
             <span>{next.text}</span>
             <ChevronRight className="w-3.5 h-3.5" />

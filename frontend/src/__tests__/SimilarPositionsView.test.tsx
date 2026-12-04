@@ -297,6 +297,32 @@ describe('SimilarPositionsView', () => {
   });
 
   it.each([
+    ['succeeds', false],
+    ['fails', true],
+  ])('dims the results behind a spinner while a slider search runs, until it %s', async (_, fails) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderView();
+    searchFor();
+    await screen.findAllByTestId('board-card');
+    expect(screen.queryByTestId('search-spinner')).not.toBeInTheDocument();
+    let succeed: (value: SimilarPositionsResponse) => void = () => {};
+    let fail: (reason: Error) => void = () => {};
+    vi.mocked(api.fetchSimilarPositions).mockReturnValueOnce(new Promise((resolve, reject) => { succeed = resolve; fail = reject; }));
+
+    fireEvent.change(screen.getByLabelText('Match more on'), { target: { value: '0.8' } });
+
+    expect(await screen.findByTestId('search-spinner')).toBeInTheDocument();
+    const results = screen.getAllByTestId('board-card')[0].closest('[aria-busy]');
+    expect(results).toHaveAttribute('aria-busy', 'true');
+    expect(results).toHaveClass('opacity-50');
+
+    await act(async () => (fails ? fail(new Error('offline')) : succeed(mockResponse)));
+
+    expect(screen.queryByTestId('search-spinner')).not.toBeInTheDocument();
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
+  it.each([
     ['not a position', "That isn't a valid position."],
     ['rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR', 'Add which side moves.'],
     ['rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', "The starting position is in every game, so it isn't searched."],

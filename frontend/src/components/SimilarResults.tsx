@@ -118,27 +118,34 @@ export function SimilarResults({ response, loading, failed, preparation, selecto
 
   return (
     <div className="space-y-4">
-      {loading && <p role="status" className="text-caption text-on-surface-variant">Searching…</p>}
+      {loading && (
+        <p role="status" className="flex items-center gap-2 text-caption text-on-surface-variant">
+          <span data-testid="search-spinner" aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          Searching…
+        </p>
+      )}
       <PreparationNotice preparation={progress} />
       {degraded && <EngineNotice hasResults={results.length > 0} onRetry={onRetry} onSearchByStructure={onSearchByStructure} />}
       {(failed || (response && (results.length > 0 || nothingToExplain))) && (
-        <BoardCardGrid
-          loadingMessage="Searching…"
-          isLoading={false}
-          failed={failed}
-          failureMessage="We couldn't search your games. Try again."
-          onRetry={onRetry}
-          isEmpty={results.length === 0}
-          emptyMessage="No similar positions found for this position."
-          hasMore={false}
-          isLoadingMore={false}
-          loadMoreFailed={false}
-          onLoadMore={onRetry}
-        >
-          {ordered.map((result) => (
-            <SimilarResultCard key={`${response?.queryFen} ${result.positionId}`} result={result} samePosition={isSame(result)} selector={selector} onPractice={onPractice} />
-          ))}
-        </BoardCardGrid>
+        <div aria-busy={loading} className={loading ? 'opacity-50 transition-opacity' : 'transition-opacity'}>
+          <BoardCardGrid
+            loadingMessage="Searching…"
+            isLoading={false}
+            failed={failed}
+            failureMessage="We couldn't search your games. Try again."
+            onRetry={onRetry}
+            isEmpty={results.length === 0}
+            emptyMessage="No similar positions found for this position."
+            hasMore={false}
+            isLoadingMore={false}
+            loadMoreFailed={false}
+            onLoadMore={onRetry}
+          >
+            {ordered.map((result) => (
+              <SimilarResultCard key={`${response?.queryFen} ${result.positionId}`} result={result} samePosition={isSame(result)} selector={selector} onPractice={onPractice} />
+            ))}
+          </BoardCardGrid>
+        </div>
       )}
     </div>
   );
