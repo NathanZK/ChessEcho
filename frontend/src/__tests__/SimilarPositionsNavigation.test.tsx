@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Home from '../app/page';
 import * as api from '../services/api';
@@ -99,6 +99,15 @@ const mockSimilarResponse: api.SimilarPositionsResponse = {
   ],
 };
 
+/** Presses the one way back and waits for the browser to arrive. */
+async function goBack() {
+  const arrived = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
+    await arrived;
+  });
+}
+
 describe('SimilarPositions navigation and exploration bridge', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -159,11 +168,9 @@ describe('SimilarPositions navigation and exploration bridge', () => {
     expect(screen.getByText(/Find (White|Black)'s best move/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Continue Exploration/i })).not.toBeInTheDocument();
 
-    const exitBtn = screen.getByTitle(/Exit Exploration/i);
-    expect(exitBtn).toBeInTheDocument();
 
     // 5. Exit Exploration and verify restoration of Similar Positions view
-    fireEvent.click(exitBtn);
+    await goBack();
 
     await waitFor(() => {
       expect(activeTabStore.getSnapshot()).toBe('similar-positions');
@@ -228,8 +235,7 @@ describe('SimilarPositions navigation and exploration bridge', () => {
     expect(await screen.findByText('Puzzle Solved! 🎉')).toBeInTheDocument();
 
     // 6. Verify return navigation preserves Similar Positions context
-    const exitBtn = screen.getAllByTitle(/Exit Exploration/i)[0];
-    fireEvent.click(exitBtn);
+    await goBack();
 
     await waitFor(() => {
       expect(activeTabStore.getSnapshot()).toBe('similar-positions');

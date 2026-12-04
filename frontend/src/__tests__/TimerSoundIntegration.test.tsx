@@ -10,7 +10,11 @@ import { activeAccountStore } from '../utils/browserStores';
 vi.mock('../services/api', async () => ({
   ...await vi.importActual<typeof import('../services/api')>('../services/api'),
   fetchCurrentSession: vi.fn(),
+  fetchAccounts: vi.fn(),
   fetchPuzzles: vi.fn(),
+  fetchPuzzleContinuation: vi.fn(),
+  fetchPuzzleAttemptCount: vi.fn(),
+  recordPuzzleEvent: vi.fn(),
   submitTrainingAttempt: vi.fn(),
 }));
 
@@ -51,9 +55,12 @@ async function openTraining(muted = false) {
   soundService.reset();
   const view = render(<StrictMode><Activity mode="visible"><Home /></Activity></StrictMode>);
   await screen.findByText('Timer fixture 1');
-  fireEvent.click(screen.getByRole('button', { name: /puzzle settings/i }));
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
   await advance(10);
+  // The stopwatch is on by default; these tests choose their own timer and count the cues from there.
+  fireEvent.click(screen.getByRole('button', { name: 'Off' }));
+  await advance(10);
+  played.length = 0;
   return view;
 }
 
@@ -69,7 +76,11 @@ describe('Timed Training sound transitions in the production page', () => {
     vi.clearAllMocks();
     played = [];
     rejectPlayback = false;
-    vi.mocked(api.fetchCurrentSession).mockResolvedValue({ status: 'unauthenticated' });
+    vi.mocked(api.fetchCurrentSession).mockResolvedValue({ status: 'authenticated', userId: 'timer-user' });
+    vi.mocked(api.fetchAccounts).mockResolvedValue([{ id: 'timer-account', username: 'timer-fixture', platform: 'CHESS_COM' }]);
+    vi.mocked(api.fetchPuzzleContinuation).mockResolvedValue(null);
+    vi.mocked(api.fetchPuzzleAttemptCount).mockResolvedValue({ solvedCount: 0, failedCount: 0 });
+    vi.mocked(api.recordPuzzleEvent).mockResolvedValue(undefined);
     vi.mocked(api.fetchPuzzles).mockResolvedValue(puzzles);
     vi.mocked(api.submitTrainingAttempt).mockImplementation(async (payload) => ({
       ...payload,
@@ -193,6 +204,7 @@ describe('Timed Training sound transitions in the production page', () => {
     await advance(1);
     expect(played).toEqual(['/sounds/move.wav']);
     fireEvent.click(screen.getByRole('button', { name: 'Play fixture best move' }));
+    await advance(1);
     expect(api.submitTrainingAttempt).toHaveBeenCalledWith(expect.objectContaining({ mode: 'STOPWATCH', outcome: 'SUBMITTED' }));
   });
 
@@ -228,6 +240,7 @@ describe('Timed Training sound transitions in the production page', () => {
     await start('Stopwatch');
     await advance(2_000);
     fireEvent.click(screen.getByRole('button', { name: 'Play fixture best move' }));
+    await advance(1);
     expect(api.submitTrainingAttempt).toHaveBeenCalledWith(expect.objectContaining({ mode: 'STOPWATCH', outcome: 'SUBMITTED', elapsedMs: 2_001 }));
     played.length = 0;
     await advance(35_000);
@@ -239,6 +252,7 @@ describe('Timed Training sound transitions in the production page', () => {
     await openTraining();
     await start('Countdown');
     fireEvent.click(screen.getByRole('button', { name: 'Play fixture best move' }));
+    await advance(1);
     expect(api.submitTrainingAttempt).toHaveBeenCalledWith(expect.objectContaining({ mode: 'COUNTDOWN', outcome: 'SUBMITTED' }));
     played.length = 0;
     await advance(30_100);

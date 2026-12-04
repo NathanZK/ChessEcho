@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { Chess } from 'chess.js';
+import { Chess, type Square } from 'chess.js';
 import { ChessBoardView } from './ChessBoardView';
 import { BoardControls } from './BoardControls';
 import {
@@ -17,6 +17,8 @@ import {
 } from '@/utils/chessGame';
 import { STRICT_OPPONENT_EVAL_LOSS_THRESHOLD } from '@/utils/practiceConstants';
 import { formatPawnLoss } from '@/utils/formatters';
+
+const EMPTY_BOARD_FEN = '8/8/8/8/8/8/8/8 w - - 0 1';
 
 export interface ChessBoardHistorySnapshot {
   fens: string[];
@@ -38,7 +40,6 @@ interface ChessBoardAreaProps {
   onBoardHistoryChange?: (snapshot: ChessBoardHistorySnapshot) => void;
   initialMoveHistorySan?: string[];
   initialMoveHistoryStartFen?: string;
-  showPuzzleControls?: boolean;
   playerColor: 'WHITE' | 'BLACK';
   boardOrientation?: 'white' | 'black';
   targetMove: string;
@@ -52,11 +53,20 @@ interface ChessBoardAreaProps {
     isInitialDecision?: boolean
   ) => void;
   onPreviousPuzzle?: () => void;
-  onNextPuzzle: () => void;
-  onUndo?: () => void;
-  onRedo?: () => void;
-  hintSquare?: string;
-  canHint?: boolean;
+  onNextPuzzle?: () => void;
+  /** Previous / Next Move have stepped the board to `fen`. */
+  onUndo?: (fen: string) => void;
+  onRedo?: (fen: string) => void;
+  /** The move Hint points at: `targetMove` when omitted, and Hint is off when null. */
+  hintMove?: string | null;
+  onHint?: () => void;
+  onFindSimilar?: () => void;
+  /** A position to move to from outside the board: a forced reply, or a move entered blindfold. */
+  followFen?: string;
+  /** The board has moved to `followFen`; until then it stays asked for, even while the board is off screen. */
+  onFollowed?: () => void;
+  /** One press of Previous / Next Move steps to the user's own turn, over the reply as well. */
+  pairedSteps?: boolean;
   onFlipBoard?: () => void;
   soundEnabled?: boolean;
   onToggleSound?: () => void;
@@ -91,7 +101,6 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
   onBoardHistoryChange,
   initialMoveHistorySan = [],
   initialMoveHistoryStartFen,
-  showPuzzleControls = true,
   playerColor,
   boardOrientation,
   targetMove,
@@ -102,8 +111,12 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
   onNextPuzzle,
   onUndo,
   onRedo,
-  hintSquare,
-  canHint = true,
+  hintMove,
+  onHint,
+  onFindSimilar,
+  followFen,
+  onFollowed,
+  pairedSteps = false,
   onFlipBoard,
   soundEnabled,
   onToggleSound,
@@ -160,18 +173,25 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
   const onContinuationAppliedRef = useRef(onContinuationApplied);
   const onAlternativeContinuationAppliedRef = useRef(onAlternativeContinuationApplied);
   const onMoveEvaluationPendingChangeRef = useRef(onMoveEvaluationPendingChange);
-  const blindfoldModeRef = useRef(blindfoldMode);
   useLayoutEffect(() => {
     onMoveEvaluationPendingChangeRef.current = onMoveEvaluationPendingChange;
-    blindfoldModeRef.current = blindfoldMode;
     onFenChangeRef.current = onFenChange;
     onChessProbeExplorationMoveRef.current = onChessProbeExplorationMove;
     onContinuationAppliedRef.current = onContinuationApplied;
     onAlternativeContinuationAppliedRef.current = onAlternativeContinuationApplied;
   });
 
+  // A board that goes off screen drops the judgement it was waiting for, and says it is no longer waiting.
+  useEffect(
+    () => () => {
+      currentBoardFenRef.current = '';
+      if (pendingEvaluationsRef.current > 0) onMoveEvaluationPendingChangeRef.current?.(false);
+    },
+    []
+  );
+
   // Reset board state whenever initialFen or puzzle identity changes
-  const [fenNotification, setFenNotification] = useState<{ fen: string }>({ fen: initialFen });
+  const [fenNotification, setFenNotification] = useState<{ fen: string }>(() => ({ fen: initialHistory.fens[initialHistory.index] }));
   const initialPositionKey = `${puzzleId ?? ''}\u0000${initialFen}\u0000${initialMoveHistoryStartFen ?? ''}\u0000${initialMoveHistorySan.join('\u0000')}`;
   const [trackedInitialPositionKey, setTrackedInitialPositionKey] = useState(initialPositionKey);
   if (trackedInitialPositionKey !== initialPositionKey) {
@@ -213,20 +233,19 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
     onFenChangeRef.current?.(fenNotification.fen);
   }, [fenNotification]);
 
-  // Apply hint square highlight if hint is triggered
-  const [trackedHint, setTrackedHint] = useState<{ value: typeof hintSquare } | null>(null);
-  if (!trackedHint || trackedHint.value !== hintSquare) {
-    setTrackedHint({ value: hintSquare });
-    if (hintSquare) {
-      setCustomSquareStyles({
-        [hintSquare]: {
-          backgroundColor: 'rgba(245, 158, 11, 0.5)',
-          borderRadius: '50%',
-        },
-      });
-    } else {
+  // Starts unset, so a position asked for while the board was off screen is played when it mounts.
+  const [trackedFollow, setTrackedFollow] = useState<string | undefined>(undefined);
+  if (trackedFollow !== followFen) {
+    setTrackedFollow(followFen);
+    if (followFen && followFen !== fenHistory[historyIndex]) {
+      const nextGame = new Chess(followFen);
+      setGame(nextGame);
+      setFenHistory([...fenHistory.slice(0, historyIndex + 1), followFen]);
+      setGameHistory([...gameHistory.slice(0, historyIndex + 1), nextGame]);
+      setHistoryIndex(historyIndex + 1);
       setMoveFromSquare(null);
       setCustomSquareStyles({});
+      setFenNotification({ fen: followFen });
     }
   }
 
@@ -235,6 +254,14 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
     | { kind: 'failed'; error: unknown; source: 'pending' | 'alternative' };
 
   const [effectuation, setEffectuation] = useState<BoardEffectuation | null>(null);
+
+  const onFollowedRef = useRef(onFollowed);
+  useEffect(() => {
+    onFollowedRef.current = onFollowed;
+  });
+  useEffect(() => {
+    if (followFen) onFollowedRef.current?.();
+  }, [followFen]);
 
   // Apply continuation candidate move when pendingContinuationCandidate changes
   const [trackedPending, setTrackedPending] = useState<{ value: typeof pendingContinuationCandidate } | null>(null);
@@ -282,69 +309,16 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
       if (parentIndex !== -1) {
         try {
           const parentGame = gameHistory[parentIndex] ?? game;
-          const initialCandidateGame = applyChessMoveOrUseFen(parentGame, candidate.move, candidate.resultingFen);
+          const nextGame = applyChessMoveOrUseFen(parentGame, candidate.move, candidate.resultingFen);
 
-          let finalGame = initialCandidateGame;
-          let finalFen = candidate.resultingFen;
-          const replayedFens: string[] = [];
-          const replayedGames: Chess[] = [];
-
-          if (candidate.continuationSanMoves && candidate.continuationSanMoves.length > 0) {
-            let currentGame = initialCandidateGame;
-            let replayValid = true;
-
-            for (const san of candidate.continuationSanMoves) {
-              try {
-                const nextPly = cloneChessGameWithHistory(currentGame);
-                const moveResult = nextPly.move(san);
-                if (!moveResult) {
-                  replayValid = false;
-                  break;
-                }
-                currentGame = nextPly;
-                replayedFens.push(nextPly.fen());
-                replayedGames.push(nextPly);
-              } catch {
-                replayValid = false;
-                break;
-              }
-            }
-
-            if (replayValid && replayedFens.length > 0) {
-              finalGame = currentGame;
-              finalFen = replayedFens[replayedFens.length - 1];
-            } else {
-              // Graceful fallback to resultingFen
-              replayedFens.length = 0;
-              replayedGames.length = 0;
-            }
-          }
-
-          setGame(finalGame);
-
-          setFenHistory((prev) => {
-            const newHistory = prev.slice(0, parentIndex + 1);
-            newHistory.push(candidate.resultingFen);
-            if (replayedFens.length > 0) {
-              newHistory.push(...replayedFens);
-            }
-            return newHistory;
-          });
-
-          setGameHistory((prev) => {
-            const newHistory = prev.slice(0, parentIndex + 1);
-            newHistory.push(initialCandidateGame);
-            if (replayedGames.length > 0) {
-              newHistory.push(...replayedGames);
-            }
-            return newHistory;
-          });
-
-          setHistoryIndex(parentIndex + 1 + replayedFens.length);
+          setGame(nextGame);
+          setFenHistory((prev) => [...prev.slice(0, parentIndex + 1), candidate.resultingFen]);
+          setGameHistory((prev) => [...prev.slice(0, parentIndex + 1), nextGame]);
+          setHistoryIndex(parentIndex + 1);
 
           setEffectuation({
             kind: 'applied',
-            fen: finalFen,
+            fen: candidate.resultingFen,
             move: candidate.move,
             source: 'alternative',
           });
@@ -390,7 +364,7 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
   const isInputLocked = isLocked && !isExplorationActive;
 
   const handlePieceDrop = (sourceSquare: string, targetSquare: string): boolean => {
-    if (isMoveEvaluationPending) return false;
+    if (blindfoldMode || isMoveEvaluationPending) return false;
     if (isInputLocked) return false;
     if (historyIndex === 0 && !initialDecisionEnabled) return false;
     try {
@@ -407,12 +381,8 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
 
       const isInitialDecision = historyIndex === 0;
 
-      // Active Exploration User Move Evaluation
-      if (isExplorationActive) {
-        if (explorationPlayMode === 'CHALLENGE') {
-          return false;
-        }
-
+      // Active Exploration User Move Evaluation. Challenge Mode records the move only: nothing judges or answers it.
+      if (isExplorationActive && explorationPlayMode !== 'CHALLENGE') {
         const currentFen = game.fen();
         const nextFen = gameCopy.fen();
 
@@ -436,26 +406,16 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
           const shouldUseStrictThreshold = isOpponentTurn && explorationPlayMode === 'BOTH_SIDES';
 
           if (res) {
-            let acceptable = res.acceptable;
             const evalLossPawns = res.evalLoss ?? 0;
             const evalCp = res.evalCp ?? null;
+            // Every move of the user's own side is played and shows its loss (flowchart 2.3, "Move feedback"). Only
+            // the opponent's side in Play Both Sides still has to find their strongest move.
+            const acceptable = !shouldUseStrictThreshold || evalLossPawns <= STRICT_OPPONENT_EVAL_LOSS_THRESHOLD;
             let errorMessage: string | null = null;
-
-            if (shouldUseStrictThreshold) {
-              if (evalLossPawns <= STRICT_OPPONENT_EVAL_LOSS_THRESHOLD) {
-                acceptable = true;
-              } else {
-                acceptable = false;
-                if (res.acceptable) {
-                  errorMessage = `Good response, but there's a stronger move. This move loses ${formatPawnLoss(evalLossPawns)} pawns. Keep looking.`;
-                } else {
-                  errorMessage = `That move is too inaccurate. It loses ${formatPawnLoss(evalLossPawns)} pawns compared with the best move.`;
-                }
-              }
-            } else {
-              if (!acceptable) {
-                errorMessage = `That move is too inaccurate. It loses ${formatPawnLoss(evalLossPawns)} pawns compared with the best move.`;
-              }
+            if (!acceptable) {
+              errorMessage = res.acceptable
+                ? `Good response, but there's a stronger move. This move loses ${formatPawnLoss(evalLossPawns)} pawns. Keep looking.`
+                : `That move is too inaccurate. It loses ${formatPawnLoss(evalLossPawns)} pawns compared with the best move.`;
             }
 
             if (!acceptable) {
@@ -519,6 +479,10 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
       setGameHistory((prev) => [...prev.slice(0, historyIndex + 1), gameCopy]);
       setHistoryIndex(newHistory.length - 1);
       onFenChange?.(gameCopy.fen());
+      if (isExplorationActive) {
+        playSound('move');
+        return true;
+      }
 
       if (isInitialDecision) {
         // Check if move matches best move or acceptable moves
@@ -564,35 +528,33 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
     }
   };
 
-  const handleUndo = () => {
-    if (isInputLocked) return;
-    setMoveFromSquare(null);
-    setCustomSquareStyles({});
-    if (historyIndex > 0) {
-      const prevIndex = historyIndex - 1;
-      const prevFen = fenHistory[prevIndex];
-      currentBoardFenRef.current = prevFen;
-      setGame(cloneChessGameWithHistory(gameHistory[prevIndex] ?? new Chess(prevFen)));
-      setHistoryIndex(prevIndex);
-      onFenChange?.(prevFen);
-      onUndo?.();
+  const isUserTurn = (fen: string) => (fen.split(' ')[1] === 'b' ? 'BLACK' : 'WHITE') === playerColor;
+
+  /** The history entry one press of Previous (-1) or Next (+1) Move lands on. */
+  const stepTarget = (delta: -1 | 1) => {
+    let target = historyIndex + delta;
+    while (pairedSteps && target > 0 && target < fenHistory.length - 1 && !isUserTurn(fenHistory[target])) {
+      target += delta;
     }
+    return target;
   };
 
-  const handleRedo = () => {
+  const step = (delta: -1 | 1) => {
     if (isInputLocked) return;
     setMoveFromSquare(null);
     setCustomSquareStyles({});
-    if (historyIndex < fenHistory.length - 1) {
-      const nextIndex = historyIndex + 1;
-      const nextFen = fenHistory[nextIndex];
-      currentBoardFenRef.current = nextFen;
-      setGame(cloneChessGameWithHistory(gameHistory[nextIndex] ?? new Chess(nextFen)));
-      setHistoryIndex(nextIndex);
-      onFenChange?.(nextFen);
-      onRedo?.();
-    }
+    const index = stepTarget(delta);
+    if (index < 0 || index >= fenHistory.length) return;
+    const fen = fenHistory[index];
+    currentBoardFenRef.current = fen;
+    setGame(cloneChessGameWithHistory(gameHistory[index] ?? new Chess(fen)));
+    setHistoryIndex(index);
+    onFenChange?.(fen);
+    (delta < 0 ? onUndo : onRedo)?.(fen);
   };
+
+  const handleUndo = () => step(-1);
+  const handleRedo = () => step(1);
 
   // Laptop arrow key navigation (ArrowLeft = <, ArrowRight = >)
   const handleUndoRef = useRef(handleUndo);
@@ -607,7 +569,6 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       // Don't trigger if user is typing in an input field
       if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
-      if (blindfoldModeRef.current) return;
 
       if (e.key === 'ArrowLeft') {
         handleUndoRef.current();
@@ -637,41 +598,39 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
     onReset?.();
   };
 
+  const hintTarget = hintMove === undefined ? targetMove : hintMove;
+
+  /** Highlights the piece that makes the hint move in the position on the board. */
   const handleHint = () => {
-    // Highlight square of piece that should make the best move
+    if (!hintTarget) return;
     try {
-      const currentFen = fenHistory[historyIndex] ?? game.fen();
-      const moveCandidate = (isExplorationActive && pendingContinuationCandidate?.move)
-        ? pendingContinuationCandidate.move
-        : targetMove;
-
-      if (!moveCandidate) return;
-
-      const tempGame = new Chess(isExplorationActive ? currentFen : initialFen);
-      const moves = tempGame.moves({ verbose: true });
-      const targetMoveVerbose = moves.find((m) => m.san === moveCandidate);
-      if (targetMoveVerbose) {
-        setCustomSquareStyles({
-          [targetMoveVerbose.from]: {
-            backgroundColor: 'rgba(245, 158, 11, 0.65)',
-            boxShadow: 'inset 0 0 10px rgba(245, 158, 11, 0.8)',
-          },
-        });
-      }
+      // `targetMove` belongs to the starting position; a `hintMove` belongs to the one on the board.
+      const base = hintMove === undefined && !isExplorationActive ? initialFen : (fenHistory[historyIndex] ?? game.fen());
+      const from = new Chess(base)
+        .moves({ verbose: true })
+        .find((candidate) => candidate.san === hintTarget)?.from;
+      if (!from) return;
+      setCustomSquareStyles({
+        [from]: {
+          backgroundColor: 'rgba(245, 158, 11, 0.65)',
+          boxShadow: 'inset 0 0 10px rgba(245, 158, 11, 0.8)',
+        },
+      });
+      onHint?.();
     } catch {
-      // Fallback
+      // A position chess.js cannot read has no hint.
     }
   };
 
   const orientation = boardOrientation ?? (playerColor === 'BLACK' ? 'black' : 'white');
 
   const handleSquareClick = ({ piece, square }: { piece?: unknown; square: string }) => {
-    if (isMoveEvaluationPending) return;
+    if (blindfoldMode || isMoveEvaluationPending) return;
     if (isInputLocked) return;
-    if (explorationPlayMode === 'CHALLENGE') return;
 
     if (!moveFromSquare) {
-      if (piece) {
+      // The library reports the old pieces while a move is still animating; the position itself is current.
+      if (piece ?? game.get(square as Square)) {
         setMoveFromSquare(square);
         setCustomSquareStyles({
           [square]: { backgroundColor: 'rgba(245, 158, 11, 0.4)' },
@@ -699,15 +658,13 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
     }
   };
 
-  if (blindfoldMode) return null;
-
   return (
     <div className={BOARD_CONTAINER_CLASS}>
       <ChessBoardView
-        fen={game.fen()}
+        fen={blindfoldMode ? EMPTY_BOARD_FEN : game.fen()}
         boardOrientation={orientation}
-        allowDragging={explorationPlayMode !== 'CHALLENGE' && !isMoveEvaluationPending && !isInputLocked}
-        customSquareStyles={customSquareStyles}
+        allowDragging={!blindfoldMode && !isMoveEvaluationPending && !isInputLocked}
+        customSquareStyles={blindfoldMode ? {} : customSquareStyles}
         animationDurationInMs={200}
         onSquareClick={handleSquareClick}
         onPieceDrop={({ sourceSquare, targetSquare }) => {
@@ -722,15 +679,15 @@ export const ChessBoardArea: React.FC<ChessBoardAreaProps> = ({
       <BoardControls
         onUndo={handleUndo}
         onRedo={handleRedo}
-        onReset={handleReset}
+        onReset={blindfoldMode ? undefined : handleReset}
         onHint={handleHint}
-        onPreviousPuzzle={onPreviousPuzzle || (() => {})}
+        onFindSimilar={onFindSimilar}
+        onPreviousPuzzle={onPreviousPuzzle}
         onNextPuzzle={onNextPuzzle}
         canUndo={!isInputLocked && historyIndex > 0}
         canRedo={!isInputLocked && historyIndex < fenHistory.length - 1}
         canReset={!isInputLocked}
-        canHint={canHint}
-        showPuzzleControls={showPuzzleControls}
+        canHint={Boolean(hintTarget)}
         onFlipBoard={onFlipBoard}
         soundEnabled={soundEnabled}
         onToggleSound={onToggleSound}

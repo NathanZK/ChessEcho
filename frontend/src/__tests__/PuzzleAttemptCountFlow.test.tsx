@@ -9,7 +9,7 @@ vi.mock('../services/api', async () => ({
   ...await vi.importActual<typeof import('../services/api')>('../services/api'),
   fetchCurrentSession: vi.fn(), fetchAccounts: vi.fn(), fetchPuzzles: vi.fn(),
   fetchPuzzleAttemptCount: vi.fn(), recordPuzzleEvent: vi.fn(),
-  submitTrainingAttempt: vi.fn(),
+  submitTrainingAttempt: vi.fn(), fetchPuzzleContinuation: vi.fn(),
 }));
 vi.mock('../services/soundService', () => ({
   playSound: vi.fn(), soundService: { playSound: vi.fn(), isSoundEnabled: vi.fn(() => true) },
@@ -54,9 +54,13 @@ describe('submitted-answer count in the production puzzle page', () => {
     vi.mocked(api.fetchAccounts).mockResolvedValue([{ id: 'account-a', username: 'fixture', platform: 'CHESS_COM' }]);
     vi.mocked(api.fetchPuzzles).mockResolvedValue([puzzle]);
     vi.mocked(api.fetchPuzzleAttemptCount).mockImplementation(async () => ({ ...counts }));
-    vi.mocked(api.recordPuzzleEvent).mockImplementation(async (request) => {
-      if (request.eventType === 'SOLVED') counts.solvedCount++;
-      else if (request.eventType === 'FAILED') counts.failedCount++;
+    vi.mocked(api.recordPuzzleEvent).mockResolvedValue(undefined);
+    vi.mocked(api.fetchPuzzleContinuation).mockResolvedValue(null);
+    // The counts come from the attempts alone, as the server computes them
+    vi.mocked(api.submitTrainingAttempt).mockImplementation(async (payload) => {
+      if (payload.solved) counts.solvedCount++;
+      else if (payload.outcome !== 'CANCELLED') counts.failedCount++;
+      return { ...payload, recordedAt: '2026-12-04T00:00:00Z' };
     });
   });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -125,13 +129,14 @@ describe('submitted-answer count in the production puzzle page', () => {
 
   it.each([false, true])('recovers a failed response with persistence=%s by replaying the same answer', async (persisted) => {
     const saved = new Set<string>();
-    vi.mocked(api.recordPuzzleEvent).mockImplementation(async (request) => {
-      if (!saved.has(request.submissionId!)) {
-        saved.add(request.submissionId!);
+    vi.mocked(api.submitTrainingAttempt).mockImplementation(async (payload) => {
+      if (!saved.has(payload.attemptId)) {
+        saved.add(payload.attemptId);
         if (persisted) counts.solvedCount++;
         throw new TypeError('Response lost');
       }
       if (!persisted) counts.solvedCount++;
+      return { ...payload, recordedAt: '2026-12-04T00:00:00Z' };
     });
     await open();
     await waitFor(() => expectCounts(0, 0));
@@ -140,7 +145,7 @@ describe('submitted-answer count in the production puzzle page', () => {
     expectCounts(0, 0);
     fireEvent.click(screen.getByRole('button', { name: 'Retry recording answer 1' }));
     await waitFor(() => expectCounts(1, 0));
-    const requests = vi.mocked(api.recordPuzzleEvent).mock.calls.map(([request]) => request);
+    const requests = vi.mocked(api.submitTrainingAttempt).mock.calls.map(([request]) => request);
     expect(requests[1]).toEqual(requests[0]);
   });
 
@@ -158,9 +163,9 @@ describe('submitted-answer count in the production puzzle page', () => {
   it('counts one timed answer but not later countdown expiry telemetry', async () => {
     await open();
     await waitFor(() => expectCounts(0, 0));
-    fireEvent.click(screen.getByRole('button', { name: /puzzle settings/i }));
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
     await act(async () => { vi.advanceTimersByTime(10); });
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
     fireEvent.click(screen.getByRole('button', { name: 'Countdown' }));
     await act(async () => { vi.advanceTimersByTime(1); });
     fireEvent.click(screen.getByRole('button', { name: 'Submit best answer' }));
@@ -171,16 +176,16 @@ describe('submitted-answer count in the production puzzle page', () => {
     expect(counts).toEqual({ solvedCount: 1, failedCount: 0 });
   });
 
-  it('does not count countdown expiry without an answer', async () => {
+  it('counts a countdown expiry as a miss, with no scheduling event', async () => {
     await open();
-    fireEvent.click(screen.getByRole('button', { name: /puzzle settings/i }));
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
     await act(async () => { vi.advanceTimersByTime(10); });
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
     fireEvent.click(screen.getByRole('button', { name: 'Countdown' }));
     await act(async () => { vi.advanceTimersByTime(1); });
     await act(async () => { vi.advanceTimersByTime(30_100); });
     expect(api.submitTrainingAttempt).toHaveBeenCalledTimes(1);
     expect(api.recordPuzzleEvent).not.toHaveBeenCalled();
-    expect(counts).toEqual({ solvedCount: 0, failedCount: 0 });
+    expect(counts).toEqual({ solvedCount: 0, failedCount: 1 });
   });
 });

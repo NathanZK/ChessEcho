@@ -248,7 +248,6 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   });
 
   test('"Find similar positions" in practice searches the board as it is now, and Back returns to it', async ({ page }) => {
-    test.fail(true, 'Not built: Find similar positions in the practice view with a round trip (F132, F139)');
     await setupJourneyApiMocks(page, { authenticated: true, puzzles: [DEFAULT_MOCK_PUZZLE], similarPositions: [DEFAULT_MOCK_SIMILAR_POSITION], extraBestMoves: ['d4'] });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/#puzzles', { waitUntil: 'domcontentloaded' });
@@ -407,8 +406,35 @@ test.describe('Similar Positions: agreed states without a test (G12)', () => {
 
 // Decision from the whole-app review (PO-DEC-16): expected to fail until built.
 test.describe('Similar Positions opened from practice: one level back (F180)', () => {
+  test('practising a result keeps one way back to the first practice position', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true, puzzles: [DEFAULT_MOCK_PUZZLE], similarPositions: [DEFAULT_MOCK_SIMILAR_POSITION], extraBestMoves: ['d4'] });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/#puzzles', { waitUntil: 'domcontentloaded' });
+    const area = page.locator('[data-testid="practice-board-area"]');
+    await expect(area).toHaveAttribute('data-feedback-status', 'IDLE');
+
+    // Leave the first practice position somewhere other than its start.
+    await area.locator('[data-square="d2"]').click();
+    await area.locator('[data-square="d4"]').click();
+    await expect(area).toHaveAttribute('data-feedback-status', 'CORRECT');
+    const first = (await area.getAttribute('data-board-fen'))!;
+    expect(first).not.toBe(DEFAULT_MOCK_PUZZLE.fen);
+
+    await page.getByRole('button', { name: 'Find similar positions' }).click();
+    await expect(page).toHaveURL(/#similar-positions/);
+    await page.getByRole('button', { name: /^(Explore this position|Practice)$/ }).first().click();
+    await expect(page).toHaveURL(/#puzzles/);
+
+    await page.getByRole('button', { name: 'Back to Similar Positions' }).click();
+    await expect(page).toHaveURL(/#similar-positions/);
+    const back = page.getByRole('button', { name: /^Back to / });
+    await expect(back).toHaveCount(1);
+    await back.click();
+    await expect(page).toHaveURL(/#puzzles/);
+    await expect(area).toHaveAttribute('data-board-fen', first);
+  });
+
   test('it has one way back, to the practice position, and keeps no history beyond that', async ({ page }) => {
-    test.fail(true, 'Not built: Find similar positions in the practice view with one way back (F139, F180; PO-DEC-16)');
     await setupJourneyApiMocks(page, { authenticated: true, puzzles: [DEFAULT_MOCK_PUZZLE], similarPositions: [DEFAULT_MOCK_SIMILAR_POSITION] });
     await page.goto('/#puzzles', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-testid="practice-board-area"]')).toBeVisible();

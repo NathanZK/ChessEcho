@@ -62,8 +62,9 @@ test.describe('Journey J02: the shared practice board from Practice Puzzles', ()
     await d2Square.click();
     await d4Square.click();
 
-    // 6. Verify feedback panel indicates solved status and incremented attempt counter
-    await expect(page.getByText('Solved: 1')).toBeVisible();
+    // 6. A solve after Hint is a miss (flowchart 2.3, "What counts as a miss"): Failed goes up, not Solved.
+    await expect(page.getByText('Failed: 1')).toBeVisible();
+    await expect(page.getByText('Solved: 0')).toBeVisible();
     const continueButton = page.getByRole('button', { name: /Continue Exploration →/i });
     await expect(continueButton).toBeVisible();
 
@@ -79,7 +80,8 @@ test.describe('Journey J02: the shared practice board from Practice Puzzles', ()
 
     // 9. Exit exploration back to the solved puzzle.
     await page.getByTitle(/Exit Exploration/i).click();
-    await expect(page.getByText('Solved: 1')).toBeVisible();
+    await expect(page.getByText('Failed: 1')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Continue Exploration →/i })).toBeVisible();
   });
 
   /**
@@ -119,7 +121,7 @@ test.describe('Journey J02: the shared practice board from Practice Puzzles', ()
    * Ported from the retired model-based practice suite (Path 3): navigating away
    * while a move evaluation is still in flight must not corrupt the next view.
    */
-  test('stays on discovery when navigating away during an in-flight evaluation', async ({
+  test('navigating away during an in-flight evaluation leaves the other page intact', async ({
     page,
   }) => {
     let releaseEvaluation: () => void = () => {};
@@ -150,14 +152,14 @@ test.describe('Journey J02: the shared practice board from Practice Puzzles', ()
 
     await playSanMove(page, DYNAMIC_EVAL_MOCK_PUZZLE.fen, 'd4');
 
-    await page.getByRole('button', { name: /Browse Puzzles/i }).click();
-    await expect(page.getByRole('button', { name: /Start Practice/i })).toBeVisible();
+    await page.getByRole('button', { name: 'Import Games' }).first().click();
+    await expect(page).toHaveURL(/#import/);
 
     releaseEvaluation();
     await page.waitForTimeout(150);
 
-    await expect(page.getByRole('button', { name: /Start Practice/i })).toBeVisible();
-    await expect(page.locator('[data-testid="practice-board-area"]')).not.toBeVisible();
+    await expect(page).toHaveURL(/#import/);
+    await expect(page.locator('[data-testid="practice-board-area"]')).toHaveCount(0);
     expect(pageErrors).toEqual([]);
   });
 
@@ -195,7 +197,6 @@ test.describe('Journey J02: the shared practice board from Practice Puzzles', ()
    * evaluation payload is reported and the user can leave for discovery cleanly.
    */
   test('a position with no comparable score says so and the attempt is not scored', async ({ page }) => {
-    test.fail(true, 'Not built: the forced-mate notice and an unscored attempt (PO-DEC-05, F170)');
     await setupJourneyApiMocks(page, { authenticated: true, accounts: [DEFAULT_MOCK_ACCOUNT], puzzles: [DYNAMIC_EVAL_MOCK_PUZZLE] });
     // The engine has no score for the move (an inconclusive mate defence): the loss is 0 and the move acceptable.
     await page.route('**/api/puzzles/evaluate-move*', (route) =>
@@ -219,7 +220,7 @@ test.describe('Journey J02: the shared practice board from Practice Puzzles', ()
     expect(recorded, 'attempts recorded').toEqual([]);
   });
 
-  test('reports a malformed evaluation payload and returns to discovery', async ({ page }) => {
+  test('reports a malformed evaluation payload and lets the user leave', async ({ page }) => {
     await setupJourneyApiMocks(page, {
       authenticated: true,
       accounts: [DEFAULT_MOCK_ACCOUNT],
@@ -232,9 +233,9 @@ test.describe('Journey J02: the shared practice board from Practice Puzzles', ()
     await playSanMove(page, DYNAMIC_EVAL_MOCK_PUZZLE.fen, 'd4');
     await expect(page.getByText('Move Evaluation Failed')).toBeVisible();
 
-    await page.getByRole('button', { name: /Browse Puzzles/i }).click();
-    await expect(page.getByRole('button', { name: /Start Practice/i })).toBeVisible();
-    await expect(page.locator('[data-testid="practice-board-area"]')).not.toBeVisible();
+    await page.getByRole('button', { name: 'Import Games' }).first().click();
+    await expect(page).toHaveURL(/#import/);
+    await expect(page.locator('[data-testid="practice-board-area"]')).toHaveCount(0);
   });
 
   /**
@@ -266,7 +267,6 @@ test.describe('Journey J02: the shared practice board from Practice Puzzles', ()
    * history navigation remain available alongside solving.
    */
   test('supports flip, hint, timer modes, blindfold, and history navigation', async ({ page }) => {
-    test.fail(true, 'Not built: paired Previous / Next Move in vs ChessProbe (F17)');
     await setupJourneyApiMocks(page, {
       authenticated: true,
       accounts: [DEFAULT_MOCK_ACCOUNT],
@@ -301,30 +301,21 @@ test.describe('Journey J02: the shared practice board from Practice Puzzles', ()
     });
     expect(hasHintHighlight).toBe(true);
 
-    // Timer mode cycles: stopwatch -> countdown -> off. The settings control and
-    // the timer modes are part of the journey, so their absence must fail the test.
-    const settingsButton = page.getByRole('button', { name: /Puzzle Settings/i }).first();
-    await expect(settingsButton).toBeVisible();
-    if ((await settingsButton.getAttribute('aria-expanded')) !== 'true') {
-      await settingsButton.click();
+    // Timed Training is on the panel, with the stopwatch on: cycle countdown -> off -> stopwatch.
+    await expect(page.getByRole('button', { name: /^Stopwatch$/i })).toHaveAttribute('aria-pressed', 'true');
+    for (const mode of ['Countdown', 'Off', 'Stopwatch']) {
+      await page.getByRole('button', { name: mode, exact: true }).click();
+      await expect(page.getByRole('button', { name: mode, exact: true })).toHaveAttribute('aria-pressed', 'true');
     }
-    await expect(settingsButton).toHaveAttribute('aria-expanded', 'true');
-    const stopwatch = page.getByRole('button', { name: /^Stopwatch$/i }).first();
-    await expect(stopwatch).toBeVisible();
-    await stopwatch.click();
-    await page.getByRole('button', { name: /^Countdown$/i }).first().click();
-    await page.getByRole('button', { name: /^Off$/i }).first().click();
 
-    // Solve, then run one blindfold round and exit back to feedback.
+    // Solve, then toggle blindfold: only the pieces go, and "Reveal board" brings them back.
     await playSanMove(page, WEAKNESS_BACKED_MOCK_PUZZLE.fen, 'd4');
     await expect(page.getByRole('button', { name: /Continue Exploration →/i })).toBeVisible();
-
+    const pieces = page.locator('[data-testid="practice-board-area"] [data-piece]');
     await page.getByRole('button', { name: /Train Blindfold/i }).first().click();
-    await expect(page.locator('[data-testid="blindfold-board"]')).toBeVisible();
-    await page.locator('button[aria-label="Reveal board"]').last().click({ force: true });
-    await expect(page.locator('button[aria-label="Hide board"]').last()).toBeVisible();
-    await page.getByRole('button', { name: /^Exit$/i }).last().click({ force: true });
-    await expect(page.getByRole('button', { name: /Continue Exploration →/i })).toBeVisible();
+    await expect(pieces).toHaveCount(0);
+    await page.getByRole('button', { name: 'Reveal board' }).click();
+    await expect(pieces.first()).toBeVisible();
 
     // Enter exploration and walk the history backwards and forwards.
     await page.getByRole('button', { name: /Continue Exploration →/i }).click();
@@ -340,9 +331,7 @@ test.describe('Journey J02: the shared practice board from Practice Puzzles', ()
     await expect(boardArea).toHaveAttribute('data-board-fen', solvedFen!);
 
     await page.getByTitle(/Exit Exploration/i).first().click();
-    await expect(page.getByRole('button', { name: /Browse Puzzles/i })).toBeVisible();
-    await page.getByRole('button', { name: /Browse Puzzles/i }).click();
-    await expect(page.getByRole('button', { name: /Start Practice/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Continue Exploration →/i })).toBeVisible();
   });
 
   test('moving to the next puzzle with the same starting position remounts the board for the new puzzle', async ({ page }) => {

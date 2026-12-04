@@ -216,6 +216,7 @@ describe('Puzzle scheduling event API contract', () => {
       mode: 'STOPWATCH',
       elapsedMs: 1250,
       outcome: 'SUBMITTED',
+      solved: true,
       accountId: 'account-1',
     });
 
@@ -229,6 +230,7 @@ describe('Puzzle scheduling event API contract', () => {
           mode: 'STOPWATCH',
           elapsedMs: 1250,
           outcome: 'SUBMITTED',
+          solved: true,
           accountId: 'account-1',
         }),
       })
@@ -248,6 +250,7 @@ describe('Puzzle scheduling event API contract', () => {
       mode: 'STOPWATCH',
       elapsedMs: 1250,
       outcome: 'SUBMITTED',
+      solved: true,
     });
 
     const [, request] = vi.mocked(global.fetch).mock.calls[0];

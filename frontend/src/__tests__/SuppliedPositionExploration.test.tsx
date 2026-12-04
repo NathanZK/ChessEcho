@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Home from '../app/page';
 import * as api from '../services/api';
@@ -76,6 +76,15 @@ const getVisibleBoard = () => {
   return board;
 };
 
+/** Presses the one way back and waits for the browser to arrive. */
+async function goBack() {
+  const arrived = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: /^Back to / }));
+    await arrived;
+  });
+}
+
 describe('user-supplied position exploration', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -132,7 +141,6 @@ describe('user-supplied position exploration', () => {
 
     expect(getVisibleBoard()).toHaveAttribute('data-position', START_FEN);
     expect(screen.getByRole('button', { name: 'Practice Puzzles' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Line Exploration' })).not.toBeInTheDocument();
     expect(screen.getByText(/Find (White|Black)'s best move/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Continue Exploration/i })).not.toBeInTheDocument();
 
@@ -142,13 +150,12 @@ describe('user-supplied position exploration', () => {
       { timeout: 1500 },
     );
     expect(api.recordPuzzleEvent).not.toHaveBeenCalled();
-    expect(api.submitTrainingAttempt).not.toHaveBeenCalled();
 
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /Continue Exploration/i })).toBeInTheDocument(),
     );
     fireEvent.click(screen.getByRole('button', { name: /Continue Exploration/i }));
-    expect(screen.getByRole('button', { name: 'Line Exploration' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Practice Puzzles' })).toBeInTheDocument();
   });
 
   it('launches exploration from the exact black-to-move Long Decisions FEN without requiring its historical move', async () => {
@@ -200,22 +207,24 @@ describe('user-supplied position exploration', () => {
     // User can attempt a move from the position with dynamic evaluation
     fireEvent.click(within(getVisibleBoard()).getByTestId('play-black-c5'));
     await waitFor(() => expect(api.evaluateMove).toHaveBeenCalledWith(BLACK_TO_MOVE_FEN, 'c5'));
+    // A decision is no recurring weakness, so spaced repetition hears nothing of it
     expect(api.recordPuzzleEvent).not.toHaveBeenCalled();
-    expect(api.submitTrainingAttempt).not.toHaveBeenCalled();
 
     // User can transition into Line Exploration
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /Continue Exploration/i })).toBeInTheDocument(),
     );
     fireEvent.click(screen.getByRole('button', { name: /Continue Exploration/i }));
-    expect(screen.getByRole('button', { name: 'Line Exploration' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Practice Puzzles' })).toBeInTheDocument();
 
+    // Exit Exploration returns to the solved position; only "Back to" leaves practice
     fireEvent.click(screen.getByTitle('Exit Exploration'));
+    expect(screen.getByRole('button', { name: /Continue Exploration/i })).toBeInTheDocument();
+    await goBack();
     expect(screen.getByRole('region', { name: /Decision Timing|Long Decisions/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByLabelText('Severity')).toHaveValue('SIGNIFICANT');
     expect(screen.getByText('45.0 s')).toBeInTheDocument();
-    expect(api.submitTrainingAttempt).not.toHaveBeenCalled();
   });
 
   it('starts a fresh timed practice after leaving Decision Timing practice mid-exploration', async () => {
@@ -250,16 +259,15 @@ describe('user-supplied position exploration', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Practice this decision' }));
     fireEvent.click(within(getVisibleBoard()).getByTestId('play-black-c5'));
     fireEvent.click(await screen.findByRole('button', { name: /Continue Exploration/i }));
-    expect(screen.getByRole('button', { name: 'Line Exploration' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Practice Puzzles' })).toBeInTheDocument();
 
     // Leave through the practice header instead of the workbench Exit button
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Decision Timing' }));
+    await goBack();
     expect(screen.getByRole('region', { name: /Decision Timing|Long Decisions/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Practice this decision' }));
     expect(getVisibleBoard()).toHaveAttribute('data-position', BLACK_TO_MOVE_FEN);
     expect(screen.getByText(/Find Black's best move/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Line Exploration' })).not.toBeInTheDocument();
   });
 
   it.each([
@@ -308,10 +316,10 @@ describe('user-supplied position exploration', () => {
     if (viaExploration) {
       fireEvent.click(within(getVisibleBoard()).getByTestId('play-black-c5'));
       fireEvent.click(await screen.findByRole('button', { name: /Continue Exploration/i }));
-      expect(screen.getByRole('button', { name: 'Line Exploration' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Practice Puzzles' })).toBeInTheDocument();
     }
 
-    fireEvent.click(screen.getByTitle('Exit Exploration'));
+    await goBack();
 
     expect(screen.getByRole('region', { name: /Decision Timing|Long Decisions/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Blitz' })).toHaveAttribute('aria-pressed', 'true');
@@ -372,7 +380,6 @@ describe('user-supplied position exploration', () => {
     render(<Home />);
 
     await screen.findByText('Restorable puzzle');
-    fireEvent.click(screen.getByRole('button', { name: /Puzzle Settings/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Stopwatch' }));
     await new Promise((resolve) => setTimeout(resolve, 20));
     fireEvent.click(screen.getByTestId('play-d4'));
@@ -386,12 +393,10 @@ describe('user-supplied position exploration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Practice this decision' }));
     expect(pauseStopwatch).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Practice Puzzles' })).toBeInTheDocument();
-    fireEvent.click(screen.getByTitle('Exit Exploration'));
+    await goBack();
+    fireEvent.click(screen.getByRole('button', { name: 'Practice Puzzles' }));
     expect(resumeStopwatch).toHaveBeenCalledTimes(1);
 
-    expect(screen.getByRole('region', { name: /Decision Timing|Long Decisions/ })).toBeInTheDocument();
-    expect(screen.getByText('45.0 s')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Practice Puzzles' }));
     expect(screen.getByText('Restorable puzzle')).toBeInTheDocument();
     expect(getVisibleBoard()).toHaveAttribute('data-position', AFTER_D4_FEN);
     expect(screen.getByText('Not the Recommended Move')).toBeInTheDocument();
@@ -404,7 +409,6 @@ describe('user-supplied position exploration', () => {
     expect(getVisibleBoard()).toHaveAttribute('data-position', AFTER_D4_FEN);
     expect(screen.getByText('Not the Recommended Move')).toBeInTheDocument();
     expect(api.recordPuzzleEvent).toHaveBeenCalledTimes(recordedPuzzleAttempts);
-    expect(api.submitTrainingAttempt).not.toHaveBeenCalled();
   });
 
   it('keeps Long Decisions and selected puzzle state unchanged when an occurrence FEN is invalid', async () => {
@@ -451,7 +455,6 @@ describe('user-supplied position exploration', () => {
     render(<Home />);
 
     await screen.findByText('Restorable puzzle');
-    fireEvent.click(screen.getByRole('button', { name: /Puzzle Settings/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Stopwatch' }));
     await new Promise((resolve) => setTimeout(resolve, 20));
     fireEvent.click(screen.getByTestId('play-d4'));
@@ -465,7 +468,6 @@ describe('user-supplied position exploration', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Could not start practice');
     expect(screen.getByRole('region', { name: /Decision Timing|Long Decisions/ })).toBeInTheDocument();
     expect(screen.getByText('45.0 s')).toBeInTheDocument();
-    expect(api.submitTrainingAttempt).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Practice Puzzles' }));
     expect(screen.getByText('Restorable puzzle')).toBeInTheDocument();
@@ -492,9 +494,8 @@ describe('user-supplied position exploration', () => {
     expect(screen.getByRole('button', { name: 'Practice Puzzles' })).toBeInTheDocument();
     expect(screen.getByText(/Find (White|Black)'s best move/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Continue Exploration/i })).not.toBeInTheDocument();
-
-    const exitBtn = screen.getByTitle('Exit Exploration');
-    expect(exitBtn).toBeInTheDocument();
+    // Opened from Practice Puzzles itself, so there is nowhere to go back to
+    expect(screen.queryByRole('button', { name: /^Back to / })).not.toBeInTheDocument();
   });
 
   it('preserves ordinary Practice Puzzles context when opening a supplied position and restores previous puzzle on exit', async () => {
@@ -534,8 +535,8 @@ describe('user-supplied position exploration', () => {
     expect(screen.getByText(/Find (White|Black)'s best move/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Continue Exploration/i })).not.toBeInTheDocument();
 
-    // Exit supplied position
-    fireEvent.click(screen.getByTitle('Exit Exploration'));
+    // The Practice Puzzles tab ends the supplied position and shows the queue
+    fireEvent.click(screen.getByRole('button', { name: 'Practice Puzzles' }));
 
     // Verify previous ordinary puzzle context is restored cleanly without empty state
     expect(screen.queryByText('No Practice Puzzles Available')).not.toBeInTheDocument();
@@ -687,12 +688,11 @@ describe('user-supplied position exploration', () => {
     await waitFor(() => expect(api.evaluateMove).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.evaluateMove).mock.calls[1]).toEqual([START_FEN, 'e4']);
     expect(api.recordPuzzleEvent).not.toHaveBeenCalled();
-    expect(api.submitTrainingAttempt).not.toHaveBeenCalled();
 
     // 6. On success, post-evaluation exploration actions become available
     expect(await screen.findByText('Puzzle Solved! 🎉')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Continue Exploration/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Continue Exploration/i }));
-    expect(screen.getByRole('button', { name: 'Line Exploration' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Practice Puzzles' })).toBeInTheDocument();
   });
 });

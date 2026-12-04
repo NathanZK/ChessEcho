@@ -27,7 +27,6 @@ test.describe('The browser Back and Forward buttons', () => {
   });
 
   test('one Back from a practice view returns to the page you came from', async ({ page }) => {
-    test.fail(true, 'Not built: practice start adds one history entry and Back exits it (F171)');
     await setupJourneyApiMocks(page, MOCKS);
     await page.goto('/#weakness-analysis', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /^(Practice Position|Practice)$/ }).first().click();
@@ -39,7 +38,6 @@ test.describe('The browser Back and Forward buttons', () => {
   });
 
   test('Back closes the Explore a position dialog and stays on the page', async ({ page }) => {
-    test.fail(true, 'Not built: a history entry for dialogs (F171)');
     await setupJourneyApiMocks(page, MOCKS);
     await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
     await expect(heading(page)).toBeVisible();

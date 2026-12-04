@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { Chess } from 'chess.js';
 import Home from '../app/page';
@@ -96,7 +96,8 @@ const whitePuzzle: Puzzle = {
 
 const SOLVED_FEN = after(blackPuzzle.fen, 'e5');
 const WRONG_FEN = after(blackPuzzle.fen, 'h6');
-const EXPLORED_FEN = after(SOLVED_FEN, 'Nf3');
+const REPLY_FEN = after(SOLVED_FEN, 'Nf3');
+const EMPTY_FEN = '8/8/8/8/8/8/8/8 w - - 0 1';
 
 const continuationReply = (fen: string, move: string): api.ContinuationResponse => ({
   fen,
@@ -117,9 +118,6 @@ const evaluation = (fen: string, move: string): api.MoveEvaluationResponse => ({
   acceptable: true,
 });
 
-const board = () => screen.getAllByTestId('mock-chessboard')[0];
-const blindfoldEntry = () => screen.getByRole('button', { name: /train blindfold/i });
-const notationInput = () => screen.getByRole('textbox', { name: 'Move notation' });
 
 const loadPuzzles = async (puzzles: Puzzle[] = [blackPuzzle]) => {
   vi.mocked(api.fetchPuzzles).mockResolvedValue(puzzles);
@@ -132,25 +130,20 @@ const solve = async () => {
   await screen.findByText('Puzzle Solved! 🎉');
 };
 
-const enterBlindfold = () => {
-  fireEvent.click(blindfoldEntry());
-  return screen.findByText('Board hidden');
+const board = () => screen.getByTestId('mock-chessboard');
+const boardFen = () => screen.getByTestId('practice-board-area').getAttribute('data-board-fen');
+const notationInput = () => screen.getByRole('textbox', { name: 'Move notation' });
+const enterBlindfold = () => fireEvent.click(screen.getByRole('button', { name: /train blindfold/i }));
+const revealBoard = () => fireEvent.click(screen.getByRole('button', { name: 'Reveal board' }));
+const play = (san: string) => {
+  fireEvent.change(notationInput(), { target: { value: san } });
+  fireEvent.submit(notationInput().closest('form') as HTMLFormElement);
 };
-
-const revealBoard = () => {
-  fireEvent.click(screen.getByRole('button', { name: 'Reveal board' }));
-  return board();
-};
-
-const hideBoard = () => {
-  const hideButtons = screen.getAllByRole('button', { name: 'Hide board' });
-  fireEvent.click(hideButtons[0]);
-};
-
-const exploreBothSides = () => {
-  fireEvent.click(screen.getByRole('button', { name: /continue exploration/i }));
-  // Exploration opens vs ChessProbe; switch before its continuation request resolves.
-  fireEvent.click(screen.getByRole('button', { name: 'Play Both Sides' }));
+const solveAndEnter = async () => {
+  await loadPuzzles();
+  await solve();
+  enterBlindfold();
+  await waitFor(() => expect(boardFen()).toBe(REPLY_FEN));
 };
 
 describe('Blindfold continuation flow', () => {
@@ -163,139 +156,97 @@ describe('Blindfold continuation flow', () => {
     localStorage.setItem('chessecho_username', 'testuser');
     vi.mocked(api.fetchPuzzleContinuation).mockImplementation(async (fen) => {
       if (fen === SOLVED_FEN || fen === WRONG_FEN) return continuationReply(fen, 'Nf3');
+      if (fen === after(REPLY_FEN, 'Nc6')) return continuationReply(fen, 'Bb5');
       return null;
     });
     vi.mocked(api.evaluateMove).mockImplementation(async (fen, move) => evaluation(fen, move));
     vi.mocked(api.fetchWeaknesses).mockResolvedValue([]);
   });
 
-  it('is not offered on a fresh puzzle and has no page-level toggle', async () => {
+  it('is not offered on a fresh puzzle', async () => {
     await loadPuzzles();
     expect(screen.queryByRole('button', { name: /train blindfold/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /exit blindfold mode/i })).toBeNull();
   });
 
-  it('continues from the solved position inside the existing puzzle columns', async () => {
+  it('hides only the pieces: the board, the panel and its controls stay', async () => {
     await loadPuzzles();
     await solve();
-    const puzzleBoard = { dark: board().dataset.dark, light: board().dataset.light, orientation: board().dataset.orientation };
-    await enterBlindfold();
+    const before = { dark: board().dataset.dark, light: board().dataset.light, orientation: board().dataset.orientation };
+    enterBlindfold();
 
-    expect(screen.queryByText('Puzzle Solved! 🎉')).toBeNull();
+    expect(board().dataset.position).toBe(EMPTY_FEN);
+    expect({ dark: board().dataset.dark, light: board().dataset.light, orientation: board().dataset.orientation }).toEqual(before);
+    expect(screen.getByText('Puzzle Solved! 🎉')).toBeInTheDocument();
+    expect(screen.getByText('Timed Training')).toBeInTheDocument();
     expect(screen.getByText('Blindfold continuation')).toBeInTheDocument();
-    expect(screen.getByText('Eval')).toBeInTheDocument();
-
-    expect(api.fetchPuzzleContinuation).toHaveBeenLastCalledWith(SOLVED_FEN, 'ENGINE');
     await waitFor(() => expect(screen.getByText('Your turn — enter SAN notation')).toBeInTheDocument());
-
-    const revealed = revealBoard();
-    expect(revealed.dataset.position).toBe(after(SOLVED_FEN, 'Nf3'));
-    expect(puzzleBoard.orientation).toBe('black');
-    expect(revealed.dataset.orientation).toBe(puzzleBoard.orientation);
-    expect(revealed.dataset.dark).toBe(puzzleBoard.dark);
-    expect(revealed.dataset.light).toBe(puzzleBoard.light);
-
-    vi.mocked(api.fetchPuzzleContinuation).mockClear();
-    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
-    expect(api.fetchPuzzleContinuation).toHaveBeenLastCalledWith(SOLVED_FEN, 'ENGINE');
   });
 
-  it('shows the entry position when revealed before any blindfold move', async () => {
-    vi.mocked(api.fetchPuzzleContinuation).mockReturnValue(new Promise(() => {}));
-    await loadPuzzles();
-    await solve();
-    await enterBlindfold();
-    expect(revealBoard().dataset.position).toBe(SOLVED_FEN);
+  it('puts the card moves on the board, so they are there when it is revealed', async () => {
+    await solveAndEnter();
+    play('Nc6');
+    await waitFor(() => expect(boardFen()).toBe(after(REPLY_FEN, 'Nc6', 'Bb5')));
+    expect(board().dataset.position).toBe(EMPTY_FEN);
+
+    revealBoard();
+    expect(board().dataset.position).toBe(after(REPLY_FEN, 'Nc6', 'Bb5'));
+    expect(screen.queryByText('Blindfold continuation')).toBeNull();
+    expect(screen.getByRole('button', { name: /train blindfold/i })).toBeInTheDocument();
   });
 
-  it('continues from the wrong-move position via the wrong-move card', async () => {
-    await loadPuzzles();
-    fireEvent.click(screen.getByTestId('drop-h7-h6'));
-    await screen.findByText('Not the Recommended Move');
+  it('undoes the card move and the reply with one Previous Move, with no reset of its own', async () => {
+    await solveAndEnter();
+    play('Nc6');
+    await waitFor(() => expect(boardFen()).toBe(after(REPLY_FEN, 'Nc6', 'Bb5')));
 
-    await enterBlindfold();
-    expect(api.fetchPuzzleContinuation).toHaveBeenLastCalledWith(WRONG_FEN, 'ENGINE');
-    await screen.findByText('Your turn — enter SAN notation');
-    vi.mocked(api.fetchPuzzleContinuation).mockClear();
-    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
-    expect(api.fetchPuzzleContinuation).toHaveBeenLastCalledWith(WRONG_FEN, 'ENGINE');
-  });
-
-  it('continues from the explored position after Explore this decision auto-plays the ChessProbe reply', async () => {
-    await loadPuzzles();
-    fireEvent.click(screen.getByTestId('drop-h7-h6'));
-    await screen.findByText('Not the Recommended Move');
-    fireEvent.click(screen.getByRole('button', { name: 'Explore this decision' }));
-    await screen.findByText(/from h6/i);
-
-    // Exploration starts vs ChessProbe: the reply is requested and played without a mode toggle.
-    await waitFor(() => expect(board().dataset.position).toBe(after(WRONG_FEN, 'Nf3')));
-    await waitFor(() => expect(blindfoldEntry()).toBeEnabled());
-
-    await enterBlindfold();
-    await screen.findByText('Your turn — enter SAN notation');
-    expect(revealBoard().dataset.position).toBe(after(WRONG_FEN, 'Nf3'));
-  });
-
-  it('continues from a historical-mistake position', async () => {
-    const historicalPuzzle = { ...blackPuzzle, movesPlayed: [{ move: 'Nc6', timesPlayed: 3, averageLoss: 0.6 }] };
-    await loadPuzzles([historicalPuzzle]);
-    fireEvent.click(screen.getByTestId('drop-b8-c6'));
-    await screen.findByText('Recurring Weakness Detected!');
-
-    vi.mocked(api.fetchPuzzleContinuation).mockReturnValue(new Promise(() => {}));
-    await enterBlindfold();
-    const historicalFen = after(blackPuzzle.fen, 'Nc6');
-    expect(api.fetchPuzzleContinuation).toHaveBeenLastCalledWith(historicalFen, 'ENGINE');
-    expect(revealBoard().dataset.position).toBe(historicalFen);
-  });
-
-  it('continues from an explored position with the player to move', async () => {
-    await loadPuzzles();
-    await solve();
-    await exploreBothSides();
-    fireEvent.click(screen.getByTestId('drop-g1-f3'));
-    await waitFor(() => expect(board().dataset.position).toBe(EXPLORED_FEN));
-    await waitFor(() => expect(blindfoldEntry()).toBeEnabled());
-
-    vi.mocked(api.fetchPuzzleContinuation).mockClear();
-    await enterBlindfold();
-    expect(api.fetchPuzzleContinuation).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /^reset$/i })).toBeNull();
+    fireEvent.click(screen.getByTitle(/Previous Move/i));
+    expect(boardFen()).toBe(REPLY_FEN);
     expect(screen.getByText('Your turn — enter SAN notation')).toBeInTheDocument();
-    expect(revealBoard().dataset.position).toBe(EXPLORED_FEN);
-
-    fireEvent.change(notationInput(), { target: { value: 'Nc6' } });
-    fireEvent.submit(notationInput().closest('form')!);
-    expect(api.fetchPuzzleContinuation).toHaveBeenLastCalledWith(after(EXPLORED_FEN, 'Nc6'), 'ENGINE');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
-    expect(board().dataset.position).toBe(EXPLORED_FEN);
   });
 
-  it('uses the navigated position after ArrowLeft in exploration', async () => {
+  it('continues from the wrong-move position', async () => {
     await loadPuzzles();
+    fireEvent.click(screen.getByTestId('drop-h7-h6'));
+    await screen.findByText('Not the Recommended Move');
+    enterBlindfold();
+    await waitFor(() => expect(boardFen()).toBe(after(WRONG_FEN, 'Nf3')));
+  });
+
+  it('says an illegal move is illegal', async () => {
+    await solveAndEnter();
+    play('Ke5');
+    expect(screen.getByText('Illegal move. Check your visualization.')).toBeInTheDocument();
+    expect(boardFen()).toBe(REPLY_FEN);
+  });
+
+  it('ignores moves made on the board while the pieces are hidden', async () => {
+    await solveAndEnter();
+    fireEvent.click(screen.getByTestId('drop-b8-c6'));
+    expect(boardFen()).toBe(REPLY_FEN);
+  });
+
+  it('submits notation with Enter without advancing the puzzle', async () => {
+    await loadPuzzles([blackPuzzle, whitePuzzle]);
     await solve();
-    await exploreBothSides();
-    fireEvent.click(screen.getByTestId('drop-g1-f3'));
-    await waitFor(() => expect(board().dataset.position).toBe(EXPLORED_FEN));
-    await waitFor(() => expect(blindfoldEntry()).toBeEnabled());
-
-    fireEvent.keyDown(window, { key: 'ArrowLeft' });
-    await waitFor(() => expect(board().dataset.position).toBe(SOLVED_FEN));
-
-    await enterBlindfold();
-    expect(api.fetchPuzzleContinuation).toHaveBeenLastCalledWith(SOLVED_FEN, 'ENGINE');
+    enterBlindfold();
+    await waitFor(() => expect(boardFen()).toBe(REPLY_FEN));
+    fireEvent.keyDown(notationInput(), { key: 'Enter' });
+    expect(screen.getByText(blackPuzzle.openingTitle)).toBeInTheDocument();
   });
 
   it('answers ArrowLeft from the moment the explored move unlocks the board', async () => {
     let resolveEvaluation!: (value: api.MoveEvaluationResponse) => void;
-    vi.mocked(api.evaluateMove).mockReturnValue(new Promise((resolve) => { resolveEvaluation = resolve; }));
+    vi.mocked(api.evaluateMove).mockImplementation(async (fen, move) => evaluation(fen, move));
     await loadPuzzles();
     await solve();
-    await exploreBothSides();
+    vi.mocked(api.evaluateMove).mockReturnValue(new Promise((resolve) => { resolveEvaluation = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: /continue exploration/i }));
+    // Exploration opens vs ChessProbe; switch before its reply lands.
+    fireEvent.click(screen.getByRole('button', { name: 'Play Both Sides' }));
     fireEvent.click(screen.getByTestId('drop-g1-f3'));
-    await waitFor(() => expect(board().dataset.position).toBe(EXPLORED_FEN));
-    const entry = blindfoldEntry() as HTMLButtonElement;
+    await waitFor(() => expect(board().dataset.position).toBe(after(SOLVED_FEN, 'Nf3')));
+    const entry = screen.getByRole('button', { name: /train blindfold/i }) as HTMLButtonElement;
     expect(entry).toBeDisabled();
 
     // Press as soon as the DOM shows the board unlocked, before React runs its passive effects.
@@ -321,172 +272,12 @@ describe('Blindfold continuation flow', () => {
     await waitFor(() => expect(board().dataset.position).toBe(SOLVED_FEN));
   });
 
-  it('disables entry while an exploration move is being evaluated', async () => {
-    let resolveEvaluation!: (value: api.MoveEvaluationResponse) => void;
-    vi.mocked(api.evaluateMove).mockReturnValue(new Promise((resolve) => { resolveEvaluation = resolve; }));
-    await loadPuzzles();
-    await solve();
-    await exploreBothSides();
-
-    fireEvent.click(screen.getByTestId('drop-g1-f3'));
-    await waitFor(() => expect(board().dataset.position).toBe(EXPLORED_FEN));
-    expect(blindfoldEntry()).toBeDisabled();
-
-    await act(async () => resolveEvaluation(evaluation(SOLVED_FEN, 'Nf3')));
-    await waitFor(() => expect(blindfoldEntry()).toBeEnabled());
-  });
-
-  it('disables entry while a ChessEcho continuation is in flight', async () => {
-    vi.mocked(api.fetchPuzzleContinuation).mockReturnValue(new Promise(() => {}));
-    await loadPuzzles();
-    await solve();
-    fireEvent.click(screen.getByRole('button', { name: /continue exploration/i }));
-    fireEvent.click(await screen.findByText('vs ChessProbe'));
-    await waitFor(() => expect(blindfoldEntry()).toBeDisabled());
-  });
-
-  it('submits notation with Enter without advancing the puzzle', async () => {
+  it('leaves blindfold with the puzzle it was on', async () => {
     await loadPuzzles([blackPuzzle, whitePuzzle]);
     await solve();
-    await enterBlindfold();
-    await screen.findByText('Your turn — enter SAN notation');
-
-    fireEvent.change(notationInput(), { target: { value: 'Nc6' } });
-    const enter = { key: 'Enter', code: 'Enter' };
-    fireEvent.keyDown(notationInput(), enter);
-    fireEvent.submit(notationInput().closest('form')!);
-
-    await waitFor(() => expect(screen.getByText('Nc6')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
-    expect(await screen.findByText("King's Pawn Opening")).toBeInTheDocument();
-    expect(screen.getByText('Puzzle Solved! 🎉')).toBeInTheDocument();
-    expect(screen.queryByText('Starting Position')).toBeNull();
-  });
-
-  it('ignores board shortcuts while blindfolded', async () => {
-    await loadPuzzles();
-    await solve();
-    await enterBlindfold();
-    await screen.findByText('Your turn — enter SAN notation');
-
-    fireEvent.keyDown(window, { key: 'x' });
-    fireEvent.keyDown(window, { key: 'ArrowLeft' });
-    expect(revealBoard().dataset.orientation).toBe('black');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
-    await screen.findByText('Puzzle Solved! 🎉');
-    expect(board().dataset.position).toBe(SOLVED_FEN);
-  });
-
-  it('uses the flipped orientation chosen before entry', async () => {
-    await loadPuzzles([whitePuzzle]);
-    fireEvent.click(screen.getByTestId('drop-e2-e4'));
-    await screen.findByText('Puzzle Solved! 🎉');
-    fireEvent.keyDown(window, { key: 'x' });
-    await waitFor(() => expect(board().dataset.orientation).toBe('black'));
-
-    await enterBlindfold();
-    expect(revealBoard().dataset.orientation).toBe('black');
-  });
-
-  it('restores the exploration card on exit', async () => {
-    await loadPuzzles();
-    await solve();
-    await exploreBothSides();
-    await enterBlindfold();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
-    await screen.findByText('Line Exploration');
+    enterBlindfold();
+    fireEvent.click(screen.getByTitle('Next Puzzle'));
+    expect(screen.getByText(whitePuzzle.openingTitle)).toBeInTheDocument();
     expect(screen.queryByText('Blindfold continuation')).toBeNull();
-    expect(board().dataset.position).toBe(SOLVED_FEN);
-  });
-
-  it('leaves blindfold when a different puzzle is selected from the library', async () => {
-    vi.mocked(api.fetchWeaknesses).mockResolvedValue([{
-      positionId: whitePuzzle.puzzleId,
-      fen: whitePuzzle.fen,
-      timesReached: 5,
-      mistakeCount: 3,
-      mistakeRate: 60,
-      averageLoss: 0.9,
-      priority: 8.5,
-      bestMove: 'e4',
-      acceptableMoves: [],
-      movesPlayed: [],
-      gameUrls: [],
-      evalCp: 20,
-    }]);
-    await loadPuzzles([blackPuzzle, whitePuzzle]);
-    await solve();
-    await enterBlindfold();
-
-    const toolsBtn = screen.getByRole('button', { name: /^Explore \/ Tools$/i });
-    fireEvent.click(toolsBtn);
-    const analysisItem = await screen.findByRole('menuitem', { name: /Exact-Position Analysis/i });
-    fireEvent.click(analysisItem);
-    fireEvent.click(await screen.findByRole('button', { name: 'Practice' }));
-
-    await waitFor(() => expect(board().dataset.position).toBe(whitePuzzle.fen));
-    expect(screen.queryByText('Blindfold continuation')).toBeNull();
-    expect(screen.queryByText('Board hidden')).toBeNull();
-  });
-
-  it('toggles board visibility reversibly without resetting session or moves', async () => {
-    await loadPuzzles();
-    await solve();
-    await enterBlindfold();
-    await screen.findByText('Your turn — enter SAN notation');
-
-    fireEvent.change(notationInput(), { target: { value: 'Nc6' } });
-    fireEvent.submit(notationInput().closest('form')!);
-    await screen.findByText('Nc6');
-
-    expect(revealBoard().dataset.position).toBe(after(SOLVED_FEN, 'Nf3', 'Nc6'));
-    hideBoard();
-    expect(await screen.findByText('Board hidden')).toBeInTheDocument();
-    expect(screen.getByText('Nc6')).toBeInTheDocument();
-
-    expect(revealBoard().dataset.position).toBe(after(SOLVED_FEN, 'Nf3', 'Nc6'));
-  });
-
-  it('displays move quality feedback in the notation panel while the board remains hidden', async () => {
-    await loadPuzzles();
-    await solve();
-    await enterBlindfold();
-    await screen.findByText('Your turn — enter SAN notation');
-
-    fireEvent.change(notationInput(), { target: { value: 'Nc6' } });
-    fireEvent.submit(notationInput().closest('form')!);
-
-    expect(await screen.findByText('Best move!')).toBeInTheDocument();
-    expect(screen.getByText('Board hidden')).toBeInTheDocument();
-  });
-
-  it('detects checkmate, announces completion in notation panel, and disables further input', async () => {
-    vi.mocked(api.fetchPuzzleContinuation).mockImplementation(async (fen) => {
-      if (fen === SOLVED_FEN) return continuationReply(fen, 'a3');
-      if (fen.includes('q/P7/1PPP1PPP')) return continuationReply(fen, 'Ke2');
-      return continuationReply(fen, 'Nf3');
-    });
-
-    await loadPuzzles();
-    await solve();
-    await enterBlindfold();
-    await screen.findByText('Your turn — enter SAN notation');
-
-    fireEvent.change(notationInput(), { target: { value: 'Qh4' } });
-    fireEvent.submit(notationInput().closest('form')!);
-    await screen.findByText('Qh4');
-
-    // Wait for ChessEcho reply 'Ke2' via explicit computer-reply announcement banner
-    const computerReply = await screen.findByTestId('blindfold-computer-reply-text');
-    expect(computerReply).toHaveTextContent('Ke2');
-
-    fireEvent.change(notationInput(), { target: { value: 'Qxe4#' } });
-    fireEvent.submit(notationInput().closest('form')!);
-
-    expect(await screen.findByText('Checkmate! You won.')).toBeInTheDocument();
-    expect(notationInput()).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   });
 });

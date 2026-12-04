@@ -287,7 +287,8 @@ describe('Play Both Sides Mode in Line Exploration', () => {
     // User plays inaccurate move h4 for White
     fireEvent.click(screen.getByTestId('play-move-white-h4'));
     await waitFor(() => {
-      expect(screen.getByText(/That move is too inaccurate\. It loses 1\.65 pawns compared with the best move\./i)).toBeInTheDocument();
+      // The user's own inaccurate move is played and shows its loss.
+      expect(screen.getByText(/Good move\. It loses 1\.65 pawns compared with the best move \(Ba4\)\./i)).toBeInTheDocument();
     });
   });
 

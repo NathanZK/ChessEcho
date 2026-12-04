@@ -5,6 +5,7 @@ import {
   formatScoreRate,
   formatTimerMs,
   calculateWhitePercent,
+  formatSolveTime,
 } from '../utils/formatters';
 
 describe('formatters', () => {
@@ -116,5 +117,18 @@ describe('formatters', () => {
       expect(calculateWhitePercent(Infinity)).toBe(50);
       expect(calculateWhitePercent(-Infinity)).toBe(50);
     });
+  });
+});
+
+describe('formatSolveTime', () => {
+  it.each([
+    [4_200, '4.2 s'],
+    [9_960, '9.9 s'],
+    [20_000, '20 s'],
+    [59_900, '59 s'],
+    [60_000, '1:00'],
+    [65_000, '1:05'],
+  ])('writes %i ms as %s', (ms, text) => {
+    expect(formatSolveTime(ms)).toBe(text);
   });
 });

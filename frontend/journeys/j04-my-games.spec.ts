@@ -249,7 +249,7 @@ test.describe('Journey J04: today', () => {
     await page.getByRole('button', { name: /Practice this mistake/i }).click();
     await expect(page).toHaveURL(/#puzzles/);
     await expect(page.locator('[data-testid="practice-board-area"]')).toBeVisible();
-    await page.getByRole('button', { name: /Back to Game Analysis/i }).click();
+    await page.getByRole('button', { name: /Back to My Games/i }).click();
     await expect(page).toHaveURL(/#game-analysis/);
     await expect(page.getByRole('button', { name: /Practice this mistake/i })).toBeVisible();
   });
@@ -284,7 +284,7 @@ test.describe('Journey J04: today', () => {
 
     await page.getByRole('button', { name: /^Practice$/i }).first().click();
     await expect(page).toHaveURL(/#puzzles/);
-    await page.getByRole('button', { name: /Back to Game Analysis/i }).click();
+    await page.getByRole('button', { name: /Back to My Games/i }).click();
     await expect(page).toHaveURL(/#game-analysis/);
     await expect(page.getByText('GrandmasterA')).toBeVisible();
   });
@@ -704,7 +704,7 @@ test.describe('Journey J04: agreed list size and guests', () => {
     await openAnalysis(page);
     await page.getByRole('button', { name: 'Find similar positions' }).click();
     await expect(page).toHaveURL(/#similar-positions/);
-    await page.getByRole('button', { name: /^Back to Game Analysis$|^Back to My Games$/ }).click();
+    await page.getByRole('button', { name: /^Back to My Games$/ }).click();
     await expect(page).toHaveURL(/#game-analysis/);
   });
 

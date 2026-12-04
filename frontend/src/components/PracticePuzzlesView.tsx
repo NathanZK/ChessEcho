@@ -3,36 +3,21 @@
 import React, { useState, useSyncExternalStore } from 'react';
 import { Chess } from 'chess.js';
 import type { TabType } from '@/components/Header';
+import { TAB_NAMES } from '@/utils/tabNames';
 import type { PositionExplorationStart } from '@/components/ExplorePositionModal';
 import { EvalBar } from '@/components/EvalBar';
 import { ChessBoardArea, type ChessBoardHistorySnapshot } from '@/components/ChessBoardArea';
-import { BlindfoldBoardWrapper } from '@/components/BlindfoldBoardWrapper';
 import { NotationExchangeUI } from '@/components/NotationExchangeUI';
-import { PositionCard } from '@/components/PositionCard';
-import { ChessBoardView } from '@/components/ChessBoardView';
-import {
-  Swords,
-  Filter,
-  SlidersHorizontal,
-  Repeat,
-  LayoutGrid,
-  List,
-  ArrowLeft,
-} from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useBlindfoldSession } from '@/hooks/useBlindfoldSession';
-import { usePuzzleAttemptCount } from '@/hooks/usePuzzleAttemptCount';
+import { usePuzzleAttemptCount, type AnswerAttempt, type PuzzleAttemptContext } from '@/hooks/usePuzzleAttemptCount';
+import { useDocumentHidden, usePracticeTimer, type TimerMode } from '@/hooks/usePracticeTimer';
+import { forcedMoves, moversOwn, repliersOwn, useForcingLine } from '@/hooks/useForcingLine';
 import { PuzzleFeedbackPanel } from '@/components/PuzzleFeedbackPanel';
-import {
-  Puzzle,
-  type LongDecisionContext,
-  type SimilarPositionContext,
-  type PuzzleSource,
-  isWeaknessBacked,
-} from '@/types/puzzle';
+import { Puzzle, type LongDecisionContext, type SimilarPositionContext, isWeaknessBacked } from '@/types/puzzle';
 import {
   fetchPuzzles,
   fetchPuzzleContinuation,
-  submitTrainingAttempt,
   evaluateMove,
   toWhitePerspective,
   type SessionState,
@@ -40,75 +25,19 @@ import {
 } from '@/services/api';
 import { soundService } from '@/services/soundService';
 import { useLineExploration, type PuzzleFeedbackState } from '@/hooks/useLineExploration';
-import { StopwatchTimer, CountdownTimer } from '@/utils/timedTraining';
-import { EVALUATION_LOSS_THRESHOLD_OPTIONS } from '@/utils/severityNames';
 import { DEFAULT_EVAL_LOSS_THRESHOLD } from '@/utils/gameAnalysisFilters';
 
-type TimerAttempt = {
-  puzzle: Puzzle;
-  mode: 'STOPWATCH' | 'COUNTDOWN';
-  allowedMs: number;
-  timer: StopwatchTimer | CountdownTimer;
-  hasExpired: boolean;
-};
-
-export type LongDecisionReturnSnapshot = {
-  originatingTab?: TabType;
-  activePuzzle: Puzzle | null;
-  currentPuzzleIndex: number;
-  initialMoveHistorySan: string[];
-  initialMoveHistoryStartFen: string | undefined;
-  currentBoardFen: string;
-  boardHistory: ChessBoardHistorySnapshot | null;
-  currentEvalCp: number;
-  isEvalUnknown: boolean;
-  evalHistory: number[];
-  feedbackHistory: PuzzleFeedbackState[];
-  historyIndex: number;
-  moveHistory: string[];
-  hintSquare: string | undefined;
-  feedback: PuzzleFeedbackState;
-  showPuzzleSettings: boolean;
-  isBoardFlipped: boolean;
-  timerMode: 'STOPWATCH' | 'COUNTDOWN' | null;
-  timerElapsedMs: number;
-  timerAllowedMs: number;
-  timerExpired: boolean;
-  timerSubmissionError: string | null;
-  timerAttempt: TimerAttempt | null;
-  timerWasRunning: boolean;
-};
-
 export const FEEDBACK_DISMISSAL_MIN_DURATION_MS = 1500;
-
-function getAuthoritativeTimerElapsed(
-  timer: StopwatchTimer | CountdownTimer | null,
-  allowedMs: number,
-  fallbackMs: number,
-  stopTimer: boolean = false
-): number {
-  if (!timer) return fallbackMs;
-  if (timer.isRunning()) {
-    if (stopTimer) {
-      return timer instanceof StopwatchTimer ? timer.stop() : allowedMs - timer.pause();
-    }
-    return timer instanceof StopwatchTimer ? timer.getElapsed() : allowedMs - timer.getRemaining();
-  }
-  return timer instanceof StopwatchTimer ? timer.getElapsed() : allowedMs - timer.getRemaining();
-}
+const PUZZLE_MIN_MISTAKES = 3;
+const ACCOUNT_NEEDED = 'Select a connected Chess.com account before recording this attempt.';
 
 export type PracticePuzzlesViewHandle = {
-  explorePosition: (
-    position: PositionExplorationStart,
-    preserveReturnState?: boolean,
-    originatingTab?: TabType,
-    source?: PuzzleSource,
-    longDecisionContext?: LongDecisionContext,
-    similarContext?: SimilarPositionContext
-  ) => boolean;
+  explorePosition: (position: PositionExplorationStart, originatingTab?: TabType) => boolean;
   exploreLongDecision: (occurrenceOrFen: LongDecisionOccurrence | string) => boolean;
   exploreSimilarPositions: (position: PositionExplorationStart, metadata?: SimilarPositionContext) => boolean;
   selectPracticeFromLibrary: (puzzle: Puzzle, fullList?: Puzzle[], originatingTab?: TabType) => void;
+  /** Ends a practice another page started, so the Practice Puzzles tab shows its queue. */
+  showQueue: () => void;
   clearAccountUiState: () => void;
   invalidatePuzzleRequests: () => void;
 };
@@ -124,27 +53,709 @@ export type PracticePuzzlesViewProps = {
   sessionGateOpen: boolean;
   onNavigateTab: (tab: TabType) => void;
   onWeaknessCountChange?: (count: number) => void;
-  onSourceNeutralExplorationChange?: (isExploring: boolean) => void;
+  /** Leaves practice for the page that opened it. */
   onReturnToTab?: (tab: TabType) => void;
-  hasLongDecisionReturnContext?: boolean;
-  hasSimilarPositionsReturnContext?: boolean;
-  hasGameAnalysisReturnContext?: boolean;
+  /** Opens Similar Positions for the position on the board. */
+  onFindSimilar?: (fen: string) => void;
 };
 
-// Where "Back to …" / "Return to …" leads for each originating tab. Exhaustive over TabType so a
-// new tab cannot silently fall through to another tab's name (issue 841). null: no back target.
-const RETURN_TAB_LABELS: Record<TabType, string | null> = {
-  puzzles: null,
-  weaknesses: 'Weakness Library',
-  'weakness-analysis': 'Exact-Position Analysis',
-  'long-decisions': 'Decision Timing',
-  'similar-positions': 'Similar Positions',
-  import: 'Import Games',
-  progress: 'Progress',
-  'game-analysis': 'Game Analysis',
+/** One opened position. Its key is new every time the position is opened, which is what starts it over. */
+type Opened = {
+  key: string;
+  puzzle: Puzzle;
+  index: number;
+  sanHistory?: string[];
+  historyStartFen?: string;
 };
+
+/** Practice another page started. `opener` is the page it goes back to; `practiceKey` names its history entry. */
+type OneOff = Opened & { practiceKey: string; opener: TabType | null; list: Puzzle[] };
+
+const turnOf = (fen: string) => (fen.split(' ')[1] === 'b' ? 'BLACK' : 'WHITE');
+
+const fenAfter = (fen: string, san: string): string | null => {
+  try {
+    const game = new Chess(fen);
+    game.move(san);
+    return game.fen();
+  } catch {
+    return null;
+  }
+};
+
+const isLegalFen = (fen: string) => {
+  try {
+    new Chess(fen);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** A position that has no statistics of its own: everything beyond the board is added by the caller. */
+const singlePosition = (puzzleId: string, fen: string, extra: Partial<Puzzle>): Puzzle => ({
+  puzzleId,
+  fen,
+  playerColor: turnOf(fen),
+  targetMove: '',
+  openingTitle: '',
+  acceptableMoves: [],
+  movesPlayed: [],
+  priority: 0,
+  timesReached: 0,
+  mistakeCount: 0,
+  mistakeRate: 0,
+  ...extra,
+});
 
 const subscribeNever = () => () => {};
+
+type PracticeSessionProps = {
+  opened: Opened;
+  /** The user can see this position now: the clock runs and its keys work. */
+  onScreen: boolean;
+  /** Held back while the puzzle list reloads over it. */
+  covered: boolean;
+  /** Answers are refused until the account the position belongs to is loaded. */
+  ready: boolean;
+  backLabel: string | null;
+  onBack: () => void;
+  queueLabel: string | null;
+  onPreviousPuzzle?: () => void;
+  onNextPuzzle?: () => void;
+  timerMode: TimerMode;
+  timerAllowedMs: number;
+  onTimerModeChange: (mode: TimerMode) => void;
+  onTimerAllowedMsChange: (ms: number) => void;
+  isBoardFlipped: boolean;
+  onFlipBoard: () => void;
+  soundEnabled: boolean;
+  onToggleSound: () => void;
+  /** Whether the signed-in user's answer to this position can be stored. */
+  recordable: boolean;
+  attempts: ReturnType<typeof usePuzzleAttemptCount>;
+  onAnswer: (attempt: AnswerAttempt, move?: { san: string; correct: boolean }) => void;
+  onFindSimilar?: (fen: string) => void;
+};
+
+function PracticeSession({
+  opened,
+  onScreen,
+  covered,
+  ready,
+  backLabel,
+  onBack,
+  queueLabel,
+  onPreviousPuzzle,
+  onNextPuzzle,
+  timerMode,
+  timerAllowedMs,
+  onTimerModeChange,
+  onTimerAllowedMsChange,
+  isBoardFlipped,
+  onFlipBoard,
+  soundEnabled,
+  onToggleSound,
+  recordable,
+  attempts,
+  onAnswer,
+  onFindSimilar,
+}: PracticeSessionProps) {
+  const [puzzle, setPuzzle] = useState<Puzzle>(opened.puzzle);
+  const startEval = opened.puzzle.evalCp ?? 35;
+  const [currentEvalCp, setCurrentEvalCp] = useState<number>(startEval);
+  const [isEvalUnknown, setIsEvalUnknown] = useState<boolean>(opened.puzzle.evalCp === undefined);
+  const [evalHistory, setEvalHistory] = useState<number[]>([startEval]);
+  const [feedbackHistory, setFeedbackHistory] = useState<PuzzleFeedbackState[]>([{ status: 'IDLE' }]);
+  const [historyIndex, setHistoryIndex] = useState<number>(0);
+  const [feedback, setFeedback] = useState<PuzzleFeedbackState>({ status: 'IDLE' });
+  const [currentBoardFen, setCurrentBoardFen] = useState<string>(opened.puzzle.fen);
+  const [boardHistory, setBoardHistory] = useState<ChessBoardHistorySnapshot | null>(null);
+  const [boardResetTrigger, setBoardResetTrigger] = useState<number>(0);
+  const [boardKey, setBoardKey] = useState<number>(0);
+  /** The position the user must answer from; it moves down a forcing line as they play it. */
+  const [lineFen, setLineFen] = useState<string>(opened.puzzle.fen);
+  /** A position the board is to move to: a forced reply, or a move entered blindfold. */
+  const [followFen, setFollowFen] = useState<string | undefined>(undefined);
+  const [isEvaluatingMove, setIsEvaluatingMove] = useState<boolean>(false);
+  const [solved, setSolved] = useState<{
+    feedback: PuzzleFeedbackState;
+    solveMs: number | null;
+    elapsedMs: number;
+    expired: boolean;
+  } | null>(null);
+  const [accountNeeded, setAccountNeeded] = useState<boolean>(false);
+  // Both stick until the position is opened again, whatever the timer is changed to afterwards.
+  const hintedRef = React.useRef(false);
+  const timeUpRef = React.useRef(false);
+  const lineMoveRef = React.useRef<string | null>(null);
+  const requestIdRef = React.useRef<number>(0);
+
+  const handleUpdateEval = React.useCallback((evalCp: number, isUnknown: boolean) => {
+    setCurrentEvalCp(evalCp);
+    setIsEvalUnknown(isUnknown);
+  }, []);
+
+  const requestBlindfoldMove = React.useCallback(async (fen: string) => {
+    const response = await fetchPuzzleContinuation(fen, 'ENGINE');
+    return response?.candidates[0]?.move ?? null;
+  }, []);
+  const blindfold = useBlindfoldSession(requestBlindfoldMove);
+  const isBlindfoldActive = blindfold.state !== null;
+  const [trackedBlindfoldFen, setTrackedBlindfoldFen] = useState<string | undefined>(undefined);
+  if (trackedBlindfoldFen !== blindfold.state?.currentFen) {
+    setTrackedBlindfoldFen(blindfold.state?.currentFen);
+    if (blindfold.state) setFollowFen(blindfold.state.currentFen);
+  }
+
+  const restartLine = (fen: string) => {
+    requestIdRef.current += 1;
+    setIsEvaluatingMove(false);
+    setLineFen(fen);
+    setFollowFen(undefined);
+  };
+
+  /** Puts the board back on the starting position, whether or not it is on screen right now. */
+  const resetBoard = () => {
+    setBoardResetTrigger((trigger) => trigger + 1);
+    setBoardHistory(null);
+  };
+
+  const handleExitExploration = () => {
+    blindfold.exit();
+    setCurrentBoardFen(puzzle.fen);
+    // Remount the board at the entry position. Without this it keeps the solved move in its history and the next
+    // attempt is treated as a line continuation, so it is never evaluated (issue #779).
+    setBoardHistory(null);
+    setBoardKey((key) => key + 1);
+    restartLine(puzzle.fen);
+    setFeedback(solved?.feedback ?? { status: 'IDLE' });
+    setHistoryIndex(0);
+  };
+
+  const lineExploration = useLineExploration({
+    activePuzzle: puzzle,
+    currentBoardFen,
+    currentEvalCp,
+    isEvalUnknown,
+    onUpdateEval: handleUpdateEval,
+    onFeedbackChange: setFeedback,
+    onExitExploration: handleExitExploration,
+  });
+  const isExploring = lineExploration.isExplorationActive;
+
+  // This position's clock takes the chosen timer only while the position is on screen, so a choice made on another
+  // position does not start a clock nobody is looking at.
+  const [clock, setClock] = useState<{ mode: TimerMode; allowedMs: number } | null>(null);
+  if (onScreen && (!clock || clock.mode !== timerMode || clock.allowedMs !== timerAllowedMs)) {
+    setClock({ mode: timerMode, allowedMs: timerAllowedMs });
+  }
+  const allowedMs = clock?.allowedMs ?? timerAllowedMs;
+  const chosenMode = clock ? clock.mode : timerMode;
+  const timed = puzzle.typedIn ? null : chosenMode;
+  const documentHidden = useDocumentHidden();
+  const isEngineBusy =
+    isEvaluatingMove ||
+    lineExploration.continuation.loading ||
+    lineExploration.isMoveEvaluationPending ||
+    (blindfold.state !== null && (blindfold.state.currentTurn === 'CHESSPROBE' || blindfold.state.isLoading));
+
+  const answer = (result: Omit<AnswerAttempt, 'mode' | 'allowedMs'>, move?: { san: string; correct: boolean }) => {
+    setAccountNeeded(Boolean(timed) && !recordable);
+    onAnswer(
+      { ...result, mode: timed ?? 'OFF', ...(timed === 'COUNTDOWN' ? { allowedMs } : {}) },
+      move,
+    );
+  };
+
+  const timer = usePracticeTimer({
+    mode: clock && !solved ? timed : null,
+    allowedMs,
+    running: onScreen && !documentHidden && !isEngineBusy && !isExploring,
+    onExpire: (elapsedMs) => {
+      if (timeUpRef.current) return;
+      timeUpRef.current = true;
+      answer({ solved: false, outcome: 'EXPIRED', elapsedMs });
+    },
+  });
+
+  /** How the answer being given now is stored. A move after "Time's up" adds no second miss. */
+  const gradeAnswer = (correct: boolean, move: string): { solveMs: number | null; elapsedMs?: number } => {
+    const reading = timed ? timer.read() : null;
+    // The allowance ran out before the clock's next tick: that miss is recorded first, as the tick would have.
+    if (reading?.expired && !timeUpRef.current) {
+      timeUpRef.current = true;
+      answer({ solved: false, outcome: 'EXPIRED', elapsedMs: reading.elapsedMs });
+    }
+    const timeUp = timeUpRef.current || Boolean(reading?.expired);
+    const counts = correct && !hintedRef.current && !timeUp;
+    answer(
+      {
+        solved: counts,
+        outcome: timeUp ? 'CANCELLED' : 'SUBMITTED',
+        ...(reading ? { elapsedMs: reading.elapsedMs } : {}),
+      },
+      { san: lineMoveRef.current ?? move, correct },
+    );
+    return { solveMs: counts && reading ? reading.elapsedMs : null, elapsedMs: reading?.elapsedMs };
+  };
+
+  const pushHistory = (nextEval: number, nextFeedback: PuzzleFeedbackState) => {
+    setEvalHistory((prev) => [...prev.slice(0, historyIndex + 1), nextEval]);
+    setFeedbackHistory((prev) => [...prev.slice(0, historyIndex + 1), nextFeedback]);
+    setHistoryIndex(historyIndex + 1);
+  };
+
+  const solve = (move: string, nextEval: number, evalUnknown: boolean, evalLoss: number | undefined) => {
+    const { solveMs, elapsedMs } = gradeAnswer(true, move);
+    const nextFeedback: PuzzleFeedbackState = { status: 'CORRECT', lastMove: move, evalLoss, attemptElapsedMs: solveMs ?? undefined };
+    setIsEvaluatingMove(false);
+    setSolved({ feedback: nextFeedback, solveMs, elapsedMs: elapsedMs ?? 0, expired: timeUpRef.current });
+    setFeedback(nextFeedback);
+    setCurrentEvalCp(nextEval);
+    setIsEvalUnknown(evalUnknown);
+    pushHistory(nextEval, nextFeedback);
+  };
+
+  /** An acceptable move: while the line still forces the user to move, only the reply is played for them. */
+  const advance = (from: string, move: string, nextEval: number, evalUnknown: boolean, evalLoss?: number) => {
+    lineMoveRef.current ??= move;
+    const requestId = ++requestIdRef.current;
+    const afterMove = fenAfter(from, move);
+    setIsEvaluatingMove(true);
+    setFeedback({ status: 'EVALUATING', lastMove: move });
+    setCurrentEvalCp(nextEval);
+    setIsEvalUnknown(evalUnknown);
+    void (async () => {
+      const response = afterMove ? await fetchPuzzleContinuation(afterMove, 'ENGINE') : null;
+      if (requestId !== requestIdRef.current) return;
+      const reply = response?.candidates?.[0];
+      const afterReply = reply && afterMove ? fenAfter(afterMove, reply.move) : null;
+      if (!afterReply || repliersOwn(forcedMoves(reply).length) === 0) {
+        solve(lineMoveRef.current ?? move, nextEval, evalUnknown, evalLoss);
+        return;
+      }
+      setIsEvaluatingMove(false);
+      setFollowFen(afterReply);
+      setLineFen(afterReply);
+      setFeedback({ status: 'IDLE' });
+      pushHistory(nextEval, { status: 'IDLE' });
+    })();
+  };
+
+  const miss = (nextFeedback: PuzzleFeedbackState) => {
+    gradeAnswer(false, nextFeedback.lastMove ?? '');
+    setFeedback(nextFeedback);
+  };
+
+  /** A move the position's stored data cannot judge: the evaluation service decides. */
+  const judgeWithEngine = (from: string, move: string) => {
+    const requestId = ++requestIdRef.current;
+    const isFirst = from === puzzle.fen;
+    const retry = () => judgeWithEngine(from, move);
+    const fail = (errorMessage: string) => {
+      setIsEvaluatingMove(false);
+      setFeedback({ status: 'EVALUATION_ERROR', lastMove: move, errorMessage, onRetry: retry });
+    };
+    setIsEvaluatingMove(true);
+    setFeedback({ status: 'EVALUATING', lastMove: move });
+    void evaluateMove(from, move).then(
+      (result) => {
+        if (requestId !== requestIdRef.current) return;
+        if (!result) {
+          fail('Evaluation service returned an empty response.');
+          return;
+        }
+        setIsEvaluatingMove(false);
+        if (result.evalCp === null) {
+          // Nothing to compare (a forced mate is on the board): the answer is not scored.
+          if (isFirst) resetBoard();
+          setFeedback({ status: 'UNSCORED', lastMove: move });
+          return;
+        }
+        if (!result.acceptable) {
+          if (isFirst) resetBoard();
+          soundService.playSound('incorrect');
+          miss({
+            status: 'INCORRECT',
+            lastMove: move,
+            evalLoss: result.evalLoss,
+            historicalInfo: { timesPlayed: 1, averageLoss: result.evalLoss },
+          });
+          return;
+        }
+        const isBest = move === result.bestMove;
+        if (isFirst) {
+          setPuzzle((prev) => ({
+            ...prev,
+            targetMove: result.bestMove,
+            acceptableMoves: [
+              ...prev.acceptableMoves.filter((m) => m.move !== move),
+              ...(isBest ? [] : [{ move, evalLoss: result.evalLoss }]),
+            ],
+          }));
+        }
+        soundService.playSound(isBest ? 'completion' : 'correct');
+        advance(from, move, result.evalCp ?? startEval, false, result.evalLoss);
+      },
+      (error: unknown) => {
+        if (requestId !== requestIdRef.current) return;
+        fail(error instanceof Error ? error.message : 'Evaluation service network error');
+      },
+    );
+  };
+
+  /** The stored evaluation after a move the position's own data knows about. */
+  const storedEval = (move: string, lossPawns: number | undefined) => {
+    if (move === puzzle.targetMove) return { evalCp: startEval, unknown: puzzle.evalCp === undefined };
+    if (lossPawns === undefined) return { evalCp: currentEvalCp, unknown: true };
+    const lossCp = Math.round(lossPawns * 100);
+    return {
+      evalCp: puzzle.playerColor === 'BLACK' ? startEval + lossCp : startEval - lossCp,
+      unknown: puzzle.evalCp === undefined,
+    };
+  };
+
+  const handleMoveAttempt = (
+    moveSan: string,
+    isCorrect: boolean,
+    isHistoricalMistake: boolean,
+    historicalInfo?: { timesPlayed: number; averageLoss: number },
+    isInitialDecision: boolean = true
+  ) => {
+    // A move after a miss is free play: it is not another answer.
+    if (!isInitialDecision && feedback.status !== 'IDLE') {
+      pushHistory(currentEvalCp, feedback);
+      return;
+    }
+    const from = isInitialDecision ? puzzle.fen : lineFen;
+    if (isInitialDecision) lineMoveRef.current = null;
+    if (from !== puzzle.fen || !puzzle.targetMove) {
+      judgeWithEngine(from, moveSan);
+      return;
+    }
+    const acceptable = puzzle.acceptableMoves.find((m) => m.move === moveSan);
+    const lossPawns = acceptable?.evalLoss ?? (isHistoricalMistake ? historicalInfo?.averageLoss : undefined);
+    const next = storedEval(moveSan, lossPawns);
+    if (isCorrect) {
+      advance(from, moveSan, next.evalCp, next.unknown);
+      return;
+    }
+    const nextFeedback: PuzzleFeedbackState = isHistoricalMistake
+      ? { status: 'HISTORICAL_MISTAKE', lastMove: moveSan, historicalInfo }
+      : { status: 'INCORRECT', lastMove: moveSan };
+    miss(nextFeedback);
+    setCurrentEvalCp(next.evalCp);
+    setIsEvalUnknown(next.unknown);
+    pushHistory(next.evalCp, nextFeedback);
+  };
+
+  const showHistory = (index: number) => {
+    setHistoryIndex(index);
+    setCurrentEvalCp(evalHistory[index] ?? startEval);
+    setFeedback(feedbackHistory[index] ?? { status: 'IDLE' });
+    setIsEvalUnknown(index === 0 && puzzle.evalCp === undefined);
+  };
+
+  /** Previous and Next Move: the board has already stepped to `fen`. */
+  const handleBoardStep = (fen: string, step: -1 | 1) => {
+    if (step < 0) lineExploration.handleUndo();
+    else lineExploration.handleRedo();
+    // Blindfold moves are no answer: only the position it plays from follows the board.
+    if (blindfold.state) {
+      blindfold.start(fen, puzzle.playerColor);
+      return;
+    }
+    restartLine(turnOf(fen) === puzzle.playerColor ? fen : puzzle.fen);
+    if (isExploring) return;
+    showHistory(Math.min(Math.max(0, historyIndex + step), evalHistory.length - 1));
+  };
+
+  const handleBoardReset = () => {
+    // A solved position is not answered again: Reset while exploring goes back to it.
+    if (solved) {
+      lineExploration.handleExitExploration();
+      return;
+    }
+    restartLine(puzzle.fen);
+    lineMoveRef.current = null;
+    lineExploration.resetExploration();
+    showHistory(0);
+  };
+
+  // One retry path for every position: back to the decision position with nothing judged. The clock keeps running.
+  const handleRetryPuzzle = () => {
+    blindfold.exit();
+    restartLine(puzzle.fen);
+    lineMoveRef.current = null;
+    resetBoard();
+    setEvalHistory((prev) => prev.slice(0, 1));
+    setFeedbackHistory((prev) => prev.slice(0, 1));
+    showHistory(0);
+    setFeedback({ status: 'IDLE' });
+  };
+
+  const isBoardUnsettled =
+    isEvaluatingMove ||
+    lineExploration.continuation.loading ||
+    !!lineExploration.requestedContinuationFen ||
+    !!lineExploration.pendingContinuationCandidate ||
+    !!lineExploration.alternativeContinuationToApply ||
+    lineExploration.isMoveEvaluationPending;
+
+  const handleToggleBlindfold = () => {
+    if (blindfold.state) blindfold.exit();
+    else if (!isBoardUnsettled) blindfold.start(currentBoardFen, puzzle.playerColor);
+  };
+
+  const isUserTurn = turnOf(currentBoardFen) === puzzle.playerColor;
+  const mode = lineExploration.explorationPlayMode;
+  // vs ChessProbe asks the engine for the opponent's positions itself, through the reply.
+  const countedFen = isExploring
+    ? (mode === 'CHESSPROBE' && !isUserTurn ? null : currentBoardFen)
+    : (solved ? null : lineFen);
+  const line = useForcingLine(covered ? null : countedFen);
+
+  let movesLeft: string | null = null;
+  if (line?.length) {
+    const expected = !isExploring && lineFen === puzzle.fen ? puzzle.targetMove : '';
+    const length = forcedMoves(line.find((candidate) => candidate.move === expected) ?? line[0]).length;
+    let count = mode === 'BOTH_SIDES' && isExploring ? length : moversOwn(length);
+    if (!isExploring) count = Math.max(1, count);
+    movesLeft = count === 0 ? '0 of 0 moves left' : `${count} ${count === 1 ? 'move' : 'moves'} left`;
+  }
+
+  let hintMove: string | undefined;
+  if (!isBlindfoldActive && !isEvaluatingMove) {
+    if (isExploring) {
+      if (mode === 'BOTH_SIDES' || isUserTurn) hintMove = line?.[0]?.move;
+    } else if (!solved && isUserTurn) {
+      hintMove = (lineFen === puzzle.fen ? puzzle.targetMove : '') || line?.[0]?.move;
+    }
+  }
+
+  const handleHint = () => {
+    if (!isExploring && !solved) hintedRef.current = true;
+  };
+
+  const flipRef = React.useRef(onFlipBoard);
+  React.useLayoutEffect(() => {
+    flipRef.current = onFlipBoard;
+  });
+  React.useEffect(() => {
+    if (!onScreen || isBlindfoldActive) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName ?? '')) return;
+      if (e.key === 'x' || e.key === 'X') flipRef.current();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onScreen, isBlindfoldActive]);
+
+  if (covered || !onScreen) return null;
+
+  const counts = attempts.state.status === 'loaded' ? attempts.state : null;
+  const unstored = attempts.pending.some((pending) => !pending.attemptStored);
+  const timerError = accountNeeded
+    ? ACCOUNT_NEEDED
+    : (timed && unstored ? 'Failed to record timing for this attempt.' : null);
+  const boardOrientation: 'white' | 'black' =
+    (puzzle.playerColor === 'WHITE') !== isBoardFlipped ? 'white' : 'black';
+  const isSingleStep = isExploring && !isBlindfoldActive && mode !== 'CHESSPROBE';
+
+  return (
+    <div className="flex flex-col w-full">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-outline-variant w-full mb-4">
+        {/* The height of the Back button, so the board sits in one place whether there is one or not. */}
+        <div className="flex flex-wrap items-center gap-2 min-h-8">
+          {backLabel && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container hover:bg-surface-container-high text-caption text-on-surface transition cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-primary" />
+              <span>{`Back to ${backLabel}`}</span>
+            </button>
+          )}
+          <div className="text-caption text-on-surface-variant flex items-center gap-1.5">
+            <span>Training Workspace</span>
+            <span>/</span>
+            <span className="text-primary font-semibold">Weakness Drill</span>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 text-caption text-outline">
+          {movesLeft && <span data-mono className="font-bold text-on-surface">{movesLeft}</span>}
+          {queueLabel && (
+            <span className="px-2.5 py-0.5 rounded-full bg-surface-container border border-outline-variant text-primary font-bold">
+              {queueLabel}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 w-full items-start">
+        {/* Left Eval Bar & Center Interactive Chessboard */}
+        <div data-testid="practice-board-column" className="lg:col-span-8 2xl:col-span-9 flex flex-col items-center">
+          <div className="flex items-start justify-center gap-3 w-full">
+            <div className="hidden sm:flex flex-col items-center pt-1 shrink-0">
+              <span className="text-caption font-bold text-on-surface-variant mb-1.5 uppercase tracking-wider">
+                Eval
+              </span>
+              <EvalBar
+                evalCp={isExploring ? currentEvalCp : toWhitePerspective(currentEvalCp, puzzle.playerColor)}
+                isExploring={!isExploring && historyIndex > 1}
+                isUnknown={isEvalUnknown}
+              />
+            </div>
+
+            <div
+              data-testid="practice-board-area"
+              data-puzzle-id={puzzle.puzzleId}
+              data-puzzle-source={puzzle.source}
+              data-target-move={puzzle.targetMove}
+              data-board-fen={currentBoardFen}
+              data-feedback-status={feedback.status}
+              className="w-full max-w-[680px] shrink-0 flex flex-col space-y-2.5"
+            >
+              <ChessBoardArea
+                key={boardKey}
+                puzzleId={opened.key}
+                initialFen={puzzle.fen}
+                initialBoardHistory={boardHistory}
+                onBoardHistoryChange={setBoardHistory}
+                initialMoveHistorySan={opened.sanHistory}
+                initialMoveHistoryStartFen={opened.historyStartFen}
+                playerColor={puzzle.playerColor}
+                blindfoldMode={isBlindfoldActive}
+                boardOrientation={boardOrientation}
+                targetMove={puzzle.targetMove}
+                acceptableMoves={puzzle.acceptableMoves}
+                movesPlayed={puzzle.movesPlayed}
+                onMoveAttempt={handleMoveAttempt}
+                initialDecisionEnabled={!isEvaluatingMove && ready}
+                isMoveEvaluationPending={
+                  isEvaluatingMove || feedback.status === 'EVALUATION_ERROR'
+                }
+                isLocked={feedback.status === 'CORRECT' && !isExploring && !isBlindfoldActive}
+                onPreviousPuzzle={onPreviousPuzzle}
+                onNextPuzzle={onNextPuzzle}
+                onUndo={(fen) => handleBoardStep(fen, -1)}
+                onRedo={(fen) => handleBoardStep(fen, 1)}
+                onReset={handleBoardReset}
+                resetTrigger={boardResetTrigger}
+                followFen={followFen}
+                onFollowed={() => setFollowFen(undefined)}
+                pairedSteps={!isSingleStep}
+                hintMove={hintMove ?? null}
+                onHint={handleHint}
+                onFindSimilar={onFindSimilar && (() => onFindSimilar(currentBoardFen))}
+                onFlipBoard={onFlipBoard}
+                soundEnabled={soundEnabled}
+                onToggleSound={onToggleSound}
+                onFenChange={setCurrentBoardFen}
+                pendingContinuationCandidate={lineExploration.pendingContinuationCandidate}
+                onContinuationApplied={lineExploration.handleContinuationApplied}
+                isExplorationActive={isExploring}
+                onUnacceptableMove={lineExploration.handleUnacceptableMove}
+                onUserExplorationMove={lineExploration.handleUserExplorationMove}
+                onChessProbeExplorationMove={lineExploration.handleChessEchoExplorationMove}
+                alternativeContinuationToApply={lineExploration.alternativeContinuationToApply}
+                onAlternativeContinuationApplied={() =>
+                  lineExploration.setAlternativeContinuationToApply(null)
+                }
+                explorationPlayMode={mode}
+                onMoveEvaluationPendingChange={lineExploration.setIsMoveEvaluationPending}
+              />
+
+              {/* Keyboard Shortcuts Micro-Bar */}
+              <div className="flex flex-wrap items-center justify-between text-caption text-on-surface-variant/70 border-t border-outline-variant/60 pt-2 px-1">
+                <span>&larr; Prev Move &bull; &rarr; Next Move &bull; X Flip{onNextPuzzle && <> &bull; &crarr; Next Puzzle</>}</span>
+                <span className="hidden sm:inline text-primary/80">&bull; Interactive analysis mode active</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Feedback Panel */}
+        <div data-testid="practice-sidebar-panel" className="lg:col-span-4 2xl:col-span-3 w-full space-y-4">
+          {blindfold.state && (
+            <NotationExchangeUI state={blindfold.state} onPlayerMove={blindfold.submitPlayerMove} />
+          )}
+          <PuzzleFeedbackPanel
+            puzzle={puzzle}
+            feedback={feedback}
+            onPreviousPuzzle={onPreviousPuzzle}
+            onNextPuzzle={onNextPuzzle}
+            isExplorationActive={isExploring}
+            explorationDecisionMove={lineExploration.explorationDecisionMove}
+            onEnterExploration={lineExploration.handleEnterExploration}
+            onExitExploration={lineExploration.handleExitExploration}
+            onRetryPuzzle={handleRetryPuzzle}
+            isBlindfoldActive={isBlindfoldActive}
+            onToggleBlindfold={handleToggleBlindfold}
+            isBlindfoldEntryDisabled={isBoardUnsettled}
+            solveMs={solved?.solveMs ?? null}
+            explorationPlayMode={mode}
+            onExplorationPlayModeChange={lineExploration.handleExplorationPlayModeChange}
+            sideToMove={lineExploration.sideToMove}
+            continuationCandidate={lineExploration.continuation.selectedCandidate}
+            isContinuationLoading={
+              lineExploration.continuation.loading || !!lineExploration.requestedContinuationFen
+            }
+            onRetryContinuation={
+              lineExploration.continuation.error && lineExploration.requestedContinuationFen
+                ? () => void lineExploration.continuation.fetchContinuation(lineExploration.requestedContinuationFen ?? '')
+                : undefined
+            }
+            unacceptableMoveMessage={lineExploration.unacceptableMoveMessage}
+            explorationFeedback={lineExploration.explorationFeedback}
+            lastContinuationCandidates={lineExploration.lastContinuationCandidates}
+            onAlternativeSelected={lineExploration.handleAlternativeSelected}
+            challengeCandidates={lineExploration.challengeCandidates}
+            challengeSubmission={lineExploration.challengeSubmission}
+            challengeInput={lineExploration.challengeInput}
+            onChallengeInputChange={lineExploration.onChallengeInputChange}
+            onChallengeSubmit={lineExploration.onChallengeSubmit}
+            challengeFeedback={lineExploration.challengeFeedback}
+            isChallengeLoading={lineExploration.isChallengeLoading}
+            onChallengeCandidateSelect={lineExploration.onChallengeCandidateSelect}
+            activeChallengeCandidate={lineExploration.activeChallengeCandidate}
+            challengeBranches={lineExploration.challengeBranches}
+            onFinishChallenge={lineExploration.handleExitExploration}
+            calculationInput={lineExploration.calculationInput}
+            onCalculationInputChange={lineExploration.onCalculationInputChange}
+            onCalculationSubmit={lineExploration.onCalculationSubmit}
+            calculationFeedback={lineExploration.calculationFeedback}
+            isCalculationLoading={lineExploration.isCalculationLoading}
+            onCalculationBack={lineExploration.onCalculationBack}
+            onBackToCandidates={lineExploration.onBackToCandidates}
+            timerMode={timed}
+            hasTimer={!puzzle.typedIn}
+            timerElapsedMs={solved ? solved.elapsedMs : timer.elapsedMs}
+            timerAllowedMs={allowedMs}
+            timerExpired={solved ? solved.expired : timer.expired}
+            timerSubmissionError={timerError}
+            attemptCountState={attempts.state}
+            attemptRecording={attempts.recording}
+            pendingAttempts={attempts.pending}
+            onRetryAttempt={attempts.retry}
+            onReloadAttemptCount={attempts.reload}
+            /* The best and the count appear once this solve is part of them, never as they stood before it. */
+            bestSolvedMs={
+              solved && !puzzle.typedIn && !attempts.recording && !unstored && counts && counts.solvedCount > 1
+                ? counts.bestSolvedMs
+                : undefined
+            }
+            onTimerModeChange={onTimerModeChange}
+            onTimerAllowedMsChange={onTimerAllowedMsChange}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function PracticePuzzlesView({
   hidden = false,
@@ -157,47 +768,30 @@ export function PracticePuzzlesView({
   sessionGateOpen,
   onNavigateTab,
   onWeaknessCountChange,
-  onSourceNeutralExplorationChange,
   onReturnToTab,
-  hasLongDecisionReturnContext = false,
-  hasSimilarPositionsReturnContext = false,
-  hasGameAnalysisReturnContext = false,
+  onFindSimilar,
 }: PracticePuzzlesViewProps) {
   const [puzzlesList, setPuzzlesList] = useState<Puzzle[]>([]);
-  const [currentPuzzleIndex, setCurrentPuzzleIndex] = useState<number>(0);
-  const [activePuzzle, setActivePuzzle] = useState<Puzzle | null>(null);
-  const [viewMode, setViewMode] = useState<'practice' | 'discovery'>('practice');
-  const [catalogViewMode, setCatalogViewMode] = useState<'grid' | 'list'>('grid');
-  const [initialMoveHistorySan, setInitialMoveHistorySan] = useState<string[]>([]);
-  const [initialMoveHistoryStartFen, setInitialMoveHistoryStartFen] = useState<string | undefined>();
-  const [boardHistorySnapshot, setBoardHistorySnapshot] = useState<ChessBoardHistorySnapshot | null>(null);
-  const boardHistorySnapshotRef = React.useRef<ChessBoardHistorySnapshot | null>(null);
-  const [boardResetTrigger, setBoardResetTrigger] = useState<number>(0);
-  const [boardInstanceKey, setBoardInstanceKey] = useState<number>(0);
-  const longDecisionReturnSnapshotRef = React.useRef<LongDecisionReturnSnapshot | null>(null);
-  const [activeOriginatingTab, setActiveOriginatingTab] = useState<TabType | null>(null);
-  const suppliedPositionCounterRef = React.useRef(0);
+  /** The Practice Puzzles queue's open position. */
+  const [queued, setQueued] = useState<Opened | null>(null);
+  /** Practice another page started, and the one set aside while Similar Positions is open from it. */
+  const [oneOff, setOneOff] = useState<OneOff | null>(null);
+  const [parked, setParked] = useState<OneOff | null>(null);
+  const openCountRef = React.useRef(0);
+  const nextKey = React.useCallback((kind: string) => `${kind}-${++openCountRef.current}`, []);
+
   const [loadedPuzzleContext, setLoadedPuzzleContext] = useState('');
   const [isLoadingPuzzles, setIsLoadingPuzzles] = useState<boolean>(true);
   const [puzzleLoadError, setPuzzleLoadError] = useState<boolean>(false);
   const [puzzleReloadToken, setPuzzleReloadToken] = useState<number>(0);
   const puzzleLoadSeqRef = React.useRef<number>(0);
-
-  const handleBoardHistoryChange = React.useCallback((snapshot: ChessBoardHistorySnapshot) => {
-    boardHistorySnapshotRef.current = snapshot;
-    setBoardHistorySnapshot(snapshot);
-  }, []);
-
   const [puzzlePage, setPuzzlePage] = useState<number>(0);
   const [hasMorePuzzles, setHasMorePuzzles] = useState<boolean>(true);
   const [isFetchingMorePuzzles, setIsFetchingMorePuzzles] = useState<boolean>(false);
 
-  // Filter settings
-  const [minEvalLoss, setMinEvalLoss] = useState<number>(DEFAULT_EVAL_LOSS_THRESHOLD);
-  const [minMistakeCount, setMinMistakeCount] = useState<number>(3);
-  const [puzzleColorFilter, setPuzzleColorFilter] = useState<'BOTH' | 'WHITE' | 'BLACK'>('BOTH');
-  const [showPuzzleSettings, setShowPuzzleSettings] = useState<boolean>(false);
   const [isBoardFlipped, setIsBoardFlipped] = useState<boolean>(false);
+  const [timerMode, setTimerMode] = useState<TimerMode>('STOPWATCH');
+  const [timerAllowedMs, setTimerAllowedMs] = useState<number>(30000);
   // Sound is the one setting that is stored: it is read after hydration and follows the toggle below.
   const [soundOverride, setSoundOverride] = useState<boolean | null>(null);
   const soundEnabled = useSyncExternalStore(
@@ -206,781 +800,191 @@ export function PracticePuzzlesView({
     () => true
   );
 
-  // History stacks
-  const [evalHistory, setEvalHistory] = useState<number[]>([35]);
-  const [feedbackHistory, setFeedbackHistory] = useState<PuzzleFeedbackState[]>([{ status: 'IDLE' }]);
-  const [historyIndex, setHistoryIndex] = useState<number>(0);
+  // Leaving the practice tab ends the practice another page started; Find similar has set it aside first.
+  const [wasHidden, setWasHidden] = useState(hidden);
+  if (wasHidden !== hidden) {
+    setWasHidden(hidden);
+    if (hidden) setOneOff(null);
+  }
 
-  const [currentEvalCp, setCurrentEvalCp] = useState<number>(35);
-  const [isEvalUnknown, setIsEvalUnknown] = useState<boolean>(false);
-  const [moveHistory, setMoveHistory] = useState<string[]>([]);
-  const [hintSquare, setHintSquare] = useState<string | undefined>(undefined);
-  const [currentBoardFen, setCurrentBoardFen] = useState<string>('');
-
-  const [feedback, setFeedback] = useState<PuzzleFeedbackState>({ status: 'IDLE' });
-  const [isEvaluatingMove, setIsEvaluatingMove] = useState<boolean>(false);
-  const evaluationRequestIdRef = React.useRef<number>(0);
-  const activePuzzleRef = React.useRef<Puzzle | null>(null);
-  React.useLayoutEffect(() => {
-    activePuzzleRef.current = activePuzzle;
-  }, [activePuzzle]);
-
-  // Timed training state
-  const timerRef = React.useRef<StopwatchTimer | CountdownTimer | null>(null);
-  const timerAttemptRef = React.useRef<TimerAttempt | null>(null);
-  const isEngineCalculatingRef = React.useRef<boolean>(false);
-  const isPuzzleCompletedRef = React.useRef<boolean>(false);
-  const [timerMode, setTimerMode] = useState<'STOPWATCH' | 'COUNTDOWN' | null>(null);
-  const [timerElapsedMs, setTimerElapsedMs] = useState<number>(0);
-  const [timerAllowedMs, setTimerAllowedMs] = useState<number>(30000);
-  const [timerExpired, setTimerExpired] = useState<boolean>(false);
-  const [timerSubmissionError, setTimerSubmissionError] = useState<string | null>(null);
+  // The history entry says which practice it shows: a set-aside one comes back, and any other entry ends the one open.
+  React.useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      const practiceKey = (event.state as { practiceKey?: string } | null)?.practiceKey;
+      if (practiceKey && parked?.practiceKey === practiceKey) {
+        setOneOff(parked);
+        setParked(null);
+      } else if (oneOff && oneOff.practiceKey !== practiceKey) {
+        setOneOff(null);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [parked, oneOff]);
 
   const puzzleContextKey = JSON.stringify([sessionUserId, activeAccountId, activeUsername]);
-  const puzzleContextReady =
-    loadedPuzzleContext === puzzleContextKey &&
-    !isLoadingPuzzles &&
-    (sessionStatus === 'unauthenticated' ||
-      sessionStatus === 'error' ||
-      (sessionStatus === 'authenticated' && sessionGateOpen));
+  const sessionSettled =
+    sessionStatus === 'unauthenticated' ||
+    sessionStatus === 'error' ||
+    (sessionStatus === 'authenticated' && sessionGateOpen);
+  const queueReady = loadedPuzzleContext === puzzleContextKey && !isLoadingPuzzles && sessionSettled;
 
-  const attemptContext = React.useMemo(() => {
-    return puzzleContextReady &&
-      sessionStatus === 'authenticated' &&
-      sessionUserId &&
-      activeAccountId &&
-      activePuzzle &&
-      isWeaknessBacked(activePuzzle)
-      ? {
-          userId: sessionUserId,
-          accountId: activeAccountId,
-          puzzleId: activePuzzle.puzzleId,
-          playerColor: activePuzzle.playerColor,
-        }
-      : null;
-  }, [puzzleContextReady, sessionStatus, sessionUserId, activeAccountId, activePuzzle]);
+  const shown: Opened | null = oneOff ?? queued;
+  const shownReady = oneOff ? sessionSettled : queueReady;
 
-  const puzzleAttempts = usePuzzleAttemptCount(attemptContext, sessionUserId);
+  /** Who and what an answer to `puzzle` is stored against; null when it cannot be stored. */
+  const contextFor = (puzzle: Puzzle): PuzzleAttemptContext | null => {
+    if (sessionStatus !== 'authenticated' || !sessionUserId || (!activeAccountId && !puzzle.typedIn)) return null;
+    return {
+      userId: sessionUserId,
+      accountId: activeAccountId,
+      puzzleId: puzzle.puzzleId,
+      playerColor: puzzle.playerColor,
+      positionId: puzzle.positionId,
+      fen: puzzle.positionId ? undefined : puzzle.fen,
+      schedules: isWeaknessBacked(puzzle),
+    };
+  };
+
+  const shownContext = shown && shownReady ? contextFor(shown.puzzle) : null;
+  const shownContextKey = JSON.stringify(shownContext);
+  // Keyed by value: the hook reads the counts again only when what they are about changes.
+  const attemptContext = React.useMemo(
+    () => JSON.parse(shownContextKey) as PuzzleAttemptContext | null,
+    [shownContextKey]
+  );
+  const attempts = usePuzzleAttemptCount(attemptContext, sessionUserId);
 
   const invalidatePuzzleRequests = React.useCallback(() => {
     puzzleLoadSeqRef.current++;
     setIsFetchingMorePuzzles(false);
   }, []);
 
-  const submitTimerAttempt = React.useCallback(
-    async (outcome: 'SUBMITTED' | 'EXPIRED') => {
-      const timer = timerRef.current;
-      const mode = timerMode;
-      if (!timer || !mode || !activePuzzle) return;
-      if (!isWeaknessBacked(activePuzzle)) return;
-      const attemptId = timer.getCurrentAttemptId();
-      if (!attemptId) return;
-      if (sessionStatus === 'authenticated' && !activeAccountId) {
-        setTimerSubmissionError('Select a connected Chess.com account before recording this attempt.');
-        return;
-      }
+  const openQueued = React.useCallback((puzzle: Puzzle, index: number) => {
+    setQueued({ key: nextKey('queue'), puzzle, index });
+  }, [nextKey]);
 
-      let elapsedMs: number;
-      let allowedMs: number | undefined;
-      if (timer instanceof StopwatchTimer) {
-        elapsedMs = timer.stop();
-      } else {
-        allowedMs = timerAllowedMs;
-        elapsedMs = timerAllowedMs - timer.getRemaining();
-      }
-
-      try {
-        await submitTrainingAttempt({
-          attemptId,
-          puzzleId: activePuzzle.puzzleId,
-          mode,
-          elapsedMs,
-          allowedMs,
-          outcome,
-          ...(sessionStatus === 'authenticated' ? { accountId: activeAccountId } : {}),
-        });
-        setTimerSubmissionError(null);
-      } catch {
-        setTimerSubmissionError('Failed to record timing for this attempt.');
-      }
+  const openOneOff = React.useCallback(
+    (puzzle: Puzzle, from: { opener: TabType | null; list?: Puzzle[]; index?: number; sanHistory?: string[]; historyStartFen?: string }) => {
+      const practiceKey = nextKey('practice');
+      setOneOff({
+        key: practiceKey,
+        practiceKey,
+        puzzle,
+        index: from.index ?? 0,
+        list: from.list ?? [puzzle],
+        opener: from.opener === 'puzzles' ? null : from.opener,
+        sanHistory: from.sanHistory,
+        historyStartFen: from.historyStartFen,
+      });
+      onNavigateTab('puzzles');
+      window.history.replaceState({ ...window.history.state, practiceKey }, '');
     },
-    [timerMode, timerAllowedMs, activePuzzle, activeAccountId, sessionStatus]
+    [nextKey, onNavigateTab]
   );
-
-  const submitExpiredTimerAttempt = React.useEffectEvent(() => {
-    void submitTimerAttempt('EXPIRED');
-  });
-
-  React.useEffect(() => {
-    if (hasSimilarPositionsReturnContext) return;
-    if (!activePuzzle || !timerMode) {
-      timerRef.current = null;
-      timerAttemptRef.current = null;
-      return;
-    }
-
-    let attempt = timerAttemptRef.current;
-    const isSamePuzzle =
-      attempt !== null &&
-      (attempt.puzzle === activePuzzle ||
-        (Boolean(activePuzzle.puzzleId && attempt.puzzle.puzzleId)
-          ? attempt.puzzle.puzzleId === activePuzzle.puzzleId
-          : attempt.puzzle.fen === activePuzzle.fen && attempt.puzzle.playerColor === activePuzzle.playerColor));
-
-    if (
-      !attempt ||
-      !isSamePuzzle ||
-      attempt.mode !== timerMode ||
-      attempt.allowedMs !== timerAllowedMs
-    ) {
-      attempt = null;
-      timerRef.current = null;
-    } else {
-      attempt.puzzle = activePuzzle;
-    }
-
-    const tick = () => {
-      if (!attempt) return;
-      if (isPuzzleCompletedRef.current) return;
-      const current = attempt.timer;
-      if (timerMode === 'STOPWATCH' && current instanceof StopwatchTimer) {
-        setTimerElapsedMs(current.getElapsed());
-      } else if (timerMode === 'COUNTDOWN' && current instanceof CountdownTimer) {
-        if (isEngineCalculatingRef.current) {
-          setTimerElapsedMs(timerAllowedMs - current.getRemaining());
-          return;
-        }
-        const remaining = current.getRemaining();
-        setTimerElapsedMs(timerAllowedMs - remaining);
-        if (remaining === 0 && !attempt.hasExpired) {
-          attempt.hasExpired = true;
-          setTimerExpired(true);
-          soundService.playSound('completion');
-          submitExpiredTimerAttempt();
-        }
-      }
-    };
-
-    const initId = setTimeout(() => {
-      if (!attempt) {
-        const timer =
-          timerMode === 'STOPWATCH' ? new StopwatchTimer() : new CountdownTimer(timerAllowedMs);
-        timer.startNewAttempt();
-        timer.start();
-        attempt = {
-          puzzle: activePuzzle,
-          mode: timerMode,
-          allowedMs: timerAllowedMs,
-          timer,
-          hasExpired: false,
-        };
-        timerAttemptRef.current = attempt;
-        timerRef.current = timer;
-        setTimerElapsedMs(0);
-        setTimerExpired(false);
-        setTimerSubmissionError(null);
-        soundService.playSound('move');
-      }
-      timerRef.current = attempt.timer;
-      tick();
-    }, 0);
-    const intervalId = setInterval(tick, 100);
-
-    return () => {
-      clearTimeout(initId);
-      clearInterval(intervalId);
-    };
-  }, [
-    activePuzzle,
-    timerMode,
-    timerAllowedMs,
-    hasSimilarPositionsReturnContext,
-  ]);
-
-  const requestBlindfoldChessEchoMove = React.useCallback(async (fen: string) => {
-    const response = await fetchPuzzleContinuation(fen, 'ENGINE');
-    return response?.candidates[0]?.move ?? null;
-  }, []);
-
-  const blindfold = useBlindfoldSession(requestBlindfoldChessEchoMove);
-  const isBlindfoldActive = blindfold.state !== null;
-  const isBlindfoldActiveRef = React.useRef(isBlindfoldActive);
-  const exitBlindfoldRef = React.useRef(blindfold.exit);
-  React.useLayoutEffect(() => {
-    isBlindfoldActiveRef.current = isBlindfoldActive;
-    exitBlindfoldRef.current = blindfold.exit;
-  });
-
-  // Flip board keyboard shortcut
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (
-        tag === 'INPUT' ||
-        tag === 'TEXTAREA' ||
-        tag === 'SELECT' ||
-        (e.target as HTMLElement)?.isContentEditable
-      )
-        return;
-      if (isBlindfoldActiveRef.current) return;
-      if (e.key === 'x' || e.key === 'X') {
-        setIsBoardFlipped((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
-  const handleMinMistakeCountChange = (val: number) => {
-    invalidatePuzzleRequests();
-    setMinMistakeCount(val);
-  };
-
-  const handleMinEvalLossChange = (val: number) => {
-    invalidatePuzzleRequests();
-    setMinEvalLoss(val);
-  };
-
-  const handleColorFilterChange = (color: 'BOTH' | 'WHITE' | 'BLACK') => {
-    invalidatePuzzleRequests();
-    setPuzzleColorFilter(color);
-  };
-
-  const handleToggleSound = () => {
-    setSoundOverride(soundService.toggleSound());
-  };
-
-  const captureExplorationReturnSnapshot = React.useCallback((tab?: TabType): LongDecisionReturnSnapshot => {
-    const timerAttempt = timerAttemptRef.current;
-    const timerWasRunning = timerAttempt?.timer.isRunning() ?? false;
-    let timerShouldResume = timerWasRunning;
-    let elapsedMs = timerElapsedMs;
-    if (timerWasRunning && timerAttempt) {
-      if (timerAttempt.timer instanceof StopwatchTimer) {
-        elapsedMs = timerAttempt.timer.pause();
-      } else {
-        const remainingMs = timerAttempt.timer.pause();
-        elapsedMs = timerAttempt.allowedMs - remainingMs;
-        if (remainingMs === 0 && !timerAttempt.hasExpired) {
-          timerAttempt.hasExpired = true;
-          timerShouldResume = false;
-          setTimerExpired(true);
-          soundService.playSound('completion');
-          void submitTimerAttempt('EXPIRED');
-        }
-      }
-      setTimerElapsedMs(elapsedMs);
-    }
-
-    return {
-      originatingTab: tab,
-      activePuzzle,
-      currentPuzzleIndex,
-      initialMoveHistorySan,
-      initialMoveHistoryStartFen,
-      currentBoardFen,
-      boardHistory: boardHistorySnapshotRef.current ?? boardHistorySnapshot,
-      currentEvalCp,
-      isEvalUnknown,
-      evalHistory,
-      feedbackHistory,
-      historyIndex,
-      moveHistory,
-      hintSquare,
-      feedback,
-      showPuzzleSettings,
-      isBoardFlipped,
-      timerMode,
-      timerElapsedMs: elapsedMs,
-      timerAllowedMs,
-      timerExpired: timerExpired || (timerAttempt?.hasExpired ?? false),
-      timerSubmissionError,
-      timerAttempt,
-      timerWasRunning: timerShouldResume,
-    };
-  }, [
-    activePuzzle,
-    boardHistorySnapshot,
-    currentBoardFen,
-    currentEvalCp,
-    currentPuzzleIndex,
-    evalHistory,
-    feedback,
-    feedbackHistory,
-    hintSquare,
-    historyIndex,
-    initialMoveHistorySan,
-    initialMoveHistoryStartFen,
-    isBoardFlipped,
-    isEvalUnknown,
-    moveHistory,
-    showPuzzleSettings,
-    submitTimerAttempt,
-    timerAllowedMs,
-    timerElapsedMs,
-    timerExpired,
-    timerMode,
-    timerSubmissionError,
-  ]);
-
-  const lineExplorationRef = React.useRef<ReturnType<typeof useLineExploration> | null>(null);
-
-  const restoreExplorationReturnSnapshot = React.useCallback((returnSnapshot: LongDecisionReturnSnapshot) => {
-    setActivePuzzle(returnSnapshot.activePuzzle);
-    setCurrentPuzzleIndex(returnSnapshot.currentPuzzleIndex);
-    setInitialMoveHistorySan(returnSnapshot.initialMoveHistorySan);
-    setInitialMoveHistoryStartFen(returnSnapshot.initialMoveHistoryStartFen);
-    setCurrentBoardFen(returnSnapshot.currentBoardFen);
-    boardHistorySnapshotRef.current = returnSnapshot.boardHistory;
-    setBoardHistorySnapshot(returnSnapshot.boardHistory);
-    setCurrentEvalCp(returnSnapshot.currentEvalCp);
-    setIsEvalUnknown(returnSnapshot.isEvalUnknown);
-    setEvalHistory(returnSnapshot.evalHistory);
-    setFeedbackHistory(returnSnapshot.feedbackHistory);
-    setHistoryIndex(returnSnapshot.historyIndex);
-    setMoveHistory(returnSnapshot.moveHistory);
-    setHintSquare(returnSnapshot.hintSquare);
-    setFeedback(returnSnapshot.feedback);
-    setShowPuzzleSettings(returnSnapshot.showPuzzleSettings);
-    setIsBoardFlipped(returnSnapshot.isBoardFlipped);
-    setTimerMode(returnSnapshot.timerMode);
-    setTimerElapsedMs(returnSnapshot.timerElapsedMs);
-    setTimerAllowedMs(returnSnapshot.timerAllowedMs);
-    setTimerExpired(returnSnapshot.timerExpired);
-    setTimerSubmissionError(returnSnapshot.timerSubmissionError);
-    lineExplorationRef.current?.resetExploration();
-    timerAttemptRef.current = returnSnapshot.timerAttempt;
-    timerRef.current = returnSnapshot.timerAttempt?.timer ?? null;
-    if (returnSnapshot.timerWasRunning) {
-      returnSnapshot.timerAttempt?.timer.resume();
-    }
-  }, []);
-
-  const handleUpdateEval = React.useCallback((evalCp: number, isUnknown: boolean) => {
-    setCurrentEvalCp(evalCp);
-    setIsEvalUnknown(isUnknown);
-  }, []);
-
-  const handleFeedbackChange = React.useCallback((nextFeedback: PuzzleFeedbackState) => {
-    setFeedback(nextFeedback);
-  }, []);
-
-  const resetPuzzleInteractionState = React.useCallback((puzzle: Puzzle) => {
-    const initialEval = puzzle.evalCp ?? 35;
-    setCurrentEvalCp(initialEval);
-    setEvalHistory([initialEval]);
-    setFeedbackHistory([{ status: 'IDLE' }]);
-    setFeedback({ status: 'IDLE' });
-    setHistoryIndex(0);
-    setMoveHistory([]);
-    boardHistorySnapshotRef.current = null;
-    setBoardHistorySnapshot(null);
-    setHintSquare(undefined);
-    setIsEvalUnknown(puzzle.evalCp === undefined);
-    setCurrentBoardFen(puzzle.fen);
-    exitBlindfoldRef.current();
-    lineExplorationRef.current?.resetExploration();
-    setTimerElapsedMs(0);
-    setTimerExpired(false);
-    setTimerSubmissionError(null);
-    timerAttemptRef.current = null;
-    if (timerRef.current) {
-      if (timerRef.current instanceof StopwatchTimer) {
-        timerRef.current.reset();
-      } else if (timerRef.current instanceof CountdownTimer) {
-        timerRef.current.reset();
-      }
-    }
-  }, []);
-
-  const resetPuzzleInteractionStateRef = React.useRef(resetPuzzleInteractionState);
-  React.useLayoutEffect(() => {
-    resetPuzzleInteractionStateRef.current = resetPuzzleInteractionState;
-  });
-
-  const onWeaknessCountChangeRef = React.useRef(onWeaknessCountChange);
-  React.useLayoutEffect(() => {
-    onWeaknessCountChangeRef.current = onWeaknessCountChange;
-  });
-
-  const handleExitExplorationInternal = React.useCallback(
-    (decisionMove: string | null) => {
-      if (
-        activePuzzle &&
-        (activePuzzle.source === 'weakness' || activePuzzle.source === 'puzzle' || !activePuzzle.source)
-      ) {
-        setCurrentBoardFen(activePuzzle.fen);
-        setInitialMoveHistorySan([]);
-        setInitialMoveHistoryStartFen(undefined);
-        // Remount the board at the entry position. Without this, the board keeps
-        // the solved move in its history and the next attempt is treated as a line
-        // continuation, so it is never evaluated (issue #779).
-        boardHistorySnapshotRef.current = null;
-        setBoardHistorySnapshot(null);
-        setBoardInstanceKey((prev) => prev + 1);
-        if (decisionMove) {
-          setFeedback({ status: 'IDLE' });
-        } else {
-          setFeedback({ status: 'CORRECT', lastMove: activePuzzle.targetMove });
-        }
-        return;
-      }
-      const returnSnapshot = longDecisionReturnSnapshotRef.current;
-      if (returnSnapshot) {
-        restoreExplorationReturnSnapshot(returnSnapshot);
-        longDecisionReturnSnapshotRef.current = null;
-        setActiveOriginatingTab(null);
-        if (returnSnapshot.originatingTab) {
-          onReturnToTab?.(returnSnapshot.originatingTab);
-        }
-        return;
-      }
-      if (hasSimilarPositionsReturnContext) {
-        onReturnToTab?.('similar-positions');
-        return;
-      }
-      if (hasLongDecisionReturnContext) {
-        onReturnToTab?.('long-decisions');
-        return;
-      }
-      if (hasGameAnalysisReturnContext) {
-        onReturnToTab?.('game-analysis');
-        return;
-      }
-      if (activePuzzle) {
-        setCurrentBoardFen(activePuzzle.fen);
-        setInitialMoveHistorySan([]);
-        setInitialMoveHistoryStartFen(undefined);
-        boardHistorySnapshotRef.current = null;
-        setBoardHistorySnapshot(null);
-        setBoardInstanceKey((prev) => prev + 1);
-        if (decisionMove) {
-          setFeedback({ status: 'IDLE' });
-        } else {
-          setFeedback({ status: 'CORRECT', lastMove: activePuzzle.targetMove });
-        }
-        return;
-      }
-    },
-    [
-      activePuzzle,
-      hasGameAnalysisReturnContext,
-      hasLongDecisionReturnContext,
-      hasSimilarPositionsReturnContext,
-      onReturnToTab,
-      restoreExplorationReturnSnapshot,
-    ]
-  );
-
-  const lineExploration = useLineExploration({
-    activePuzzle,
-    currentBoardFen,
-    currentEvalCp,
-    isEvalUnknown,
-    onUpdateEval: handleUpdateEval,
-    onFeedbackChange: handleFeedbackChange,
-    onExitExploration: handleExitExplorationInternal,
-  });
-
-  React.useLayoutEffect(() => {
-    lineExplorationRef.current = lineExploration;
-  });
-
-  const isEngineCalculating =
-    isEvaluatingMove ||
-    (blindfold.state !== null && (blindfold.state.currentTurn === 'CHESSPROBE' || blindfold.state.isLoading)) ||
-    lineExploration.continuation.loading ||
-    lineExploration.isMoveEvaluationPending;
-  const isPuzzleCompleted =
-    feedback.status === 'CORRECT' ||
-    (blindfold.state !== null && Boolean(blindfold.state.isTerminal));
-
-  React.useLayoutEffect(() => {
-    isEngineCalculatingRef.current = isEngineCalculating;
-    isPuzzleCompletedRef.current = isPuzzleCompleted;
-  });
-
-  React.useEffect(() => {
-    const timer = timerRef.current;
-    if (timer instanceof CountdownTimer) {
-      if (isEngineCalculating || isPuzzleCompleted) {
-        if (timer.isRunning()) {
-          timer.pause();
-        }
-      } else if (!timerAttemptRef.current?.hasExpired && !timer.isRunning()) {
-        timer.resume();
-      }
-    }
-  }, [isEngineCalculating, isPuzzleCompleted]);
-
-  const weaknessBacked = isWeaknessBacked(activePuzzle);
-  const isWeaknessPlaylist =
-    activePuzzle?.source === 'weakness' || (!activePuzzle?.source && weaknessBacked);
-  const isSourceNeutral = lineExploration.isExplorationActive && !weaknessBacked;
-  React.useEffect(() => {
-    onSourceNeutralExplorationChange?.(isSourceNeutral);
-  }, [isSourceNeutral, onSourceNeutralExplorationChange]);
 
   const handleExplorePosition = React.useCallback(
-    (
-      position: PositionExplorationStart,
-      preserveReturnState = false,
-      originatingTab?: TabType,
-      source: PuzzleSource = 'supplied',
-      longDecisionContext?: LongDecisionContext,
-      similarContext?: SimilarPositionContext
-    ): boolean => {
-      try {
-        new Chess(position.fen);
-      } catch {
-        return false;
-      }
-      puzzleLoadSeqRef.current += 1;
-      setIsFetchingMorePuzzles(false);
-      evaluationRequestIdRef.current += 1;
-      setIsEvaluatingMove(false);
-      if (!preserveReturnState && !hasLongDecisionReturnContext && !hasSimilarPositionsReturnContext) {
-        longDecisionReturnSnapshotRef.current = captureExplorationReturnSnapshot(originatingTab);
-        setActiveOriginatingTab(originatingTab ?? null);
-      }
-      suppliedPositionCounterRef.current += 1;
-      blindfold.exit();
-      lineExplorationRef.current?.resetExploration();
-      if (source === 'long-decision') {
-        setTimerMode('STOPWATCH');
-        setTimerElapsedMs(0);
-        setTimerExpired(false);
-        setTimerSubmissionError(null);
-        timerRef.current = null;
-        timerAttemptRef.current = null;
-      } else if (!preserveReturnState) {
-        setTimerMode(null);
-        setTimerElapsedMs(0);
-        setTimerExpired(false);
-        setTimerSubmissionError(null);
-      }
-      const side = position.fen.trim().split(/\s+/)[1];
-      setActivePuzzle({
-        puzzleId: `supplied-position-${suppliedPositionCounterRef.current}`,
-        source,
-        fen: position.fen,
-        playerColor: side === 'b' ? 'BLACK' : 'WHITE',
-        targetMove: '',
-        openingTitle: '',
-        acceptableMoves: [],
-        movesPlayed: [],
-        priority: 0,
-        timesReached: 0,
-        mistakeCount: 0,
-        mistakeRate: 0,
-        longDecisionContext,
-        similarContext,
+    (position: PositionExplorationStart, originatingTab?: TabType): boolean => {
+      if (!isLegalFen(position.fen)) return false;
+      const puzzle = singlePosition(`supplied-position-${openCountRef.current + 1}`, position.fen, {
+        source: 'supplied',
+        typedIn: true,
+        eyebrow: 'Supplied Position Exploration',
+        openingTitle: 'Custom Position',
+        prompt: 'best move in this position.',
       });
-      setInitialMoveHistorySan(position.sanHistory);
-      setInitialMoveHistoryStartFen(position.historyStartFen);
-      setCurrentBoardFen(position.fen);
-      boardHistorySnapshotRef.current = null;
-      setBoardHistorySnapshot(null);
-      setCurrentEvalCp(35);
-      setFeedback({ status: 'IDLE' });
-      setIsEvalUnknown(true);
-      setHintSquare(undefined);
-      setViewMode('practice');
-      onNavigateTab('puzzles');
+      openOneOff(puzzle, {
+        opener: originatingTab ?? null,
+        sanHistory: position.sanHistory,
+        historyStartFen: position.historyStartFen,
+      });
       return true;
     },
-    [
-      blindfold,
-      captureExplorationReturnSnapshot,
-      hasLongDecisionReturnContext,
-      hasSimilarPositionsReturnContext,
-      onNavigateTab,
-    ]
+    [openOneOff]
   );
 
   const handleLongDecisionExplore = React.useCallback(
     (occurrenceOrFen: LongDecisionOccurrence | string): boolean => {
-      const isOccurrence = typeof occurrenceOrFen !== 'string';
-      const fen = isOccurrence ? occurrenceOrFen.fen : occurrenceOrFen;
-      try {
-        new Chess(fen);
-      } catch {
-        return false;
-      }
-      const longDecisionContext: LongDecisionContext | undefined = isOccurrence
-        ? {
-            timeControl: occurrenceOrFen.timeControl,
-            decisionTimeMs: occurrenceOrFen.decisionTimeMs,
-            movePlayed: occurrenceOrFen.movePlayed,
-            severity: occurrenceOrFen.severity,
-            gameUrl: occurrenceOrFen.chessComUrl,
-            platformGameId: occurrenceOrFen.platformGameId,
-            plyNumber: occurrenceOrFen.plyNumber,
-          }
-        : undefined;
-
-      longDecisionReturnSnapshotRef.current = captureExplorationReturnSnapshot('long-decisions');
-      setActiveOriginatingTab('long-decisions');
-      return handleExplorePosition(
-        { fen, sanHistory: [] },
-        true,
-        'long-decisions',
-        'long-decision',
-        longDecisionContext
-      );
+      const occurrence = typeof occurrenceOrFen === 'string' ? undefined : occurrenceOrFen;
+      const fen = typeof occurrenceOrFen === 'string' ? occurrenceOrFen : occurrenceOrFen.fen;
+      if (!isLegalFen(fen)) return false;
+      const longDecisionContext: LongDecisionContext | undefined = occurrence && {
+        timeControl: occurrence.timeControl,
+        decisionTimeMs: occurrence.decisionTimeMs,
+        movePlayed: occurrence.movePlayed,
+        severity: occurrence.severity,
+        gameUrl: occurrence.chessComUrl,
+        platformGameId: occurrence.platformGameId,
+        plyNumber: occurrence.plyNumber,
+      };
+      const puzzle = singlePosition(`decision-${occurrence?.id ?? openCountRef.current + 1}`, fen, {
+        source: 'long-decision',
+        positionId: occurrence?.positionId,
+        eyebrow: 'Decision Timing',
+        openingTitle: 'Key game moment',
+        prompt: 'best move. Can you improve upon your game decision under timing pressure?',
+        longDecisionContext,
+      });
+      openOneOff(puzzle, { opener: 'long-decisions' });
+      return true;
     },
-    [captureExplorationReturnSnapshot, handleExplorePosition]
+    [openOneOff]
   );
 
   const handleSimilarPositionsExplore = React.useCallback(
     (position: PositionExplorationStart, metadata?: SimilarPositionContext): boolean => {
-      try {
-        new Chess(position.fen);
-      } catch {
-        return false;
-      }
-      longDecisionReturnSnapshotRef.current = captureExplorationReturnSnapshot('similar-positions');
-      setActiveOriginatingTab('similar-positions');
-      return handleExplorePosition(
-        position,
-        true,
-        'similar-positions',
-        'similar',
-        undefined,
-        metadata
-      );
+      if (!isLegalFen(position.fen)) return false;
+      const puzzle = singlePosition(`similar-${position.positionId ?? openCountRef.current + 1}`, position.fen, {
+        source: 'similar',
+        positionId: position.positionId,
+        eyebrow: 'Similar Position Exploration',
+        openingTitle: 'Matching Structure Practice',
+        prompt: 'best move or an acceptable alternative from this matching pawn structure.',
+        similarContext: metadata,
+      });
+      openOneOff(puzzle, {
+        opener: 'similar-positions',
+        sanHistory: position.sanHistory,
+        historyStartFen: position.historyStartFen,
+      });
+      return true;
     },
-    [captureExplorationReturnSnapshot, handleExplorePosition]
+    [openOneOff]
   );
 
   const handleSelectPractice = React.useCallback(
     (puzzle: Puzzle, fullList?: Puzzle[], originatingTab?: TabType) => {
-      let targetList = puzzlesList;
-      let targetIdx = -1;
-
-      if (fullList && fullList.length > 0) {
-        targetList = fullList;
-        setPuzzlesList(fullList);
-        targetIdx = fullList.findIndex((p) => p.puzzleId === puzzle.puzzleId);
-      } else {
-        targetIdx = puzzlesList.findIndex((p) => p.puzzleId === puzzle.puzzleId);
-        if (targetIdx === -1) {
-          targetList = [...puzzlesList, puzzle];
-          setPuzzlesList(targetList);
-          targetIdx = targetList.length - 1;
-        }
+      let list = fullList?.length ? fullList : [puzzle];
+      let index = list.findIndex((p) => p.puzzleId === puzzle.puzzleId);
+      if (index === -1) {
+        list = [...list, puzzle];
+        index = list.length - 1;
       }
-
-      const selectedPuzzle =
-        targetIdx !== -1
-          ? {
-              ...targetList[targetIdx],
-              source: 'weakness' as const,
-              gameUrls: puzzle.gameUrls || targetList[targetIdx].gameUrls || [],
-            }
-          : {
-              ...puzzle,
-              source: 'weakness' as const,
-            };
-      const finalIndex = Math.max(0, targetIdx);
-
-      setCurrentPuzzleIndex(finalIndex);
+      const selected = { ...list[index], gameUrls: puzzle.gameUrls || list[index].gameUrls || [] };
       puzzleLoadSeqRef.current += 1;
       setIsFetchingMorePuzzles(false);
-      evaluationRequestIdRef.current += 1;
-      setIsEvaluatingMove(false);
-      setActivePuzzle(selectedPuzzle);
-      setLoadedPuzzleContext(puzzleContextKey);
-      resetPuzzleInteractionState(selectedPuzzle);
-      lineExploration.resetExploration();
-
-      if (typeof window !== 'undefined' && selectedPuzzle) {
-        localStorage.setItem('chessecho_puzzle_id', selectedPuzzle.puzzleId);
-      }
-      if (originatingTab) {
-        longDecisionReturnSnapshotRef.current = captureExplorationReturnSnapshot(originatingTab);
-        setActiveOriginatingTab(originatingTab);
-      }
-      setViewMode('practice');
-      onNavigateTab('puzzles');
+      localStorage.setItem('chessecho_puzzle_id', selected.puzzleId);
+      openOneOff(selected, { opener: originatingTab ?? null, list, index });
     },
-    [
-      captureExplorationReturnSnapshot,
-      lineExploration,
-      onNavigateTab,
-      puzzleContextKey,
-      puzzlesList,
-      resetPuzzleInteractionState,
-    ]
+    [openOneOff]
   );
 
-  const handleStartPractice = React.useCallback(
-    (puzzle?: Puzzle, index?: number) => {
-      if (puzzle && index !== undefined) {
-        setCurrentPuzzleIndex(index);
-        setActivePuzzle(puzzle);
-        resetPuzzleInteractionState(puzzle);
-      } else if (puzzlesList.length > 0) {
-        const idx =
-          currentPuzzleIndex >= 0 && currentPuzzleIndex < puzzlesList.length
-            ? currentPuzzleIndex
-            : 0;
-        setCurrentPuzzleIndex(idx);
-        setActivePuzzle(puzzlesList[idx]);
-        resetPuzzleInteractionState(puzzlesList[idx]);
-      }
-      setViewMode('practice');
-    },
-    [currentPuzzleIndex, puzzlesList, resetPuzzleInteractionState]
-  );
-
-  const handleExitPractice = React.useCallback(() => {
-    const returnSnapshot = longDecisionReturnSnapshotRef.current;
-    if (returnSnapshot?.originatingTab && returnSnapshot.originatingTab !== 'puzzles') {
-      restoreExplorationReturnSnapshot(returnSnapshot);
-      longDecisionReturnSnapshotRef.current = null;
-      setActiveOriginatingTab(null);
-      onReturnToTab?.(returnSnapshot.originatingTab);
-      return;
-    }
-    if (hasSimilarPositionsReturnContext) {
-      onReturnToTab?.('similar-positions');
-      return;
-    }
-    if (hasLongDecisionReturnContext) {
-      onReturnToTab?.('long-decisions');
-      return;
-    }
-    if (hasGameAnalysisReturnContext) {
-      onReturnToTab?.('game-analysis');
-      return;
-    }
-    setActiveOriginatingTab(null);
-    setViewMode('discovery');
-  }, [
-    hasGameAnalysisReturnContext,
-    hasLongDecisionReturnContext,
-    hasSimilarPositionsReturnContext,
-    onReturnToTab,
-    restoreExplorationReturnSnapshot,
-  ]);
-
-  const clearAccountUiState = React.useCallback(() => {
-    longDecisionReturnSnapshotRef.current = null;
-    setActiveOriginatingTab(null);
-    boardHistorySnapshotRef.current = null;
-    setBoardHistorySnapshot(null);
+  const clearQueue = React.useCallback(() => {
     setPuzzlesList([]);
-    setCurrentPuzzleIndex(0);
-    setActivePuzzle(null);
-    setViewMode('discovery');
+    setQueued(null);
     setPuzzleLoadError(false);
     setIsLoadingPuzzles(false);
     setPuzzlePage(0);
     setHasMorePuzzles(false);
     setIsFetchingMorePuzzles(false);
+  }, []);
+
+  const clearAccountUiState = React.useCallback(() => {
+    clearQueue();
+    setOneOff(null);
+    setParked(null);
     onWeaknessCountChange?.(0);
-  }, [onWeaknessCountChange]);
+  }, [clearQueue, onWeaknessCountChange]);
 
   React.useLayoutEffect(() => {
     if (actionsRef) {
@@ -989,6 +993,10 @@ export function PracticePuzzlesView({
         exploreLongDecision: handleLongDecisionExplore,
         exploreSimilarPositions: handleSimilarPositionsExplore,
         selectPracticeFromLibrary: handleSelectPractice,
+        showQueue: () => {
+          setOneOff(null);
+          setParked(null);
+        },
         clearAccountUiState,
         invalidatePuzzleRequests,
       };
@@ -1003,42 +1011,22 @@ export function PracticePuzzlesView({
     invalidatePuzzleRequests,
   ]);
 
-  // Puzzle query tracking
-  const [trackedPuzzleQuery, setTrackedPuzzleQuery] = useState<{
-    activeUsername?: string;
-    puzzleColorFilter: 'BOTH' | 'WHITE' | 'BLACK';
-    minEvalLoss: number;
-    minMistakeCount: number;
-  } | null>(null);
-
-  if (
-    !trackedPuzzleQuery ||
-    trackedPuzzleQuery.activeUsername !== activeUsername ||
-    trackedPuzzleQuery.puzzleColorFilter !== puzzleColorFilter ||
-    trackedPuzzleQuery.minEvalLoss !== minEvalLoss ||
-    trackedPuzzleQuery.minMistakeCount !== minMistakeCount
-  ) {
-    setTrackedPuzzleQuery({
-      activeUsername,
-      puzzleColorFilter,
-      minEvalLoss,
-      minMistakeCount,
-    });
-    if (!activeUsername) {
-      if (activePuzzle?.source !== 'supplied') {
-        setPuzzlesList([]);
-        setActivePuzzle(null);
-        setPuzzleLoadError(false);
-        setFeedback({ status: 'IDLE' });
-        setMoveHistory([]);
-        setHintSquare(undefined);
-        setIsLoadingPuzzles(false);
-        setPuzzlePage(0);
-        setHasMorePuzzles(false);
-        setIsFetchingMorePuzzles(false);
-      }
-    }
+  const [trackedUsername, setTrackedUsername] = useState<{ value?: string } | null>(null);
+  if (!trackedUsername || trackedUsername.value !== activeUsername) {
+    setTrackedUsername({ value: activeUsername });
+    if (!activeUsername) clearQueue();
   }
+
+  const onWeaknessCountChangeRef = React.useRef(onWeaknessCountChange);
+  React.useLayoutEffect(() => {
+    onWeaknessCountChangeRef.current = onWeaknessCountChange;
+  });
+
+  const loadPage = React.useCallback(
+    (page: number) =>
+      fetchPuzzles(activeAccountId || activeUsername || '', 'CHESS_COM', 'BOTH', DEFAULT_EVAL_LOSS_THRESHOLD, PUZZLE_MIN_MISTAKES, 10, page),
+    [activeAccountId, activeUsername]
+  );
 
   React.useEffect(() => {
     if (!activeUsername) {
@@ -1056,35 +1044,20 @@ export function PracticePuzzlesView({
       setHasMorePuzzles(true);
       setIsFetchingMorePuzzles(false);
       try {
-        const data = await fetchPuzzles(
-          activeAccountId || activeUsername!,
-          'CHESS_COM',
-          puzzleColorFilter,
-          minEvalLoss,
-          minMistakeCount,
-          10,
-          0
-        );
-
+        const data = await loadPage(0);
         if (seq !== puzzleLoadSeqRef.current) return;
 
         if (data && data.length > 0) {
-          setPuzzlesList(data);
-          const savedId =
-            typeof window !== 'undefined' ? localStorage.getItem('chessecho_puzzle_id') : null;
-          const foundIdx = savedId ? data.findIndex((p) => p.puzzleId === savedId) : -1;
-          const targetIdx = foundIdx !== -1 ? foundIdx : 0;
-          const targetPuzzle = data[targetIdx];
-
-          setCurrentPuzzleIndex(targetIdx);
-          setActivePuzzle(targetPuzzle);
+          const withIds = data.map((p) => ({ ...p, positionId: p.positionId ?? p.puzzleId }));
+          setPuzzlesList(withIds);
+          const savedId = localStorage.getItem('chessecho_puzzle_id');
+          const index = Math.max(0, withIds.findIndex((p) => p.puzzleId === savedId));
+          openQueued(withIds[index], index);
           setLoadedPuzzleContext(puzzleContextKey);
-          resetPuzzleInteractionStateRef.current?.(targetPuzzle);
           onWeaknessCountChangeRef.current?.(data.length);
         } else {
           setPuzzlesList([]);
-          setActivePuzzle(null);
-          setCurrentPuzzleIndex(0);
+          setQueued(null);
           onWeaknessCountChangeRef.current?.(0);
         }
       } catch (err) {
@@ -1092,10 +1065,7 @@ export function PracticePuzzlesView({
         console.error('Failed to load puzzles from backend API:', err);
         setPuzzleLoadError(true);
         setPuzzlesList([]);
-        setActivePuzzle(null);
-        setFeedback({ status: 'IDLE' });
-        setMoveHistory([]);
-        setHintSquare(undefined);
+        setQueued(null);
         setHasMorePuzzles(false);
       } finally {
         if (seq === puzzleLoadSeqRef.current) {
@@ -1107,483 +1077,89 @@ export function PracticePuzzlesView({
     return () => {
       requestSequence.current++;
     };
-  }, [
-    activeUsername,
-    activeAccountId,
-    puzzleColorFilter,
-    minEvalLoss,
-    minMistakeCount,
-    puzzleReloadToken,
-    puzzleContextKey,
-    sessionGatePromise,
-  ]);
+  }, [activeUsername, puzzleReloadToken, puzzleContextKey, sessionGatePromise, loadPage, openQueued]);
 
   const handleRetryPuzzleLoad = () => {
     invalidatePuzzleRequests();
     setPuzzleReloadToken((token) => token + 1);
   };
 
-  const handleApplyPuzzleSettings = async () => {
-    if (!activeUsername) return;
-    const seq = ++puzzleLoadSeqRef.current;
-    setIsLoadingPuzzles(true);
-    setPuzzleLoadError(false);
-    setPuzzlePage(0);
-    setHasMorePuzzles(true);
-    setIsFetchingMorePuzzles(false);
+  const prefetch = async (nextIndex: number) => {
+    if (!activeUsername || !hasMorePuzzles || isFetchingMorePuzzles || nextIndex < puzzlesList.length - 2) return;
+    const seq = puzzleLoadSeqRef.current;
+    setIsFetchingMorePuzzles(true);
+    const nextPage = puzzlePage + 1;
     try {
-      const data = await fetchPuzzles(
-        activeAccountId || activeUsername,
-        'CHESS_COM',
-        puzzleColorFilter,
-        minEvalLoss,
-        minMistakeCount,
-        10,
-        0
-      );
-
+      const data = await loadPage(nextPage);
       if (seq !== puzzleLoadSeqRef.current) return;
-
       if (data && data.length > 0) {
-        setPuzzlesList(data);
-        const currentId =
-          activePuzzle?.puzzleId ||
-          (typeof window !== 'undefined' ? localStorage.getItem('chessecho_puzzle_id') : null);
-        const foundIdx = currentId ? data.findIndex((p) => p.puzzleId === currentId) : -1;
-        const targetIdx = foundIdx !== -1 ? foundIdx : 0;
-        const targetPuzzle = data[targetIdx];
-
-        setCurrentPuzzleIndex(targetIdx);
-        setActivePuzzle(targetPuzzle);
-        setLoadedPuzzleContext(puzzleContextKey);
-        resetPuzzleInteractionState(targetPuzzle);
-        lineExploration.resetExploration();
-        onWeaknessCountChange?.(data.length);
-      } else {
-        setPuzzlesList([]);
-        setActivePuzzle(null);
-        setFeedback({ status: 'IDLE' });
-        setMoveHistory([]);
-        setHintSquare(undefined);
-        setHasMorePuzzles(false);
-        if (typeof window !== 'undefined') {
-          localStorage.removeItem('chessecho_puzzle_id');
-        }
+        setPuzzlesList((prev) => {
+          const existingIds = new Set(prev.map((p) => p.puzzleId));
+          const newItems = data.filter((p) => !existingIds.has(p.puzzleId));
+          return [...prev, ...newItems.map((p) => ({ ...p, positionId: p.positionId ?? p.puzzleId }))];
+        });
+        setPuzzlePage(nextPage);
       }
+      if (!data || data.length < 10) setHasMorePuzzles(false);
     } catch (err) {
       if (seq !== puzzleLoadSeqRef.current) return;
-      console.error('Failed to apply puzzle settings:', err);
-      setPuzzleLoadError(true);
-      setPuzzlesList([]);
-      setActivePuzzle(null);
-      setFeedback({ status: 'IDLE' });
-      setMoveHistory([]);
-      setHintSquare(undefined);
-      setHasMorePuzzles(false);
+      console.error('Failed to prefetch next puzzle page:', err);
     } finally {
       if (seq === puzzleLoadSeqRef.current) {
-        setIsLoadingPuzzles(false);
+        setIsFetchingMorePuzzles(false);
       }
     }
   };
 
-  const handlePreviousPuzzle = () => {
-    if (puzzlesList.length === 0) return;
-    const prevIndex = (currentPuzzleIndex - 1 + puzzlesList.length) % puzzlesList.length;
-    const prevPuzzle = puzzlesList[prevIndex];
+  // Each position is a new set of controls, so focus is put back on the Prev / Next Puzzle button that was used.
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const focusTitleRef = React.useRef<string | null>(null);
+  React.useLayoutEffect(() => {
+    const title = focusTitleRef.current;
+    if (!title) return;
+    focusTitleRef.current = null;
+    containerRef.current?.querySelector<HTMLElement>(`button[title="${title}"]`)?.focus();
+  }, [shown?.key]);
 
-    setCurrentPuzzleIndex(prevIndex);
-    setActivePuzzle(prevPuzzle);
-    resetPuzzleInteractionState(prevPuzzle);
-    lineExploration.resetExploration();
-    if (typeof window !== 'undefined' && prevPuzzle) {
-      localStorage.setItem('chessecho_puzzle_id', prevPuzzle.puzzleId);
+  /** Prev / Next Puzzle, in the queue or in a list another page handed over. */
+  const step = (delta: -1 | 1) => {
+    focusTitleRef.current = document.activeElement?.getAttribute('title') ?? null;
+    const list = oneOff ? oneOff.list : puzzlesList;
+    const from = oneOff ?? queued;
+    if (!from || list.length === 0) return;
+    const index = (from.index + delta + list.length) % list.length;
+    localStorage.setItem('chessecho_puzzle_id', list[index].puzzleId);
+    if (oneOff) {
+      setOneOff({ ...oneOff, key: nextKey('practice'), index, puzzle: list[index], sanHistory: undefined, historyStartFen: undefined });
+      return;
     }
+    openQueued(list[index], index);
+    if (delta > 0) void prefetch(index);
   };
 
-  const handleNextPuzzle = async () => {
-    if (puzzlesList.length === 0) return;
-    const nextIndex = (currentPuzzleIndex + 1) % puzzlesList.length;
-    const nextPuzzle = puzzlesList[nextIndex];
-
-    setCurrentPuzzleIndex(nextIndex);
-    setActivePuzzle(nextPuzzle);
-    resetPuzzleInteractionState(nextPuzzle);
-    lineExploration.resetExploration();
-    if (typeof window !== 'undefined' && nextPuzzle) {
-      localStorage.setItem('chessecho_puzzle_id', nextPuzzle.puzzleId);
-    }
-
-    if (
-      activeUsername &&
-      hasMorePuzzles &&
-      !isFetchingMorePuzzles &&
-      nextIndex >= puzzlesList.length - 2
-    ) {
-      const seq = puzzleLoadSeqRef.current;
-      setIsFetchingMorePuzzles(true);
-      const nextPage = puzzlePage + 1;
-      try {
-        const data = await fetchPuzzles(
-          activeAccountId || activeUsername,
-          'CHESS_COM',
-          puzzleColorFilter,
-          minEvalLoss,
-          minMistakeCount,
-          10,
-          nextPage
-        );
-
-        if (seq !== puzzleLoadSeqRef.current) return;
-
-        if (data && data.length > 0) {
-          setPuzzlesList((prev) => {
-            const existingIds = new Set(prev.map((p) => p.puzzleId));
-            const newItems = data.filter((p) => !existingIds.has(p.puzzleId));
-            return [...prev, ...newItems];
-          });
-          setPuzzlePage(nextPage);
-          if (data.length < 10) {
-            setHasMorePuzzles(false);
-          }
-        } else {
-          setHasMorePuzzles(false);
-        }
-      } catch (err) {
-        if (seq !== puzzleLoadSeqRef.current) return;
-        console.error('Failed to prefetch next puzzle page:', err);
-      } finally {
-        if (seq === puzzleLoadSeqRef.current) {
-          setIsFetchingMorePuzzles(false);
-        }
-      }
-    }
+  const findSimilar = (fen: string) => {
+    setParked(oneOff);
+    setOneOff(null);
+    onFindSimilar?.(fen);
   };
 
-  const handleBoardUndo = () => {
-    evaluationRequestIdRef.current += 1;
-    setIsEvaluatingMove(false);
-    lineExploration.handleUndo();
-    if (lineExploration.isExplorationActive) return;
-
-    const prevIndex = Math.max(0, historyIndex - 1);
-    setHistoryIndex(prevIndex);
-    setCurrentEvalCp(evalHistory[prevIndex] ?? (activePuzzle?.evalCp ?? 35));
-    const prevFeedback = feedbackHistory[prevIndex];
-    setFeedback(prevFeedback ?? { status: 'IDLE' });
-    setIsEvalUnknown(prevIndex === 0 && activePuzzle?.evalCp === undefined);
-  };
-
-  const handleBoardRedo = () => {
-    lineExploration.handleRedo();
-    if (lineExploration.isExplorationActive) return;
-
-    if (historyIndex < evalHistory.length - 1) {
-      const nextIndex = historyIndex + 1;
-      setHistoryIndex(nextIndex);
-      setCurrentEvalCp(evalHistory[nextIndex]);
-      const nextFeedback = feedbackHistory[nextIndex];
-      setFeedback(nextFeedback ?? { status: 'IDLE' });
-    }
-  };
-
-  const handleBoardReset = () => {
-    evaluationRequestIdRef.current += 1;
-    setIsEvaluatingMove(false);
-    lineExploration.resetExploration();
-    setHistoryIndex(0);
-    setCurrentEvalCp(evalHistory[0] ?? (activePuzzle?.evalCp ?? 35));
-    const firstFeedback = feedbackHistory[0];
-    setFeedback(firstFeedback ?? { status: 'IDLE' });
-    setIsEvalUnknown(activePuzzle?.evalCp === undefined);
-    if (activePuzzle?.source === 'long-decision' && timerMode === 'STOPWATCH') {
-      if (timerRef.current instanceof StopwatchTimer) {
-        timerRef.current.reset();
-        timerRef.current.startNewAttempt();
-        timerRef.current.start();
-      }
-      setTimerElapsedMs(0);
-      setTimerExpired(false);
-    }
-  };
-
-  const handleMoveAttempt = (
-    moveSan: string,
-    isCorrect: boolean,
-    isHistoricalMistake: boolean,
-    historicalInfo?: { timesPlayed: number; averageLoss: number },
-    isInitialDecision: boolean = true
-  ) => {
-    if (!activePuzzle) return;
-    if (isInitialDecision && weaknessBacked && Boolean(activePuzzle.targetMove)) {
-      if (!puzzleContextReady) return;
-      void puzzleAttempts.submit(moveSan, isCorrect);
-    }
-    setMoveHistory((prev) => [...prev, moveSan]);
-    setHintSquare(undefined);
-
-    const startCp = activePuzzle.evalCp ?? 35;
-
-    if (isInitialDecision) {
-      if (!activePuzzle.targetMove) {
-        const preFen = activePuzzle.fen;
-        const attemptElapsed = getAuthoritativeTimerElapsed(
-          timerRef.current,
-          timerAllowedMs,
-          timerElapsedMs,
-          false
-        );
-        setTimerElapsedMs(attemptElapsed);
-        evaluationRequestIdRef.current += 1;
-        const reqId = evaluationRequestIdRef.current;
-
-        const runEvaluation = () => {
-          setIsEvaluatingMove(true);
-          setFeedback({
-            status: 'EVALUATING',
-            lastMove: moveSan,
-            attemptElapsedMs: attemptElapsed,
-          });
-
-          void evaluateMove(preFen, moveSan)
-            .then((evalResult) => {
-              if (
-                reqId !== evaluationRequestIdRef.current ||
-                !activePuzzleRef.current ||
-                activePuzzleRef.current.fen !== preFen
-              ) {
-                return;
-              }
-              setIsEvaluatingMove(false);
-              if (!evalResult) {
-                setFeedback({
-                  status: 'EVALUATION_ERROR',
-                  lastMove: moveSan,
-                  errorMessage: 'Evaluation service returned an empty response.',
-                  attemptElapsedMs: attemptElapsed,
-                  onRetry: runEvaluation,
-                });
-                return;
-              }
-
-              const acceptable = evalResult.acceptable;
-              const isBest = moveSan === evalResult.bestMove;
-              const evalCp = evalResult.evalCp ?? startCp;
-
-              if (isInitialDecision && weaknessBacked && puzzleContextReady) {
-                void puzzleAttempts.submit(moveSan, acceptable);
-              }
-
-              if (acceptable) {
-                const finalElapsed = timerRef.current instanceof StopwatchTimer
-                  ? timerRef.current.stop()
-                  : (timerRef.current instanceof CountdownTimer
-                      ? (timerAllowedMs - timerRef.current.pause())
-                      : attemptElapsed);
-                setTimerElapsedMs(finalElapsed);
-                setActivePuzzle((prev) => {
-                  if (!prev) return null;
-                  const newAcceptable = prev.acceptableMoves.filter((m) => m.move !== moveSan);
-                  if (!isBest) {
-                    newAcceptable.push({ move: moveSan, evalLoss: evalResult.evalLoss });
-                  }
-                  return {
-                    ...prev,
-                    targetMove: evalResult.bestMove,
-                    acceptableMoves: newAcceptable,
-                  };
-                });
-                const nextFeedback: PuzzleFeedbackState = {
-                  status: 'CORRECT',
-                  lastMove: moveSan,
-                  evalLoss: evalResult.evalLoss,
-                  attemptElapsedMs: finalElapsed,
-                };
-                setFeedback(nextFeedback);
-                setCurrentEvalCp(evalCp);
-                setIsEvalUnknown(evalResult.evalCp == null && activePuzzle.evalCp === undefined);
-                setEvalHistory((prev) => [...prev.slice(0, historyIndex + 1), evalCp]);
-                setFeedbackHistory((prev) => [...prev.slice(0, historyIndex + 1), nextFeedback]);
-                setHistoryIndex((prev) => prev + 1);
-                if (isBest) {
-                  soundService.playSound('completion');
-                } else {
-                  soundService.playSound('correct');
-                }
-              } else {
-                // Roll back board to preMoveFen and remove move from history
-                setBoardResetTrigger((prev) => prev + 1);
-                setMoveHistory((prev) => prev.slice(0, -1));
-                const currentElapsed = timerRef.current instanceof StopwatchTimer
-                  ? timerRef.current.getElapsed()
-                  : attemptElapsed;
-                const nextFeedback: PuzzleFeedbackState = {
-                  status: 'INCORRECT',
-                  lastMove: moveSan,
-                  evalLoss: evalResult.evalLoss,
-                  historicalInfo: { timesPlayed: 1, averageLoss: evalResult.evalLoss },
-                  attemptElapsedMs: currentElapsed,
-                };
-                setFeedback(nextFeedback);
-                soundService.playSound('incorrect');
-              }
-            })
-            .catch((err: unknown) => {
-              if (
-                reqId !== evaluationRequestIdRef.current ||
-                !activePuzzleRef.current ||
-                activePuzzleRef.current.fen !== preFen
-              ) {
-                return;
-              }
-              setIsEvaluatingMove(false);
-              const errorMsg =
-                err instanceof Error ? err.message : 'Evaluation service network error';
-              setFeedback({
-                status: 'EVALUATION_ERROR',
-                lastMove: moveSan,
-                errorMessage: errorMsg,
-                attemptElapsedMs: attemptElapsed,
-                onRetry: runEvaluation,
-              });
-            });
-        };
-
-        runEvaluation();
-        return;
-      }
-
-      let calculatedEval = startCp;
-      // Every branch below derives from startCp, so an unknown start stays unknown.
-      let moveHasEngineData = activePuzzle.evalCp !== undefined;
-      const acceptableMatch = activePuzzle.acceptableMoves.find((m) => m.move === moveSan);
-
-      if (moveSan === activePuzzle.targetMove) {
-        calculatedEval = startCp;
-      } else if (acceptableMatch) {
-        const lossCp = Math.round(acceptableMatch.evalLoss * 100);
-        calculatedEval =
-          activePuzzle.playerColor === 'BLACK' ? startCp + lossCp : startCp - lossCp;
-      } else if (isHistoricalMistake && historicalInfo) {
-        const lossCp = Math.round(historicalInfo.averageLoss * 100);
-        calculatedEval =
-          activePuzzle.playerColor === 'BLACK' ? startCp + lossCp : startCp - lossCp;
-      } else {
-        moveHasEngineData = false;
-        calculatedEval = currentEvalCp;
-      }
-
-      let newFeedbackState: PuzzleFeedbackState = { status: 'IDLE' };
-
-      if (isCorrect) {
-        newFeedbackState = {
-          status: 'CORRECT',
-          lastMove: moveSan,
-          attemptElapsedMs: timerElapsedMs,
-        };
-        if (timerMode && !timerExpired && weaknessBacked) {
-          void submitTimerAttempt('SUBMITTED');
-        }
-      } else if (isHistoricalMistake) {
-        newFeedbackState = {
-          status: 'HISTORICAL_MISTAKE',
-          lastMove: moveSan,
-          historicalInfo,
-          attemptElapsedMs: timerElapsedMs,
-        };
-      } else {
-        newFeedbackState = {
-          status: 'INCORRECT',
-          lastMove: moveSan,
-          attemptElapsedMs: timerElapsedMs,
-        };
-      }
-
-      const trimmedEvalHist = evalHistory.slice(0, historyIndex + 1);
-      const trimmedFeedHist = feedbackHistory.slice(0, historyIndex + 1);
-
-      trimmedEvalHist.push(calculatedEval);
-      trimmedFeedHist.push(newFeedbackState);
-
-      setEvalHistory(trimmedEvalHist);
-      setFeedbackHistory(trimmedFeedHist);
-      setHistoryIndex(trimmedEvalHist.length - 1);
-
-      setCurrentEvalCp(calculatedEval);
-      setIsEvalUnknown(!moveHasEngineData);
-      setFeedback(newFeedbackState);
-    } else {
-      const trimmedEvalHist = evalHistory.slice(0, historyIndex + 1);
-      const trimmedFeedHist = feedbackHistory.slice(0, historyIndex + 1);
-
-      trimmedEvalHist.push(currentEvalCp);
-      trimmedFeedHist.push(feedback);
-
-      setEvalHistory(trimmedEvalHist);
-      setFeedbackHistory(trimmedFeedHist);
-      setHistoryIndex(trimmedEvalHist.length - 1);
-    }
-  };
-
-  // Single label for where "back"/"return" leads, shared by the header and the completion card.
-  // Without return context, "back" would only reload this route; Browse Puzzles covers it (#834).
-  const originatingTabLabel = activeOriginatingTab ? RETURN_TAB_LABELS[activeOriginatingTab] : null;
-  const returnDestinationLabel: string | null =
-    originatingTabLabel ??
-    (hasLongDecisionReturnContext
-      ? 'Decision Timing'
-      : hasSimilarPositionsReturnContext
-      ? 'Similar Positions'
-      : hasGameAnalysisReturnContext
-      ? 'Game Analysis'
-      : null);
-  // handleExitExplorationInternal resets the board in place for these sources rather than
-  // navigating away, so a "Return to …" label would be wrong there.
-  const exitResetsInPlace =
-    activePuzzle?.source === 'weakness' || activePuzzle?.source === 'puzzle' || !activePuzzle?.source;
-  const completionReturnLabel = exitResetsInPlace ? null : returnDestinationLabel;
-
-  // Issue 841: one retry path for every position source. Precomputed wrong moves stay on the
-  // board and on-demand ones already snapped back; both end at the decision position with IDLE
-  // feedback. Timers keep running so Decision Timing measures the full practice time.
-  const handleRetryPuzzle = () => {
-    evaluationRequestIdRef.current += 1;
-    setIsEvaluatingMove(false);
-    setBoardResetTrigger((prev) => prev + 1);
-    setMoveHistory([]);
-    setHintSquare(undefined);
-    setHistoryIndex(0);
-    setEvalHistory((prev) => prev.slice(0, 1));
-    setFeedbackHistory((prev) => prev.slice(0, 1));
-    setCurrentEvalCp(evalHistory[0] ?? (activePuzzle?.evalCp ?? 35));
-    setIsEvalUnknown(activePuzzle?.evalCp === undefined);
-    setFeedback({ status: 'IDLE' });
-  };
-
-  const puzzleBoardOrientation: 'white' | 'black' =
-    (activePuzzle?.playerColor === 'WHITE') !== isBoardFlipped ? 'white' : 'black';
-
-  const isPuzzleBoardUnsettled =
-    lineExploration.continuation.loading ||
-    !!lineExploration.requestedContinuationFen ||
-    !!lineExploration.pendingContinuationCandidate ||
-    !!lineExploration.alternativeContinuationToApply ||
-    lineExploration.isMoveEvaluationPending;
-
-  const handleEnterBlindfold = () => {
-    if (!activePuzzle || activePuzzle.source === 'supplied' || isPuzzleBoardUnsettled) return;
-    blindfold.start(currentBoardFen || activePuzzle.fen, activePuzzle.playerColor);
-  };
+  let queueStatus: 'loading' | 'error' | 'empty' | null = null;
+  if (isLoadingPuzzles) queueStatus = 'loading';
+  else if (puzzleLoadError) queueStatus = 'error';
+  else if (!queued) queueStatus = 'empty';
+  // One list, keyed, so a position keeps its state while it moves between being open and set aside.
+  const sessions: Opened[] = [queued, oneOff, parked].filter((item): item is Opened => item !== null);
 
   return (
     <div
+      ref={containerRef}
       hidden={hidden}
       className={`flex-1 flex flex-col justify-start min-h-0 ${
         hidden ? 'hidden' : ''
       }`}
     >
       <div className="flex-1 flex flex-col justify-start min-h-0">
-        {isLoadingPuzzles ? (
+        {!oneOff && queueStatus === 'loading' && (
           <div className="flex-1 flex items-center justify-center py-16">
             <div className="flex items-center space-x-3 text-primary bg-surface-container-low px-5 py-3 rounded-2xl border border-outline-variant shadow-lg">
               <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
@@ -1592,7 +1168,8 @@ export function PracticePuzzlesView({
               </span>
             </div>
           </div>
-        ) : puzzleLoadError ? (
+        )}
+        {!oneOff && queueStatus === 'error' && (
           <div className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-2xl border border-error/30 shadow-xl">
             <div className="w-14 h-14 rounded-2xl bg-error-container/20 border border-error/40 flex items-center justify-center mx-auto text-error">
               <span className="text-page font-bold">!</span>
@@ -1610,472 +1187,65 @@ export function PracticePuzzlesView({
               <span>Retry</span>
             </button>
           </div>
-        ) : !activePuzzle && puzzlesList.length === 0 ? (
-          <div className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-2xl border border-outline-variant shadow-xl">
-            <div className="w-14 h-14 rounded-2xl bg-surface-container-lowest border border-outline-variant flex items-center justify-center mx-auto text-primary">
-              <span className="text-page font-bold">♟</span>
-            </div>
-            <div>
-              <h3 className="text-section font-bold text-on-surface">No Practice Puzzles Available</h3>
-              <p className="text-caption text-on-surface-variant mt-1">
-                {!activeUsername
-                  ? 'Import your games using the Import Games tab to detect your opening habits and build your custom puzzle set.'
-                  : `No weakness positions detected yet for ${activeUsername}. Import more games or adjust search criteria.`}
-              </p>
-            </div>
-            <button
-              onClick={() => onNavigateTab('import')}
-              className="px-5 py-2.5 bg-primary-container hover:bg-primary text-on-primary-container font-bold text-caption rounded-xl transition shadow-lg cursor-pointer"
-            >
-              Import Your Games Now
-            </button>
-          </div>
-        ) : viewMode === 'discovery' ? (
-          <div className="space-y-4 py-2 pb-8">
-            {/* Discovery Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant pb-4">
-              <div className="space-y-1">
-                <h2 className="text-section md:text-page font-bold text-on-surface tracking-tight flex items-center gap-2">
-                  <Swords className="w-6 h-6 text-primary" />
-                  <span>Practice Puzzles</span>
-                </h2>
-                <p className="text-caption text-on-surface-variant max-w-2xl leading-relaxed">
-                  Strengthen your play by solving recurring mistake positions detected from your imported games.
-                </p>
-              </div>
-
-              {/* Actions & Loaded Counter & View Switcher */}
-              <div className="flex items-center space-x-3 shrink-0 self-end sm:self-center">
-                {puzzlesList.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => handleStartPractice()}
-                    className="px-3.5 py-1.5 bg-primary-container hover:bg-primary text-on-primary-container font-bold text-caption rounded-lg transition shadow-md flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Swords className="w-3.5 h-3.5" />
-                    <span>Start Practice</span>
-                  </button>
-                )}
-                <div className="px-2.5 py-1 rounded bg-surface-container border border-outline-variant text-caption">
-                  <span className="text-outline">Loaded: </span>
-                  <strong className="text-primary">{puzzlesList.length}</strong>
-                  <span className="text-outline text-caption"> puzzles</span>
-                </div>
-
-                <div className="flex items-center bg-surface-container-lowest p-0.5 rounded border border-outline-variant">
-                  <button
-                    type="button"
-                    onClick={() => setCatalogViewMode('grid')}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded text-caption transition cursor-pointer ${
-                      catalogViewMode === 'grid'
-                        ? 'bg-surface-container text-primary font-semibold'
-                        : 'text-outline hover:text-on-surface'
-                    }`}
-                  >
-                    <LayoutGrid className="w-3.5 h-3.5" />
-                    <span>Grid</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCatalogViewMode('list')}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded text-caption transition cursor-pointer ${
-                      catalogViewMode === 'list'
-                        ? 'bg-surface-container text-primary font-semibold'
-                        : 'text-outline hover:text-on-surface'
-                    }`}
-                  >
-                    <List className="w-3.5 h-3.5" />
-                    <span>List</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Inline Filter Toolbar */}
-            <div className="bg-surface-container-low border border-outline-variant rounded-xl p-3.5 space-y-2.5 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <div className="flex items-center space-x-1.5 text-caption font-semibold text-outline mr-1">
-                    <Filter className="w-3.5 h-3.5" />
-                    <span>Filters:</span>
-                  </div>
-
-                  {/* Color Filter Segment */}
-                  <div className="flex bg-surface-container-lowest p-0.5 rounded-lg border border-outline-variant text-caption">
-                    <button
-                      type="button"
-                      onClick={() => handleColorFilterChange('BOTH')}
-                      className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
-                        puzzleColorFilter === 'BOTH'
-                          ? 'bg-surface-container text-primary border border-outline-variant'
-                          : 'text-on-surface-variant hover:text-on-surface'
-                      }`}
-                    >
-                      Both Sides
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleColorFilterChange('WHITE')}
-                      className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
-                        puzzleColorFilter === 'WHITE'
-                          ? 'bg-surface-container text-primary border border-outline-variant'
-                          : 'text-on-surface-variant hover:text-on-surface'
-                      }`}
-                    >
-                      White
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleColorFilterChange('BLACK')}
-                      className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
-                        puzzleColorFilter === 'BLACK'
-                          ? 'bg-surface-container text-primary border border-outline-variant'
-                          : 'text-on-surface-variant hover:text-on-surface'
-                      }`}
-                    >
-                      Black
-                    </button>
-                  </div>
-
-                  {/* Shared Mistake Threshold Filter */}
-                  <div className="relative">
-                    <select
-                      aria-label="Filter by Threshold"
-                      value={minEvalLoss}
-                      onChange={(e) => handleMinEvalLossChange(Number(e.target.value))}
-                      className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-lg pl-2.5 pr-7 py-1 text-caption text-on-surface cursor-pointer outline-none"
-                    >
-                      {EVALUATION_LOSS_THRESHOLD_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                    <SlidersHorizontal className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-outline w-3.5 h-3.5" />
-                  </div>
-
-                  {/* Min Mistakes Filter */}
-                  <div className="relative">
-                    <select
-                      aria-label="Filter by Min Mistakes"
-                      value={minMistakeCount}
-                      onChange={(e) => handleMinMistakeCountChange(Number(e.target.value))}
-                      className="appearance-none bg-surface-container hover:bg-surface-container-high border border-outline-variant rounded-lg pl-2.5 pr-7 py-1 text-caption text-on-surface cursor-pointer outline-none"
-                    >
-                      <option value={1}>Min Mistakes: 1 (All)</option>
-                      <option value={3}>Min Mistakes: 3 (Habits only)</option>
-                      <option value={5}>Min Mistakes: 5+ (Frequent)</option>
-                    </select>
-                    <Repeat className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-outline w-3.5 h-3.5" />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Puzzle Cards Grid / List */}
-            <div className={catalogViewMode === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 pt-2' : 'space-y-4 pt-2'}>
-              {puzzlesList.map((puzzle, idx) => (
-                <PositionCard
-                  key={puzzle.puzzleId}
-                  board={
-                    <ChessBoardView
-                      fen={puzzle.fen}
-                      boardOrientation={puzzle.playerColor === 'WHITE' ? 'white' : 'black'}
-                    />
-                  }
-                  title={
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-on-surface text-body truncate">
-                        {puzzle.openingTitle || `Puzzle #${idx + 1}`}
-                      </span>
-                      <span className={`px-2 py-0.5 rounded text-caption font-bold uppercase tracking-wider shrink-0 ${
-                        puzzle.playerColor === 'WHITE'
-                          ? 'bg-surface-container-high text-on-surface border border-outline-variant'
-                          : 'bg-surface-container-highest text-primary border border-outline-variant'
-                      }`}>
-                        {puzzle.playerColor}
-                      </span>
-                    </div>
-                  }
-                  metadata={
-                    <div className="flex flex-wrap items-center gap-2 text-caption">
-                      {isWeaknessBacked(puzzle) && puzzle.mistakeCount != null && (
-                        <span className="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant border border-outline-variant text-caption">
-                          {puzzle.mistakeCount} {puzzle.mistakeCount === 1 ? 'mistake' : 'mistakes'}
-                        </span>
-                      )}
-                      {isWeaknessBacked(puzzle) && puzzle.timesReached != null && (
-                        <span className="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant border border-outline-variant text-caption">
-                          {puzzle.timesReached} {puzzle.timesReached === 1 ? 'time' : 'times'} reached
-                        </span>
-                      )}
-                    </div>
-                  }
-                  actions={
-                    <div className="flex items-center justify-between w-full">
-                      <button
-                        type="button"
-                        onClick={() => handleStartPractice(puzzle, idx)}
-                        className="px-3 py-1.5 bg-primary-container hover:bg-primary text-on-primary-container font-bold text-caption rounded-lg transition shadow-md flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Swords className="w-3.5 h-3.5" />
-                        <span>Practice Puzzle</span>
-                      </button>
-                      {puzzle.gameUrls && puzzle.gameUrls.length > 0 && (
-                        <span className="text-caption text-outline">
-                          {puzzle.gameUrls.length} {puzzle.gameUrls.length === 1 ? 'game' : 'games'}
-                        </span>
-                      )}
-                    </div>
-                  }
-                />
-              ))}
-            </div>
-          </div>
-        ) : !activePuzzle ? (
-          <div className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-2xl border border-outline-variant shadow-xl">
-            <div className="w-14 h-14 rounded-2xl bg-surface-container-lowest border border-outline-variant flex items-center justify-center mx-auto text-primary">
-              <span className="text-page font-bold">♟</span>
-            </div>
-            <div>
-              <h3 className="text-section font-bold text-on-surface">No Practice Puzzles Available</h3>
-              <p className="text-caption text-on-surface-variant mt-1">
-                {!activeUsername
-                  ? 'Import your games using the Import Games tab to detect your opening habits and build your custom puzzle set.'
-                  : `No weakness positions detected yet for ${activeUsername}. Import more games or adjust search criteria.`}
-              </p>
-            </div>
-            <button
-              onClick={() => onNavigateTab('import')}
-              className="px-5 py-2.5 bg-primary-container hover:bg-primary text-on-primary-container font-bold text-caption rounded-xl transition shadow-lg cursor-pointer"
-            >
-              Import Your Games Now
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-col w-full">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-outline-variant w-full mb-4">
-              <div className="flex flex-wrap items-center gap-2">
-                {returnDestinationLabel && (
-                  <button
-                    type="button"
-                    onClick={handleExitPractice}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container hover:bg-surface-container-high text-caption text-on-surface transition cursor-pointer"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5 text-primary" />
-                    <span>{`Back to ${returnDestinationLabel}`}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setViewMode('discovery')}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low hover:bg-surface-container text-caption text-outline hover:text-on-surface transition cursor-pointer"
-                >
-                  <List className="w-3.5 h-3.5 text-primary" />
-                  <span>Browse Puzzles</span>
-                </button>
-                <span className="hidden sm:inline text-outline-variant">|</span>
-                <div className="text-caption text-on-surface-variant flex items-center gap-1.5">
-                  <span>Training Workspace</span>
-                  <span>/</span>
-                  <span className="text-primary font-semibold">Weakness Drill</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-3 text-caption text-outline">
-                <span className="px-2.5 py-0.5 rounded-full bg-surface-container border border-outline-variant text-primary font-bold">
-                  {`Puzzle ${currentPuzzleIndex + 1} of ${puzzlesList.length}`}
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 w-full items-start">
-              {/* Left Eval Bar & Center Interactive Chessboard */}
-              <div data-testid="practice-board-column" className="lg:col-span-8 2xl:col-span-9 flex flex-col items-center">
-                <div className="flex items-start justify-center gap-3 w-full">
-                  <div className="hidden sm:flex flex-col items-center pt-1 shrink-0">
-                    <span className="text-caption font-bold text-on-surface-variant mb-1.5 uppercase tracking-wider">
-                      Eval
-                    </span>
-                    <EvalBar
-                      evalCp={
-                        lineExploration.isExplorationActive
-                          ? currentEvalCp
-                          : toWhitePerspective(currentEvalCp, activePuzzle?.playerColor ?? 'WHITE')
-                      }
-                      isExploring={!lineExploration.isExplorationActive && historyIndex > 1}
-                      isUnknown={isEvalUnknown}
-                    />
-                  </div>
-
-                  <div
-                    data-testid="practice-board-area"
-                    data-puzzle-id={activePuzzle?.puzzleId}
-                    data-puzzle-source={activePuzzle?.source}
-                    data-target-move={activePuzzle?.targetMove}
-                    data-board-fen={currentBoardFen || activePuzzle?.fen}
-                    data-feedback-status={feedback.status}
-                    className="w-full max-w-[680px] shrink-0 flex flex-col space-y-2.5"
-                  >
-                    <ChessBoardArea
-                      key={`${!isWeaknessPlaylist ? activePuzzle.puzzleId : 'puzzle-board'}-${boardInstanceKey}`}
-                      puzzleId={`${activePuzzle.puzzleId}-${currentPuzzleIndex}`}
-                      initialFen={activePuzzle.fen}
-                      initialBoardHistory={
-                        isWeaknessPlaylist ? boardHistorySnapshot : null
-                      }
-                      onBoardHistoryChange={handleBoardHistoryChange}
-                      initialMoveHistorySan={
-                        !isWeaknessPlaylist ? initialMoveHistorySan : undefined
-                      }
-                      initialMoveHistoryStartFen={
-                        !isWeaknessPlaylist ? initialMoveHistoryStartFen : undefined
-                      }
-                      showPuzzleControls={isWeaknessPlaylist}
-                      playerColor={activePuzzle.playerColor}
-                      blindfoldMode={isBlindfoldActive}
-                      boardOrientation={puzzleBoardOrientation}
-                      targetMove={activePuzzle.targetMove}
-                      acceptableMoves={activePuzzle.acceptableMoves}
-                      movesPlayed={activePuzzle.movesPlayed}
-                      onMoveAttempt={handleMoveAttempt}
-                      initialDecisionEnabled={
-                        !isEvaluatingMove && (!isWeaknessPlaylist || puzzleContextReady)
-                      }
-                      isMoveEvaluationPending={isEvaluatingMove || feedback.status === 'EVALUATION_ERROR'}
-                      isLocked={feedback.status === 'CORRECT' && !lineExploration.isExplorationActive}
-                      onPreviousPuzzle={handlePreviousPuzzle}
-                      onNextPuzzle={handleNextPuzzle}
-                      onUndo={handleBoardUndo}
-                      onRedo={handleBoardRedo}
-                      onReset={handleBoardReset}
-                      resetTrigger={boardResetTrigger}
-                      hintSquare={hintSquare}
-                      canHint={
-                        feedback.status !== 'CORRECT' &&
-                        (!lineExploration.isExplorationActive ||
-                          !!lineExploration.pendingContinuationCandidate?.move)
-                      }
-                      onFlipBoard={() => setIsBoardFlipped((prev) => !prev)}
-                      soundEnabled={soundEnabled}
-                      onToggleSound={handleToggleSound}
-                      onFenChange={setCurrentBoardFen}
-                      pendingContinuationCandidate={lineExploration.pendingContinuationCandidate}
-                      onContinuationApplied={lineExploration.handleContinuationApplied}
-                      isExplorationActive={lineExploration.isExplorationActive}
-                      onUnacceptableMove={lineExploration.handleUnacceptableMove}
-                      onUserExplorationMove={lineExploration.handleUserExplorationMove}
-                      onChessProbeExplorationMove={lineExploration.handleChessEchoExplorationMove}
-                      alternativeContinuationToApply={lineExploration.alternativeContinuationToApply}
-                      onAlternativeContinuationApplied={() =>
-                        lineExploration.setAlternativeContinuationToApply(null)
-                      }
-                      explorationPlayMode={lineExploration.explorationPlayMode}
-                      isChallengeComplete={lineExploration.challengeSubmission?.isComplete ?? false}
-                      onMoveEvaluationPendingChange={lineExploration.setIsMoveEvaluationPending}
-                    />
-                    {blindfold.state && (
-                      <BlindfoldBoardWrapper
-                        fen={blindfold.state.currentFen}
-                        isVisible={blindfold.state.isVisible}
-                        onReveal={blindfold.reveal}
-                        onHide={blindfold.hide}
-                        onToggleVisibility={blindfold.toggleVisibility}
-                        boardOrientation={puzzleBoardOrientation}
-                      />
-                    )}
-
-                    {/* Keyboard Shortcuts Micro-Bar */}
-                    <div className="flex flex-wrap items-center justify-between text-caption text-on-surface-variant/70 border-t border-outline-variant/60 pt-2 px-1">
-                      <span>&larr; Prev Move &bull; &rarr; Next Move &bull; X Flip &bull; &crarr; Next Puzzle</span>
-                      <span className="hidden sm:inline text-primary/80">&bull; Interactive analysis mode active</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Feedback & Settings Panel */}
-              <div data-testid="practice-sidebar-panel" className="lg:col-span-4 2xl:col-span-3 w-full space-y-4">
-              {blindfold.state ? (
-                <NotationExchangeUI
-                  state={blindfold.state}
-                  onPlayerMove={blindfold.submitPlayerMove}
-                  onReveal={blindfold.reveal}
-                  onHide={blindfold.hide}
-                  onToggleVisibility={blindfold.toggleVisibility}
-                  onReset={blindfold.reset}
-                  onExit={blindfold.exit}
-                />
-              ) : (
-                <PuzzleFeedbackPanel
-                  puzzle={activePuzzle}
-                  feedback={feedback}
-                  onPreviousPuzzle={handlePreviousPuzzle}
-                  onNextPuzzle={handleNextPuzzle}
-                  puzzleColorFilter={puzzleColorFilter}
-                  onColorFilterChange={handleColorFilterChange}
-                  showPuzzleSettings={showPuzzleSettings}
-                  onTogglePuzzleSettings={() => setShowPuzzleSettings((v) => !v)}
-                  minMistakeCount={minMistakeCount}
-                  onMinMistakeCountChange={handleMinMistakeCountChange}
-                  onApplySettings={handleApplyPuzzleSettings}
-                  isExplorationActive={lineExploration.isExplorationActive}
-                  explorationDecisionMove={lineExploration.explorationDecisionMove}
-                  onEnterExploration={lineExploration.handleEnterExploration}
-                  onExitExploration={lineExploration.handleExitExploration}
-                  onRetryPuzzle={handleRetryPuzzle}
-                  returnDestinationLabel={completionReturnLabel}
-                  onEnterBlindfold={
-                    isWeaknessPlaylist ? handleEnterBlindfold : undefined
-                  }
-                  isBlindfoldEntryDisabled={isPuzzleBoardUnsettled}
-                  explorationPlayMode={lineExploration.explorationPlayMode}
-                  onExplorationPlayModeChange={lineExploration.handleExplorationPlayModeChange}
-                  sideToMove={lineExploration.sideToMove}
-                  continuationCandidate={lineExploration.continuation.selectedCandidate}
-                  isContinuationLoading={
-                    lineExploration.continuation.loading ||
-                    !!lineExploration.requestedContinuationFen
-                  }
-                  unacceptableMoveMessage={lineExploration.unacceptableMoveMessage}
-                  explorationFeedback={lineExploration.explorationFeedback}
-                  lastContinuationCandidates={lineExploration.lastContinuationCandidates}
-                  onAlternativeSelected={lineExploration.handleAlternativeSelected}
-                  challengeCandidates={lineExploration.challengeCandidates}
-                  challengeSubmission={lineExploration.challengeSubmission}
-                  challengeInput={lineExploration.challengeInput}
-                  onChallengeInputChange={lineExploration.onChallengeInputChange}
-                  onChallengeSubmit={lineExploration.onChallengeSubmit}
-                  challengeFeedback={lineExploration.challengeFeedback}
-                  isChallengeLoading={lineExploration.isChallengeLoading}
-                  onChallengeCandidateSelect={lineExploration.onChallengeCandidateSelect}
-                  activeChallengeCandidate={lineExploration.activeChallengeCandidate}
-                  challengeBranches={lineExploration.challengeBranches}
-                  onFinishChallenge={lineExploration.handleExitExploration}
-                  calculationInput={lineExploration.calculationInput}
-                  onCalculationInputChange={lineExploration.onCalculationInputChange}
-                  onCalculationSubmit={lineExploration.onCalculationSubmit}
-                  calculationFeedback={lineExploration.calculationFeedback}
-                  isCalculationLoading={lineExploration.isCalculationLoading}
-                  onCalculationBack={lineExploration.onCalculationBack}
-                  onBackToCandidates={lineExploration.onBackToCandidates}
-                  timerMode={timerMode}
-                  timerElapsedMs={timerElapsedMs}
-                  timerAllowedMs={timerAllowedMs}
-                  timerExpired={timerExpired}
-                  timerSubmissionError={timerSubmissionError}
-                  attemptCountState={puzzleAttempts.state}
-                  attemptRecording={puzzleAttempts.recording}
-                  pendingAttempts={puzzleAttempts.pending}
-                  onRetryAttempt={puzzleAttempts.retry}
-                  onReloadAttemptCount={puzzleAttempts.reload}
-                  onTimerModeChange={setTimerMode}
-                  onTimerAllowedMsChange={setTimerAllowedMs}
-                />
-              )}
-            </div>
-          </div>
-        </div>
         )}
+        {!oneOff && queueStatus === 'empty' && (
+          <div className="py-16 text-center space-y-4 max-w-lg mx-auto bg-surface-container-low p-8 rounded-2xl border border-outline-variant shadow-xl">
+            <div className="w-14 h-14 rounded-2xl bg-surface-container-lowest border border-outline-variant flex items-center justify-center mx-auto text-primary">
+              <span className="text-page font-bold">♟</span>
+            </div>
+            <div>
+              <h3 className="text-section font-bold text-on-surface">No Practice Puzzles Available</h3>
+              <p className="text-caption text-on-surface-variant mt-1">
+                {!activeUsername
+                  ? 'Import your games using the Import Games tab to detect your opening habits and build your custom puzzle set.'
+                  : `No weakness positions detected yet for ${activeUsername}. Import more games or adjust search criteria.`}
+              </p>
+            </div>
+            <button
+              onClick={() => onNavigateTab('import')}
+              className="px-5 py-2.5 bg-primary-container hover:bg-primary text-on-primary-container font-bold text-caption rounded-xl transition shadow-lg cursor-pointer"
+            >
+              Import Your Games Now
+            </button>
+          </div>
+        )}
+
+        {sessions.map((opened) => {
+          const isOneOff = opened === oneOff;
+          const isShown = opened.key === shown?.key;
+          const list = isOneOff ? oneOff.list : puzzlesList;
+          const hasQueue = isOneOff ? list.length > 1 : list.length > 0;
+          const opener = isOneOff ? oneOff.opener : null;
+          return (
+            <PracticeSession
+              key={opened.key}
+              opened={opened}
+              onScreen={!hidden && isShown}
+              covered={!isOneOff && queueStatus !== null}
+              ready={shownReady}
+              backLabel={opener ? TAB_NAMES[opener] : null}
+              onBack={() => opener && onReturnToTab?.(opener)}
+              queueLabel={hasQueue ? `Puzzle ${opened.index + 1} of ${list.length}` : null}
+              onPreviousPuzzle={hasQueue ? () => step(-1) : undefined}
+              onNextPuzzle={hasQueue ? () => step(1) : undefined}
+              timerMode={timerMode}
+              timerAllowedMs={timerAllowedMs}
+              onTimerModeChange={setTimerMode}
+              onTimerAllowedMsChange={setTimerAllowedMs}
+              isBoardFlipped={isBoardFlipped}
+              onFlipBoard={() => setIsBoardFlipped((prev) => !prev)}
+              soundEnabled={soundEnabled}
+              onToggleSound={() => setSoundOverride(soundService.toggleSound())}
+              recordable={contextFor(opened.puzzle) !== null}
+              attempts={attempts}
+              onAnswer={(attempt, move) => {
+                const context = contextFor(opened.puzzle);
+                if (context) void attempts.submit(attempt, move, context);
+              }}
+              onFindSimilar={onFindSimilar && findSimilar}
+            />
+          );
+        })}
       </div>
     </div>
   );

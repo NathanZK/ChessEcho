@@ -378,6 +378,7 @@ describe('SimilarPositionsView', () => {
       fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3',
       sanHistory: [],
       historyStartFen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3',
+      positionId: expect.any(String),
     });
   });
 

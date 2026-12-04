@@ -52,6 +52,13 @@ export function formatTimerMs(ms: number): string {
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
+/** How long a solve took: "4.2 s" under 10 s, whole seconds under a minute, then "m:ss". Rounds down. */
+export function formatSolveTime(ms: number): string {
+  if (ms < 10_000) return `${(Math.floor(ms / 100) / 10).toFixed(1)} s`;
+  if (ms < 60_000) return `${Math.floor(ms / 1000)} s`;
+  return formatTimerMs(Math.floor(ms / 1000) * 1000);
+}
+
 /**
  * Calculates percentage height for White's portion of the evaluation bar (50% is equal 0.0).
  * Capped between -10.0 and +10.0 pawns (-1000 to +1000 centipawns):

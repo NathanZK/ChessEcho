@@ -7,6 +7,8 @@ export interface PositionExplorationStart {
   fen: string;
   sanHistory: string[];
   historyStartFen?: string;
+  /** The stored row, when the position came from one. */
+  positionId?: string;
 }
 
 interface ExplorePositionModalProps {

@@ -16,6 +16,7 @@ export function adaptWeaknessToPuzzle(
 
   return {
     puzzleId: weakness.positionId,
+    positionId: weakness.positionId,
     source: 'weakness',
     fen: weakness.fen,
     playerColor,
@@ -73,6 +74,7 @@ export function clusterPositionToPuzzle(pos: ClusterMemberPosition): Puzzle {
     : null;
   return {
     puzzleId: pos.positionId,
+    positionId: pos.positionId,
     source: 'weakness',
     fen: pos.fen,
     playerColor,

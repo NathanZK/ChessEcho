@@ -7,6 +7,10 @@ import {
   BOARD_LIGHT_SQUARE_STYLE,
 } from './boardPresentation';
 
+// Coordinate labels follow the board's own width, capped at the library's 13px, so a small card board is not
+// covered by large board lettering (#810).
+const NOTATION_STYLE: React.CSSProperties = { fontSize: 'min(13px, 3.2cqw)' };
+
 export type BoardOrientationInput = 'white' | 'black' | 'WHITE' | 'BLACK' | string | null | undefined;
 
 export function normalizeBoardOrientation(orientation?: BoardOrientationInput): 'white' | 'black' {
@@ -47,7 +51,7 @@ export const ChessBoardView: React.FC<ChessBoardViewProps> = ({
 
   return (
     <div className={containerClasses}>
-      <div className={frameClasses}>
+      <div className={frameClasses} style={{ containerType: 'inline-size' }}>
         <Chessboard
           options={{
             position: fen,
@@ -55,6 +59,8 @@ export const ChessBoardView: React.FC<ChessBoardViewProps> = ({
             allowDragging,
             darkSquareStyle: BOARD_DARK_SQUARE_STYLE,
             lightSquareStyle: BOARD_LIGHT_SQUARE_STYLE,
+            alphaNotationStyle: NOTATION_STYLE,
+            numericNotationStyle: NOTATION_STYLE,
             ...(customSquareStyles ? { squareStyles: customSquareStyles } : {}),
             ...(animationDurationInMs !== undefined ? { animationDurationInMs } : {}),
             ...(onPieceDrop ? { onPieceDrop } : {}),

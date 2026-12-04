@@ -271,6 +271,7 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
       fen: parseResult.fen,
       sanHistory: [],
       historyStartFen: parseResult.fen,
+      positionId: results.find((result) => result.fen === fen)?.positionId,
     });
   };
 

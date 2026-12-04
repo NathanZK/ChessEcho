@@ -47,9 +47,13 @@ export function buildSimilarPositionPracticePuzzle(
     acceptableMoves: targetMove ? [{ move: targetMove, evalLoss: 0 }] : [],
     movesPlayed: [],
     priority: 1,
-    timesReached: 1,
+    // No recurrence evidence: it is someone's similar position, not this account's repeated mistake.
+    timesReached: 0,
     mistakeCount: 0,
     mistakeRate: 0,
+    positionId: match.positionId,
+    eyebrow: 'Similar Position Exploration',
+    prompt: 'best move or an acceptable alternative from this matching pawn structure.',
     similarContext: {
       score: match.score,
       rank: match.rank,

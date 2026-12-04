@@ -82,13 +82,6 @@ describe('Frontend Turn-Based Puzzle Line Exploration Integration', () => {
         puzzle={mockPuzzle}
         feedback={{ status: 'CORRECT', lastMove: 'Bb5' }}
         onNextPuzzle={() => {}}
-        puzzleColorFilter="BOTH"
-        onColorFilterChange={() => {}}
-        showPuzzleSettings={false}
-        onTogglePuzzleSettings={() => {}}
-        minMistakeCount={3}
-        onMinMistakeCountChange={() => {}}
-        onApplySettings={() => {}}
         isExplorationActive={true}
         explorationPlayMode="CHESSPROBE"
         onEnterExploration={handleEnterExploration}
@@ -112,13 +105,6 @@ describe('Frontend Turn-Based Puzzle Line Exploration Integration', () => {
         puzzle={mockPuzzle}
         feedback={{ status: 'CORRECT', lastMove: 'Bb5' }}
         onNextPuzzle={() => {}}
-        puzzleColorFilter="BOTH"
-        onColorFilterChange={() => {}}
-        showPuzzleSettings={false}
-        onTogglePuzzleSettings={() => {}}
-        minMistakeCount={3}
-        onMinMistakeCountChange={() => {}}
-        onApplySettings={() => {}}
         isExplorationActive={true}
         explorationPlayMode="CHESSPROBE"
         unacceptableMoveMessage="That move is outside the acceptable range."
@@ -209,13 +195,6 @@ describe('Frontend Turn-Based Puzzle Line Exploration Integration', () => {
         puzzle={mockPuzzle}
         feedback={{ status: 'CORRECT', lastMove: 'Bb5' }}
         onNextPuzzle={() => {}}
-        puzzleColorFilter="BOTH"
-        onColorFilterChange={() => {}}
-        showPuzzleSettings={false}
-        onTogglePuzzleSettings={() => {}}
-        minMistakeCount={3}
-        onMinMistakeCountChange={() => {}}
-        onApplySettings={() => {}}
         isExplorationActive={true}
         explorationPlayMode="CHESSPROBE"
         onExitExploration={handleExitExploration}
@@ -286,13 +265,6 @@ describe('Frontend Turn-Based Puzzle Line Exploration Integration', () => {
             puzzle={mockPuzzle}
             feedback={{ status: 'CORRECT', lastMove: 'Bb5' }}
             onNextPuzzle={() => {}}
-            puzzleColorFilter="BOTH"
-            onColorFilterChange={() => {}}
-            showPuzzleSettings={false}
-            onTogglePuzzleSettings={() => {}}
-            minMistakeCount={3}
-            onMinMistakeCountChange={() => {}}
-            onApplySettings={() => {}}
             isExplorationActive={isExplorationActive}
             isContinuationLoading={explorationTurn === 'CHESSPROBE'}
             explorationPlayMode="CHESSPROBE"
@@ -361,7 +333,7 @@ describe('Frontend Turn-Based Puzzle Line Exploration Integration', () => {
     expect(api.fetchPuzzleContinuation).toHaveBeenCalledTimes(2);
   });
 
-  it('6. Unacceptable user move in exploration is rejected and board remains unchanged without continuation request', async () => {
+  it('6. An inaccurate user move in exploration is played and reports its loss', async () => {
     vi.mocked(api.evaluateMove).mockResolvedValueOnce({
       fen: 'r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4',
       move: 'Ba4',
@@ -405,11 +377,11 @@ describe('Frontend Turn-Based Puzzle Line Exploration Integration', () => {
       );
     });
 
-    // Board stays unchanged & user exploration move callback is NOT called
-    expect(handleUserExplorationMove).not.toHaveBeenCalled();
-    expect(handleUnacceptableMove).toHaveBeenCalledWith(
-      expect.stringContaining('That move is too inaccurate. It loses 1.10 pawns compared with the best move.')
+    // The user's own move is played and reported with its loss, not rolled back
+    await waitFor(() =>
+      expect(handleUserExplorationMove).toHaveBeenCalledWith('Ba4', expect.any(String), expect.objectContaining({ isBest: false, loss: 1.1 }))
     );
+    expect(handleUnacceptableMove).toHaveBeenLastCalledWith(null);
   });
 
   it('7. Variable-length continuation rendering: 0-ply quiet position and multi-ply forcing lines render with distinct branches and badges', () => {
@@ -472,13 +444,6 @@ describe('Frontend Turn-Based Puzzle Line Exploration Integration', () => {
         puzzle={mockPuzzle}
         feedback={{ status: 'CORRECT', lastMove: 'Bb5' }}
         onNextPuzzle={() => {}}
-        puzzleColorFilter="BOTH"
-        onColorFilterChange={() => {}}
-        showPuzzleSettings={false}
-        onTogglePuzzleSettings={() => {}}
-        minMistakeCount={3}
-        onMinMistakeCountChange={() => {}}
-        onApplySettings={() => {}}
         isExplorationActive={true}
         explorationPlayMode="CHESSPROBE"
         lastContinuationCandidates={{
@@ -524,13 +489,6 @@ describe('Frontend Turn-Based Puzzle Line Exploration Integration', () => {
         puzzle={mockPuzzle}
         feedback={{ status: 'CORRECT', lastMove: 'Bb5' }}
         onNextPuzzle={() => {}}
-        puzzleColorFilter="BOTH"
-        onColorFilterChange={() => {}}
-        showPuzzleSettings={false}
-        onTogglePuzzleSettings={() => {}}
-        minMistakeCount={3}
-        onMinMistakeCountChange={() => {}}
-        onApplySettings={() => {}}
         isExplorationActive={true}
         explorationPlayMode="CHESSPROBE"
         lastContinuationCandidates={{
@@ -550,13 +508,6 @@ describe('Frontend Turn-Based Puzzle Line Exploration Integration', () => {
         puzzle={mockPuzzle}
         feedback={{ status: 'CORRECT', lastMove: 'Bb5' }}
         onNextPuzzle={() => {}}
-        puzzleColorFilter="BOTH"
-        onColorFilterChange={() => {}}
-        showPuzzleSettings={false}
-        onTogglePuzzleSettings={() => {}}
-        minMistakeCount={3}
-        onMinMistakeCountChange={() => {}}
-        onApplySettings={() => {}}
         isExplorationActive={true}
         explorationPlayMode="CHESSPROBE"
         lastContinuationCandidates={{
@@ -630,13 +581,6 @@ describe('Frontend Turn-Based Puzzle Line Exploration Integration', () => {
         puzzle={mockPuzzle}
         feedback={{ status: 'CORRECT', lastMove: 'Bb5' }}
         onNextPuzzle={() => {}}
-        puzzleColorFilter="BOTH"
-        onColorFilterChange={() => {}}
-        showPuzzleSettings={false}
-        onTogglePuzzleSettings={() => {}}
-        minMistakeCount={3}
-        onMinMistakeCountChange={() => {}}
-        onApplySettings={() => {}}
         isExplorationActive={true}
         explorationPlayMode="BOTH_SIDES"
         lastContinuationCandidates={{
@@ -654,13 +598,6 @@ describe('Frontend Turn-Based Puzzle Line Exploration Integration', () => {
         puzzle={mockPuzzle}
         feedback={{ status: 'CORRECT', lastMove: 'Bb5' }}
         onNextPuzzle={() => {}}
-        puzzleColorFilter="BOTH"
-        onColorFilterChange={() => {}}
-        showPuzzleSettings={false}
-        onTogglePuzzleSettings={() => {}}
-        minMistakeCount={3}
-        onMinMistakeCountChange={() => {}}
-        onApplySettings={() => {}}
         isExplorationActive={true}
         explorationPlayMode="CHESSPROBE"
         lastContinuationCandidates={{
@@ -702,13 +639,6 @@ describe('Frontend Turn-Based Puzzle Line Exploration Integration', () => {
         puzzle={mockPuzzle}
         feedback={{ status: 'CORRECT', lastMove: 'Bb5' }}
         onNextPuzzle={() => {}}
-        puzzleColorFilter="BOTH"
-        onColorFilterChange={() => {}}
-        showPuzzleSettings={false}
-        onTogglePuzzleSettings={() => {}}
-        minMistakeCount={3}
-        onMinMistakeCountChange={() => {}}
-        onApplySettings={() => {}}
         isExplorationActive={true}
         explorationPlayMode="CHESSPROBE"
         lastContinuationCandidates={{
@@ -726,13 +656,6 @@ describe('Frontend Turn-Based Puzzle Line Exploration Integration', () => {
         puzzle={mockPuzzle}
         feedback={{ status: 'CORRECT', lastMove: 'Bb5' }}
         onNextPuzzle={() => {}}
-        puzzleColorFilter="BOTH"
-        onColorFilterChange={() => {}}
-        showPuzzleSettings={false}
-        onTogglePuzzleSettings={() => {}}
-        minMistakeCount={3}
-        onMinMistakeCountChange={() => {}}
-        onApplySettings={() => {}}
         isExplorationActive={true}
         explorationPlayMode="CHESSPROBE"
         lastContinuationCandidates={{
@@ -747,12 +670,11 @@ describe('Frontend Turn-Based Puzzle Line Exploration Integration', () => {
     expect(screen.queryByText(/\+0 plies/i)).not.toBeInTheDocument();
   });
 
-  it('8. Board navigation along alternative candidate continuation: selecting candidate replays continuationSanMoves and falls back gracefully on invalid line', async () => {
+  it('8. Selecting an alternative reply plays that move only', async () => {
     const handleFenChange = vi.fn();
     const handleAlternativeContinuationApplied = vi.fn();
 
     const parentFen = 'r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4';
-    const intermediateFen = 'r1bqkbnr/1pp2ppp/p1p5/4p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5';
     const altCandidate: api.ContinuationCandidate = {
       move: 'Bxc6',
       resultingFen: 'r1bqkbnr/1ppp1ppp/p1B5/4p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 4',
@@ -809,61 +731,13 @@ describe('Frontend Turn-Based Puzzle Line Exploration Integration', () => {
       expect(handleAlternativeContinuationApplied).toHaveBeenCalledTimes(1);
     });
 
-    // Board position advances sequentially along replayed continuation to terminal FEN
-    expect(handleFenChange).toHaveBeenCalledWith(altCandidate.terminalFen);
+    // Only the alternative reply is played; its forcing line is left for the user
+    expect(handleFenChange).toHaveBeenLastCalledWith(altCandidate.resultingFen);
+    expect(handleFenChange).not.toHaveBeenCalledWith(altCandidate.terminalFen);
 
-    // Step back once in history: reaches intermediate position after dxc6 (before d4)
-    const prevButton = screen.getByTitle(/Previous Move/i);
-    expect(prevButton).not.toBeDisabled();
-    fireEvent.click(prevButton);
-    expect(handleFenChange).toHaveBeenCalledWith(intermediateFen);
-
-    // Step back second time: reaches candidate resultingFen (after Bxc6, before dxc6)
-    fireEvent.click(prevButton);
-    expect(handleFenChange).toHaveBeenCalledWith(altCandidate.resultingFen);
-
-    // Step back third time: reaches parentFen (before Bxc6)
-    fireEvent.click(prevButton);
-    expect(handleFenChange).toHaveBeenCalledWith(parentFen);
-
-    // Graceful fallback: alternative candidate with invalid continuationSanMoves falls back to resultingFen
-    const brokenCandidate: api.ContinuationCandidate = {
-      move: 'Bxc6',
-      resultingFen: 'r1bqkbnr/1ppp1ppp/p1B5/4p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 4',
-      providerType: 'ENGINE',
-      continuationSanMoves: ['invalidMove123'],
-      terminalFen: 'broken_fen',
-      pliesResolved: 1,
-      isTerminal: false,
-      terminationReason: 'QUIET_STOP',
-    };
-
-    rerender(
-      <ChessBoardArea
-        initialFen={parentFen}
-        playerColor="WHITE"
-        targetMove="Bb5"
-        acceptableMoves={mockPuzzle.acceptableMoves}
-        movesPlayed={[]}
-        onMoveAttempt={() => {}}
-        onNextPuzzle={() => {}}
-        onFenChange={handleFenChange}
-        isExplorationActive={true}
-        explorationPlayMode="CHESSPROBE"
-        alternativeContinuationToApply={{
-          parentFen,
-          candidate: brokenCandidate,
-        }}
-        onAlternativeContinuationApplied={handleAlternativeContinuationApplied}
-      />
-    );
-
-    await waitFor(() => {
-      expect(handleAlternativeContinuationApplied).toHaveBeenCalledTimes(2);
-    });
-
-    // Falls back safely to candidate resultingFen as the final observable callback state
-    expect(handleFenChange).toHaveBeenLastCalledWith(brokenCandidate.resultingFen);
+    // One Previous Move returns to the position the reply was chosen from
+    fireEvent.click(screen.getByTitle(/Previous Move/i));
+    expect(handleFenChange).toHaveBeenLastCalledWith(parentFen);
   });
 });
 

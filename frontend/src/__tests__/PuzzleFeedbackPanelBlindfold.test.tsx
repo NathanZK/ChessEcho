@@ -25,7 +25,7 @@ const renderPanel = (opts: {
   status: Status;
   isExplorationActive?: boolean;
   explorationPlayMode?: ExplorationPlayMode;
-  onEnterBlindfold?: () => void;
+  onToggleBlindfold?: () => void;
   isBlindfoldEntryDisabled?: boolean;
 }) =>
   render(
@@ -38,18 +38,11 @@ const renderPanel = (opts: {
       }}
       onNextPuzzle={() => {}}
       onPreviousPuzzle={() => {}}
-      puzzleColorFilter="BOTH"
-      onColorFilterChange={() => {}}
-      showPuzzleSettings={false}
-      onTogglePuzzleSettings={() => {}}
-      minMistakeCount={1}
-      onMinMistakeCountChange={() => {}}
-      onApplySettings={() => {}}
       onEnterExploration={() => {}}
       onExitExploration={() => {}}
       isExplorationActive={opts.isExplorationActive ?? false}
       explorationPlayMode={opts.explorationPlayMode}
-      onEnterBlindfold={'onEnterBlindfold' in opts ? opts.onEnterBlindfold : () => {}}
+      onToggleBlindfold={'onToggleBlindfold' in opts ? opts.onToggleBlindfold : () => {}}
       isBlindfoldEntryDisabled={opts.isBlindfoldEntryDisabled}
     />,
   );
@@ -65,7 +58,7 @@ describe('PuzzleFeedbackPanel blindfold entry', () => {
   });
 
   it('does not offer blindfold when no entry handler is provided', () => {
-    renderPanel({ status: 'CORRECT', onEnterBlindfold: undefined });
+    renderPanel({ status: 'CORRECT', onToggleBlindfold: undefined });
     expect(blindfoldButtons()).toHaveLength(0);
   });
 
@@ -97,22 +90,22 @@ describe('PuzzleFeedbackPanel blindfold entry', () => {
     renderPanel({ status: 'CORRECT', isExplorationActive: true, explorationPlayMode: mode });
     const buttons = blindfoldButtons();
     expect(buttons).toHaveLength(1);
-    expect(groupOf(buttons[0])).toContainElement(screen.getByRole('button', { name: /^exit$/i }));
+    expect(groupOf(buttons[0])).toContainElement(screen.getByRole('button', { name: /^Exit Exploration$/i }));
   });
 
   it('calls the entry handler', () => {
-    const onEnterBlindfold = vi.fn();
-    renderPanel({ status: 'CORRECT', onEnterBlindfold });
+    const onToggleBlindfold = vi.fn();
+    renderPanel({ status: 'CORRECT', onToggleBlindfold });
     fireEvent.click(blindfoldButtons()[0]);
-    expect(onEnterBlindfold).toHaveBeenCalledTimes(1);
+    expect(onToggleBlindfold).toHaveBeenCalledTimes(1);
   });
 
   it('disables entry when requested', () => {
-    const onEnterBlindfold = vi.fn();
-    renderPanel({ status: 'CORRECT', isExplorationActive: true, explorationPlayMode: 'CHESSPROBE', onEnterBlindfold, isBlindfoldEntryDisabled: true });
+    const onToggleBlindfold = vi.fn();
+    renderPanel({ status: 'CORRECT', isExplorationActive: true, explorationPlayMode: 'CHESSPROBE', onToggleBlindfold, isBlindfoldEntryDisabled: true });
     const [button] = blindfoldButtons();
     expect(button).toBeDisabled();
     fireEvent.click(button);
-    expect(onEnterBlindfold).not.toHaveBeenCalled();
+    expect(onToggleBlindfold).not.toHaveBeenCalled();
   });
 });

@@ -243,6 +243,25 @@ describe('useLineExploration', () => {
       expect(result.current.explorationPlayMode).toBe('CHESSPROBE');
     });
 
+    it('holds ChessProbe\'s reply for a moment, so the move being explored is seen first', async () => {
+      vi.mocked(api.fetchPuzzleContinuation).mockResolvedValue({
+        fen: opponentTurnFen,
+        requestedMode: 'ENGINE',
+        effectiveProvider: 'ENGINE',
+        candidates: [{ move: 'e5', resultingFen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', providerType: 'ENGINE' }],
+      });
+      vi.useFakeTimers();
+      const { result } = renderAt(opponentTurnFen);
+      await act(async () => {
+        result.current.handleEnterExploration(undefined, 'e4');
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+      expect(result.current.pendingContinuationCandidate).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      expect(result.current.pendingContinuationCandidate?.move).toBe('e5');
+      vi.useRealTimers();
+    });
+
     it('requests the engine continuation immediately when the opponent is to move', async () => {
       const { result } = renderAt(opponentTurnFen);
 
