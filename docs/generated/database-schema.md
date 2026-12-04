@@ -2,7 +2,7 @@
 
 # Database schema reference (generated)
 
-24 tables and 49 explicit indexes, after applying in Flyway order: [`V1__baseline.sql`](../../backend/src/main/resources/db/migration/V1__baseline.sql).
+23 tables and 46 explicit indexes, after applying in Flyway order: [`V1__baseline.sql`](../../backend/src/main/resources/db/migration/V1__baseline.sql).
 Implicit indexes created by `PRIMARY KEY` and `UNIQUE` constraints are not listed separately.
 Design rationale for the schema is documented by hand in the [backend architecture guide](../architecture/backend-architecture.md).
 
@@ -24,8 +24,6 @@ erDiagram
     chess_account ||--o{ position_occurrence : "chess_account_id"
     position ||--o{ engine_analysis : "position_id"
     engine_analysis ||--o{ engine_move_evaluation : "engine_analysis_id"
-    chess_account ||--o{ user_position_weakness : "chess_account_id"
-    position ||--o{ user_position_weakness : "position_id"
     chess_account ||--o{ user_position_stats : "chess_account_id"
     position ||--o{ user_position_stats : "position_id"
     chess_account ||--o{ imported_archive : "chess_account_id"
@@ -335,33 +333,6 @@ Constraints:
 Indexes:
 
 - `idx_engine_move_evaluation_analysis_id`: `(engine_analysis_id)`
-
-### user_position_weakness
-
-| Column | Type | Nullable | Default | Keys |
-|---|---|---|---|---|
-| `id` | `UUID` | no | `gen_random_uuid()` | PK |
-| `chess_account_id` | `UUID` | no |  | FK → `chess_account.id` (ON DELETE CASCADE) |
-| `position_id` | `UUID` | no |  | FK → `position.id` (ON DELETE CASCADE) |
-| `player_color` | `VARCHAR(10)` | no |  |  |
-| `mistake_count` | `INT` | no | `0` |  |
-| `mistake_rate` | `DOUBLE PRECISION` | yes |  |  |
-| `average_loss` | `DOUBLE PRECISION` | yes |  |  |
-| `priority` | `DOUBLE PRECISION` | yes |  |  |
-| `moves_played` | `TEXT` | yes |  |  |
-| `game_urls` | `TEXT` | yes |  |  |
-| `updated_at` | `TIMESTAMP WITH TIME ZONE` | no | `CURRENT_TIMESTAMP` |  |
-
-Constraints:
-
-- `uk_user_position_weakness_scope`: `UNIQUE (chess_account_id, position_id, player_color)`
-- `ck_user_position_weakness_color`: `CHECK (player_color IN ('WHITE', 'BLACK', 'BOTH'))`
-
-Indexes:
-
-- `idx_user_position_weakness_chess_account_id`: `(chess_account_id)`
-- `idx_user_position_weakness_query`: `(chess_account_id, player_color, mistake_count, priority DESC)`
-- `idx_user_position_weakness_position_id`: `(position_id)`
 
 ### user_position_stats
 

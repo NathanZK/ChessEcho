@@ -17,7 +17,6 @@ import com.chessprobe.domain.PositionOccurrence
 import com.chessprobe.domain.PuzzleSchedulingEvent
 import com.chessprobe.domain.SchedulingEventType
 import com.chessprobe.domain.TimeControl
-import com.chessprobe.domain.UserPositionWeakness
 import com.chessprobe.dto.ImportGamesRequest
 import com.chessprobe.repository.AppUserRepository
 import com.chessprobe.repository.ArchiveDerivedProcessingRepository
@@ -30,7 +29,6 @@ import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.repository.PositionRepository
 import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.repository.UserPositionStatsRepository
-import com.chessprobe.repository.UserPositionWeaknessRepository
 import com.chessprobe.test.arg
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -45,6 +43,7 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.SimpleTransactionStatus
@@ -68,7 +67,6 @@ class GameImportServiceTest {
     private val positionRepository: PositionRepository = mock()
     private val accountOwnershipService: AccountOwnershipService = mock()
     private val engineAnalysisRepository: EngineAnalysisRepository = mock()
-    private val userPositionWeaknessRepository: UserPositionWeaknessRepository = mock()
     private val puzzleSchedulingEventRepository: PuzzleSchedulingEventRepository = mock()
     private val dataSource: DataSource = mock()
 
@@ -107,7 +105,6 @@ class GameImportServiceTest {
                 transactionTemplate = transactionTemplate,
                 accountOwnershipService = accountOwnershipService,
                 engineAnalysisRepository = engineAnalysisRepository,
-                userPositionWeaknessRepository = userPositionWeaknessRepository,
                 puzzleSchedulingEventRepository = puzzleSchedulingEventRepository,
                 dataSource = dataSource,
             )
@@ -133,9 +130,7 @@ class GameImportServiceTest {
                 playerColor = "WHITE",
             )
 
-        val weakness = UserPositionWeakness(chessAccount = account, position = position, playerColor = "WHITE")
-        whenever(userPositionWeaknessRepository.findByChessAccountIdAndPositionIdAndPlayerColor(account.id, position.id, "WHITE"))
-            .thenReturn(weakness)
+        givenPractised()
 
         val analysis =
             EngineAnalysis(
@@ -195,9 +190,7 @@ class GameImportServiceTest {
                 playerColor = "WHITE",
             )
 
-        val weakness = UserPositionWeakness(chessAccount = account, position = position, playerColor = "WHITE")
-        whenever(userPositionWeaknessRepository.findByChessAccountIdAndPositionIdAndPlayerColor(account.id, position.id, "WHITE"))
-            .thenReturn(weakness)
+        givenPractised()
 
         val analysis =
             EngineAnalysis(
@@ -257,9 +250,7 @@ class GameImportServiceTest {
                 playerColor = "WHITE",
             )
 
-        val weakness = UserPositionWeakness(chessAccount = account, position = position, playerColor = "WHITE")
-        whenever(userPositionWeaknessRepository.findByChessAccountIdAndPositionIdAndPlayerColor(account.id, position.id, "WHITE"))
-            .thenReturn(weakness)
+        givenPractised()
 
         // Position analysis exists, but candidate move has no evaluation (evalLoss is null)
         val analysis =
@@ -299,6 +290,29 @@ class GameImportServiceTest {
         assertEquals(SchedulingEventType.GAME_REENCOUNTERED, captor.firstValue.eventType)
     }
 
+    @Test
+    fun `emitSchedulingEvents emits nothing for a guest import`() {
+        val game = Game(id = UUID.randomUUID(), chessAccount = account, platformGameId = "game_4", pgn = "1. e4")
+
+        invokeEmitSchedulingEvents(listOf(game), null, setOf(position.id))
+
+        verifyNoInteractions(puzzleSchedulingEventRepository, positionOccurrenceRepository)
+    }
+
+    private fun givenPractised() {
+        whenever(puzzleSchedulingEventRepository.findHistory(user.id, account.id, setOf(position.id), "BOTH")).thenReturn(
+            listOf(
+                PuzzleSchedulingEvent(
+                    appUser = user,
+                    chessAccount = account,
+                    position = position,
+                    playerColor = "WHITE",
+                    eventType = SchedulingEventType.SOLVED,
+                ),
+            ),
+        )
+    }
+
     private fun invokeEmitSchedulingEvents(
         savedGames: List<Game>,
         initiatingUser: AppUser?,
@@ -306,7 +320,6 @@ class GameImportServiceTest {
     ) {
         PuzzleSchedulingEventDispatcher(
             positionOccurrenceRepository = positionOccurrenceRepository,
-            userPositionWeaknessRepository = userPositionWeaknessRepository,
             engineAnalysisRepository = engineAnalysisRepository,
             puzzleSchedulingEventRepository = puzzleSchedulingEventRepository,
         ).emitSchedulingEvents(savedGames, initiatingUser, affectedPositionIds)

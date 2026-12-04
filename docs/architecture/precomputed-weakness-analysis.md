@@ -38,11 +38,6 @@ GLOBAL ENGINE DATA
 READ-TIME WEAKNESS INTERPRETATION (MVP)
     │
     └── WeaknessCalculationService (JPQL Aggregation + Bounded Batch Reads)
-            │
-            ▼
-FUTURE MATERIALIZED READ MODEL (RESERVED)
-    │
-    └── UserPositionWeakness
 ```
 
 `UserPositionStats` is a separately import-maintained recurrence summary. It is
@@ -235,35 +230,16 @@ The acceptable threshold is a **request/user preference**, while the stored move
 
 ---
 
-# 6. User Position Weakness (Future Materialized Read Model)
+# 6. No Stored Weakness Table
 
-`UserPositionWeakness` stores the aggregated performance of one chess account in one position for one color.
-
-The uniqueness constraint is:
-
-```text
-(chessAccountId, positionId, playerColor)
-```
-
-The aggregate contains:
-
-* `id`
-* `chessAccountId`
-* `positionId`
-* `playerColor`
-* `mistakeCount`
-* `mistakeRate`
-* `averageLoss`
-* `priority`
-* `movesPlayed`
-* `gameUrls`
-* `updatedAt`
-
-The moves and game URLs are serialized values. `UserPositionWeakness` exists in
-the schema/codebase as an inactive, reserved future materialized read model.
-Nothing writes it and the weakness read path does not read it; import's
-`PuzzleSchedulingEventDispatcher` looks it up to gate game-derived scheduling
-events, so those events are not emitted while it stays empty.
+Weaknesses are not stored per account: they are computed at read time from
+occurrences and engine evaluations (section 7). Import therefore cannot ask
+"is this a weakness?" of a table. Instead it records game-derived scheduling
+events (`GAME_REENCOUNTERED`, then `GAME_MISTAKE` or `GAME_HANDLED_SUCCESSFULLY`
+when the move is evaluated) only for occurrences whose position and colour the
+importing user has practised on that account, that is, has a `SOLVED` or
+`FAILED` event for. A guest import has no practice and records none
+(`PuzzleSchedulingEventDispatcher`, #670).
 
 ---
 
@@ -316,7 +292,7 @@ priority = sum(evalLoss × weight) × (mistakeCount / evaluated occurrences)
 [Practical Evidence in Weakness Prioritization](practical-weakness-prioritization.md)
 is implemented as a separate, account-specific W/D/L evidence dimension derived
 at read time from `PositionOccurrence` and `Game`. This slice adds no schema,
-materialization, or backfill and does not activate `UserPositionWeakness`.
+materialization, or backfill.
 
 `recommendationPriority` is reported with each weakness and orders nothing. It equals
 the objective `priority` whenever practical ranking is disabled, uncalibrated,
@@ -374,8 +350,7 @@ move its pages. Puzzles are built from clusters, not from this list. Each total 
 
 The read path performs no database writes and invokes no Stockfish analysis.
 Practical evidence is derived from existing occurrence and game data rather
-than materialized. `UserPositionWeakness` remains an inactive future escape
-hatch and is **not** part of the active read path.
+than materialized.
 
 ---
 
@@ -415,6 +390,6 @@ Therefore, the dynamic query-time architecture is fully sufficient for the MVP.
 
 ### Future Escape Hatch
 
-If user game history grows significantly larger (e.g. $> 10,000$ games) or latency SLAs require sub-50ms responses, `UserPositionWeakness` can be enabled as an asynchronous materialized read model populated post-import.
+If user game history grows significantly larger (e.g. $> 10,000$ games) or latency SLAs require sub-50ms responses, a per-account weakness table can be added as an asynchronous materialized read model populated post-import.
 
-Because raw historical data (`PositionOccurrence`) and engine data (`EngineAnalysis`) remain the immutable source of truth, enabling `UserPositionWeakness` in the future will require **zero changes to the underlying raw data model**.
+Because raw historical data (`PositionOccurrence`) and engine data (`EngineAnalysis`) remain the immutable source of truth, adding one will require **zero changes to the underlying raw data model**.

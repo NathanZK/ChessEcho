@@ -14,7 +14,6 @@ import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.repository.PositionRepository
 import com.chessprobe.repository.PuzzleSchedulingEventRepository
 import com.chessprobe.repository.UserPositionStatsRepository
-import com.chessprobe.repository.UserPositionWeaknessRepository
 import com.chessprobe.service.ChessComClient
 import com.chessprobe.service.EngineAnalysisOrchestrator
 import com.chessprobe.service.GameImportService
@@ -51,9 +50,6 @@ abstract class GameImportServiceBaseIntegrationTest : AbstractIntegrationTest() 
 
     @Autowired
     protected lateinit var userPositionStatsRepository: UserPositionStatsRepository
-
-    @Autowired
-    protected lateinit var userPositionWeaknessRepository: UserPositionWeaknessRepository
 
     @Autowired
     protected lateinit var puzzleSchedulingEventRepository: PuzzleSchedulingEventRepository

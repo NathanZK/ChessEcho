@@ -6,10 +6,13 @@ import com.chessprobe.domain.EngineAnalysis
 import com.chessprobe.domain.MoveEvaluation
 import com.chessprobe.domain.Platform
 import com.chessprobe.domain.PlayerColor
+import com.chessprobe.domain.PuzzleSchedulingEvent
 import com.chessprobe.domain.SchedulingEventType
-import com.chessprobe.domain.UserPositionWeakness
+import com.chessprobe.dto.AccountAssociationRequest
 import com.chessprobe.dto.ImportGamesRequest
+import com.chessprobe.service.AccountOwnershipService
 import com.chessprobe.service.GameImportService
+import com.chessprobe.service.auth.AuthenticatedPrincipal
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
@@ -29,6 +32,9 @@ import kotlin.test.assertTrue
 class GameImportServiceCoordinatorIntegrationTest : GameImportServiceBaseIntegrationTest() {
     @org.springframework.beans.factory.annotation.Autowired
     private lateinit var derivedProcessingCoordinator: com.chessprobe.service.DerivedProcessingCoordinator
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private lateinit var ownership: AccountOwnershipService
 
     @Test
     fun `raw games remain committed when derived processing fails`() {
@@ -245,17 +251,24 @@ class GameImportServiceCoordinatorIntegrationTest : GameImportServiceBaseIntegra
             throw IllegalStateException("simulated worker crash after occurrence commit before stats")
         }.whenever(gameParserService).parseAndSavePositions(any())
 
-        val first = gameImportService.createImportJob(importRequest("crash-before-stats"))
+        // Signed in, because only a user's own practice makes a revisited position scheduling news.
+        val user = createTestUser()
+        val principal = AuthenticatedPrincipal(user.id, false)
+        val account =
+            trackTestAccountId(ownership.associate(principal, AccountAssociationRequest("CHESS_COM", "hikaru")).account.id)
+                .let { chessAccountRepository.findById(it).orElseThrow() }
+        val request = importRequest("crash-before-stats").copy(accountId = account.id)
+
+        val first = gameImportService.createImportJob(request, principal)
         gameImportService.executeImportJob(first.id)
         assertEquals("FAILED", awaitTerminalJob(first.id).status)
-        val account = assertNotNull(chessAccountRepository.findByPlatformAndUsernameIgnoreCase("CHESS_COM", "hikaru"))
         val occurrences = positionOccurrenceRepository.findByChessAccountIdAndPlayerColor(account.id, "WHITE")
         assertFalse(occurrences.isEmpty())
-        seedWeaknessesAndEngineAnalysis(account, occurrences)
+        seedPracticeAndEngineAnalysis(account, user, occurrences)
 
         org.mockito.kotlin.reset(gameParserService)
         doCallRealMethod().whenever(gameParserService).parseAndSavePositions(any())
-        val retry = gameImportService.createImportJob(importRequest("crash-before-stats"))
+        val retry = gameImportService.createImportJob(request, principal)
         gameImportService.executeImportJob(retry.id)
         assertEquals("COMPLETED", awaitTerminalJob(retry.id).status)
 
@@ -277,7 +290,7 @@ class GameImportServiceCoordinatorIntegrationTest : GameImportServiceBaseIntegra
             archiveDerivedProcessingRepository.saveAndFlush(record)
         }
 
-        val replay = gameImportService.createImportJob(importRequest("crash-before-stats"))
+        val replay = gameImportService.createImportJob(request, principal)
         gameImportService.executeImportJob(replay.id)
         assertEquals("COMPLETED", awaitTerminalJob(replay.id).status)
 
@@ -291,17 +304,19 @@ class GameImportServiceCoordinatorIntegrationTest : GameImportServiceBaseIntegra
         )
     }
 
-    private fun seedWeaknessesAndEngineAnalysis(
+    private fun seedPracticeAndEngineAnalysis(
         account: com.chessprobe.domain.ChessAccount,
+        user: com.chessprobe.domain.AppUser,
         occurrences: List<com.chessprobe.domain.PositionOccurrence>,
     ) {
         occurrences.forEach { occurrence ->
-            userPositionWeaknessRepository.save(
-                UserPositionWeakness(
+            puzzleSchedulingEventRepository.save(
+                PuzzleSchedulingEvent(
+                    appUser = user,
                     chessAccount = account,
                     position = occurrence.position,
                     playerColor = occurrence.playerColor,
-                    mistakeCount = 1,
+                    eventType = SchedulingEventType.SOLVED,
                 ),
             )
             val analysis =
@@ -345,15 +360,9 @@ class GameImportServiceCoordinatorIntegrationTest : GameImportServiceBaseIntegra
                         occurrence.id to SchedulingEventType.GAME_HANDLED_SUCCESSFULLY,
                     )
                 }.toSet()
-        assertEquals(
-            expectedEvents,
-            puzzleSchedulingEventRepository.findAll().map { it.sourceOccurrence?.id to it.eventType }.toSet(),
-        )
-        assertEquals(
-            expectedEvents.size.toLong(),
-            puzzleSchedulingEventRepository.count(),
-            "retry must not duplicate source-occurrence scheduling events",
-        )
+        val gameEvents = puzzleSchedulingEventRepository.findAll().filter { it.sourceOccurrence != null }
+        assertEquals(expectedEvents, gameEvents.map { it.sourceOccurrence?.id to it.eventType }.toSet())
+        assertEquals(expectedEvents.size, gameEvents.size, "retry must not duplicate source-occurrence scheduling events")
     }
 
     @Test

@@ -29,7 +29,6 @@ class OwnerScopedBaselineMigrationTest : PostgresMigrationTestFixture() {
                 "position_occurrence",
                 "engine_analysis",
                 "engine_move_evaluation",
-                "user_position_weakness",
                 "user_position_stats",
                 "imported_archive",
                 "archive_derived_processing",
@@ -44,7 +43,7 @@ class OwnerScopedBaselineMigrationTest : PostgresMigrationTestFixture() {
                   AND table_name IN (
                     'app_user', 'auth_identity', 'auth_session', 'chess_account', 'account_connection',
                     'game', 'position', 'position_occurrence', 'engine_analysis',
-                    'engine_move_evaluation', 'user_position_weakness', 'user_position_stats',
+                    'engine_move_evaluation', 'user_position_stats',
                     'imported_archive', 'archive_derived_processing',
                     'async_job'
                   )
@@ -118,7 +117,6 @@ class OwnerScopedBaselineMigrationTest : PostgresMigrationTestFixture() {
             setOf(
                 "game",
                 "position_occurrence",
-                "user_position_weakness",
                 "user_position_stats",
                 "imported_archive",
             )
@@ -144,7 +142,6 @@ class OwnerScopedBaselineMigrationTest : PostgresMigrationTestFixture() {
             "position" to "created_at",
             "position_occurrence" to "created_at",
             "engine_analysis" to "analyzed_at",
-            "user_position_weakness" to "updated_at",
             "user_position_stats" to "updated_at",
             "imported_archive" to "imported_at",
             "async_job" to "created_at",
