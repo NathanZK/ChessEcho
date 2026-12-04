@@ -1,11 +1,12 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import {
   SimilarPositionsView,
   type SimilarPositionsReturnSnapshot,
+  type SimilarPositionsViewProps,
 } from '../components/SimilarPositionsView';
+import { similarCountStore } from '../utils/browserStores';
 import * as api from '../services/api';
 import type { SimilarPositionsResponse } from '../services/api';
 
@@ -20,6 +21,8 @@ vi.mock('../services/api', async () => {
   return {
     ...actual,
     fetchSimilarPositions: vi.fn(),
+    fetchPositionOccurrences: vi.fn(),
+    fetchSimilarityPreparation: vi.fn(),
   };
 });
 
@@ -97,606 +100,276 @@ const mockResponse: SimilarPositionsResponse = {
   ],
 };
 
+const box = () => screen.getByLabelText<HTMLInputElement>('FEN Position');
+const typeFen = (value: string) => fireEvent.change(box(), { target: { value } });
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const renderView = (props: Partial<SimilarPositionsViewProps> = {}) =>
+  render(<SimilarPositionsView connectedAccount={mockConnectedAccount} onExplorePosition={vi.fn()} {...props} />);
+const searchFor = (fen: string = validFen) => {
+  typeFen(fen);
+  press('Search');
+};
+const lastRequest = () => vi.mocked(api.fetchSimilarPositions).mock.lastCall?.[0];
+const respond = (over: Partial<SimilarPositionsResponse> = {}) =>
+  vi.mocked(api.fetchSimilarPositions).mockResolvedValue({ ...mockResponse, ...over });
+
 describe('SimilarPositionsView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    similarCountStore.invalidate();
+    window.location.hash = 'similar-positions';
+    respond();
+    vi.mocked(api.fetchSimilarityPreparation).mockResolvedValue({ state: 'READY', preparedPositions: 0, totalPositions: 0 });
   });
 
-  it('renders FEN input, search button, limit selector with supported choices (default 20), and sample positions', () => {
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
+  it('has the plain title and words, a 10 or 20 menu starting at 10, and a slider without numbers', () => {
+    const { container } = renderView();
 
-    expect(screen.getByLabelText(/FEN Position/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Search/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Search/i })).toBeDisabled();
-
-    const limitSelect = screen.getByLabelText(/Results limit/i) as HTMLSelectElement;
-    expect(limitSelect).toBeInTheDocument();
-    expect(limitSelect.value).toBe('20');
-    expect(Array.from(limitSelect.options).map((opt) => opt.value)).toEqual([
-      '5',
-      '10',
-      '20',
-      '30',
-      '40',
-      '50',
-    ]);
-
-    expect(screen.getByText('Italian Game')).toBeInTheDocument();
-    expect(screen.getByText('Sicilian Defense')).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Min BM25 Score/i)).not.toBeInTheDocument();
-
-    const structuralBtn = screen.getByRole('button', { name: 'Structural' });
-    const dynamicBtn = screen.getByRole('button', { name: 'Dynamic' });
-    expect(structuralBtn).toBeInTheDocument();
-    expect(dynamicBtn).toBeInTheDocument();
-    expect(structuralBtn).toHaveAttribute('aria-pressed', 'true');
-    expect(dynamicBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('heading', { name: 'Find similar positions' })).toBeInTheDocument();
+    const menu = screen.getByLabelText<HTMLSelectElement>('Results limit');
+    expect([...menu.options].map((option) => option.value)).toEqual(['10', '20']);
+    expect(menu.value).toBe('10');
+    expect(screen.getByLabelText('Match more on')).toHaveValue('0.6');
+    expect(container).toHaveTextContent('Piece placement');
+    expect(container).not.toHaveTextContent(/\(0\.0\)|Target account|Retrieval Error|static pawn structures/);
+    expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Structural' })).toHaveAttribute('aria-pressed', 'true');
+    container.querySelectorAll('.material-symbols-outlined').forEach((icon) => expect(icon).toHaveAttribute('aria-hidden', 'true'));
   });
 
-  it('passes mode to fetchSimilarPositions when searching and switching modes', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.fetchSimilarPositions).mockResolvedValue(mockResponse);
+  it('searches with the chosen settings, again on each change, and writes the position into the link', async () => {
+    renderView();
+    searchFor();
+    await screen.findAllByTestId('board-card');
+    expect(lastRequest()).toMatchObject({ fen: validFen, accountId: mockConnectedAccount.id, limit: 10, mode: 'STRUCTURAL', alpha: 0.6, includeQueryPosition: true });
+    expect(new URLSearchParams(window.location.hash.split('?')[1]).get('fen')).toBe(validFen);
 
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
-
-    await user.type(screen.getByLabelText(/FEN Position/i), validFen);
-    await user.click(screen.getByRole('button', { name: /Search/i }));
-
-    expect(api.fetchSimilarPositions).toHaveBeenCalledWith(
-      expect.objectContaining({
-        fen: validFen,
-        limit: 20,
-        mode: 'STRUCTURAL',
-      })
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Dynamic' }));
-
-    expect(screen.getByRole('button', { name: 'Dynamic' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Structural' })).toHaveAttribute('aria-pressed', 'false');
-
-    expect(api.fetchSimilarPositions).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        fen: validFen,
-        limit: 20,
-        mode: 'DYNAMIC',
-      })
-    );
+    // A drag sends one search once it settles, not one per step.
+    fireEvent.change(screen.getByLabelText('Match more on'), { target: { value: '0.7' } });
+    fireEvent.change(screen.getByLabelText('Match more on'), { target: { value: '0.75' } });
+    await waitFor(() => expect(lastRequest()).toMatchObject({ alpha: 0.75 }));
+    expect(api.fetchSimilarPositions).toHaveBeenCalledTimes(2);
+    fireEvent.change(screen.getByLabelText('Results limit'), { target: { value: '20' } });
+    expect(lastRequest()).toMatchObject({ limit: 20 });
+    press('Dynamic');
+    expect(lastRequest()).toMatchObject({ mode: 'DYNAMIC', alpha: undefined });
+    expect(screen.queryByLabelText('Match more on')).not.toBeInTheDocument();
+    expect(localStorage.getItem('chessecho_similar_count')).toBe('20');
   });
 
-  it('populates FEN input when clicking a sample position', async () => {
-    const user = userEvent.setup();
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
-
-    const italianBtn = screen.getByText('Italian Game');
-    await user.click(italianBtn);
-
-    const input = screen.getByLabelText(/FEN Position/i) as HTMLInputElement;
-    expect(input.value).toContain('r1bqk1nr/pppp1ppp');
-  });
-
-  it('runs the similar-position search immediately when clicking a sample position', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.fetchSimilarPositions).mockResolvedValue(mockResponse);
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
-
-    await user.click(screen.getByText('Italian Game'));
-
-    await waitFor(() => {
-      expect(api.fetchSimilarPositions).toHaveBeenCalledWith(
-        expect.objectContaining({ fen: expect.stringContaining('r1bqk1nr/pppp1ppp') })
-      );
-    });
-  });
-
-  it('only fills the FEN input when clicking a sample position without an account', async () => {
-    const user = userEvent.setup();
-    render(<SimilarPositionsView onExplorePosition={vi.fn()} />);
-
-    await user.click(screen.getByText('Italian Game'));
-
-    const input = screen.getByLabelText(/FEN Position/i) as HTMLInputElement;
-    expect(input.value).toContain('r1bqk1nr/pppp1ppp');
-    expect(api.fetchSimilarPositions).not.toHaveBeenCalled();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('disables sample positions while a search is in flight', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.fetchSimilarPositions).mockReturnValue(new Promise(() => {}));
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Italian Game' }));
-
-    expect(screen.getByRole('button', { name: 'Italian Game' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Sicilian Defense' })).toBeDisabled();
-  });
-
-  it('hides Material Symbols ligature text from assistive technology', () => {
-    const { container } = render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
-
-    expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument();
-    container.querySelectorAll('.material-symbols-outlined').forEach((icon) => {
-      expect(icon).toHaveAttribute('aria-hidden', 'true');
-    });
-  });
-
-  it('shows error on invalid FEN submission', async () => {
-    const user = userEvent.setup();
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
-
-    const input = screen.getByLabelText(/FEN Position/i);
-    await user.type(input, 'invalid-fen-string');
-    await user.click(screen.getByRole('button', { name: /Search/i }));
-
-    expect(screen.getByText(/cannot be used as a chess position|invalid/i)).toBeInTheDocument();
-    expect(api.fetchSimilarPositions).not.toHaveBeenCalled();
-  });
-
-  it('searches similar positions and displays ranked results with chessboard thumbnails', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.fetchSimilarPositions).mockResolvedValue(mockResponse);
-
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
-
-    const input = screen.getByLabelText(/FEN Position/i);
-    await user.type(input, validFen);
-    await user.click(screen.getByRole('button', { name: /Search/i }));
-
-    await waitFor(() => {
-      expect(api.fetchSimilarPositions).toHaveBeenCalledWith(
-        expect.objectContaining({
-          fen: validFen,
-          accountId: mockConnectedAccount.id,
-          limit: 20,
-          mode: 'STRUCTURAL',
-          alpha: 0.6,
-        })
-      );
-    });
-
-    expect(screen.queryByText(/Evaluated 120 candidate positions/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Rank #1/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Score: 18.75/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Score: 15.20/i)).not.toBeInTheDocument();
-
-    const boards = screen.getAllByTestId('mock-chessboard');
-    expect(boards).toHaveLength(2);
-    expect(boards[0]).toHaveTextContent('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3');
-  });
-
-  it('renders verified Chess.com exact-ply URL and null link unavailable note', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.fetchSimilarPositions).mockResolvedValue(mockResponse);
-
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
-
-    await user.type(screen.getByLabelText(/FEN Position/i), validFen);
-    await user.click(screen.getByRole('button', { name: /Search/i }));
-
-    const verifiedLink = await screen.findByRole('link', { name: /View move on Chess.com/i });
-    expect(verifiedLink).toHaveAttribute('href', 'https://www.chess.com/game/live/123456789?move=5');
-    expect(verifiedLink).toHaveAttribute('target', '_blank');
-
-    expect(screen.getByText(/Chess.com link unavailable/i)).toBeInTheDocument();
-  });
-
-  it('shows empty state when no positions meet criteria', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.fetchSimilarPositions).mockResolvedValue({
-      queryFen: validFen,
-      candidatesEvaluated: 50,
-      shortlistedCandidatesCount: 50,
-      engineCompletedCount: 0,
-      dynamicSimilarityApplied: false,
-      fallbackReason: null,
-      queryStatus: null,
-      queryAchievedDepth: 0,
-      queryPrincipalVariations: [],
-      results: [],
-    });
-
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
-
-    await user.type(screen.getByLabelText(/FEN Position/i), validFen);
-    await user.click(screen.getByRole('button', { name: /Search/i }));
-
-    expect(await screen.findByText(/No Similar Positions Found/i)).toBeInTheDocument();
-    expect(screen.getByText(/Try searching a different position or opening line/i)).toBeInTheDocument();
-    expect(screen.queryByText(/lowering the minimum score threshold/i)).not.toBeInTheDocument();
-  });
-
-  it('navigates to Line Exploration on "Explore this position" click', async () => {
-    const user = userEvent.setup();
+  it('shows each result as a board card with Practice and View game', async () => {
     const onExplorePosition = vi.fn();
-    vi.mocked(api.fetchSimilarPositions).mockResolvedValue(mockResponse);
+    renderView({ onExplorePosition });
+    searchFor();
 
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={onExplorePosition}
-      />
-    );
+    expect(await screen.findAllByTestId('board-card')).toHaveLength(2);
+    const links = screen.getAllByRole('link', { name: 'View game' });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', 'https://www.chess.com/game/live/123456789?move=5');
 
-    await user.type(screen.getByLabelText(/FEN Position/i), validFen);
-    await user.click(screen.getByRole('button', { name: /Search/i }));
-
-    const exploreButtons = await screen.findAllByRole('button', { name: /Explore this position/i });
-    await user.click(exploreButtons[0]);
-
-    expect(onExplorePosition).toHaveBeenCalledWith({
-      fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3',
-      sanHistory: [],
-      historyStartFen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3',
-      positionId: expect.any(String),
-    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Practice' })[0]);
+    const fen = mockResponse.results[0].fen;
+    expect(onExplorePosition).toHaveBeenCalledWith({ fen, sanHistory: [], historyStartFen: fen, positionId: 'pos-1' });
   });
 
-  it('restores state and selected limit from initialSnapshot', () => {
-    const snapshot: SimilarPositionsReturnSnapshot = {
-      queryFen: validFen,
-      fenInput: validFen,
-      results: mockResponse.results,
-      selectedOccurrenceId: 'occ-1',
-      activeAccountId: mockConnectedAccount.id,
-      limit: 30,
-    };
+  it('puts the searched position first and lists every time from the occurrences read', async () => {
+    const [first, second] = mockResponse.results;
+    const same = { ...second, canonicalFen: validFen, timesReached: 3 };
+    respond({ results: [first, same] });
+    vi.mocked(api.fetchPositionOccurrences).mockResolvedValue([
+      { gameId: 'g1', platformGameId: '1', plyNumber: 5, playedAt: '2026-04-03T12:00:00Z', movePlayed: 'Bc5', severity: 'BLUNDER' },
+    ]);
+    renderView();
+    searchFor();
 
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        initialSnapshot={snapshot}
-        onExplorePosition={vi.fn()}
-      />
-    );
+    const cards = await screen.findAllByTestId('board-card');
+    expect(cards[0]).toHaveTextContent('Same position, 3 times');
+    press('Show all 3 times');
 
-    const input = screen.getByLabelText(/FEN Position/i) as HTMLInputElement;
-    expect(input.value).toBe(validFen);
-    const limitSelect = screen.getByLabelText(/Results limit/i) as HTMLSelectElement;
-    expect(limitSelect.value).toBe('30');
-    expect(screen.queryByText(/Rank #1/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Score: 18.75/i)).not.toBeInTheDocument();
+    expect(await screen.findByRole('listitem')).toHaveAttribute('data-band', 'BLUNDER');
+    expect(api.fetchPositionOccurrences).toHaveBeenCalledWith(same.positionId, mockConnectedAccount.id, 'WHITE');
   });
 
-  it('triggers immediate re-fetch with new limit when limit changes and results are displayed', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.fetchSimilarPositions).mockResolvedValue(mockResponse);
+  it('says when Dynamic could not analyse the position and switches to structure only when asked', async () => {
+    respond({ results: [], fallbackReason: 'CAPACITY_EXCEEDED' });
+    renderView();
+    press('Dynamic');
+    searchFor();
 
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
+    expect(await screen.findByText("We couldn't analyse this position right now.")).toBeInTheDocument();
+    expect(screen.queryByText(/No similar positions found/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dynamic' })).toHaveAttribute('aria-pressed', 'true');
 
-    const input = screen.getByLabelText(/FEN Position/i);
-    await user.type(input, validFen);
-    await user.click(screen.getByRole('button', { name: /Search/i }));
-
-    await waitFor(() => {
-      expect(api.fetchSimilarPositions).toHaveBeenCalledWith(
-        expect.objectContaining({
-          fen: validFen,
-          accountId: mockConnectedAccount.id,
-          limit: 20,
-          mode: 'STRUCTURAL',
-          alpha: 0.6,
-        })
-      );
-    });
-
-    // Results are now displayed. Changing limit should trigger an immediate re-fetch.
-    const limitSelect = screen.getByLabelText(/Results limit/i);
-    await user.selectOptions(limitSelect, '10');
-
-    await waitFor(() => {
-      expect(api.fetchSimilarPositions).toHaveBeenCalledWith(
-        expect.objectContaining({
-          fen: validFen,
-          accountId: mockConnectedAccount.id,
-          limit: 10,
-          mode: 'STRUCTURAL',
-          alpha: 0.6,
-        })
-      );
-    });
+    press('Try again');
+    expect(lastRequest()).toMatchObject({ mode: 'DYNAMIC', fen: validFen });
+    press('Search by structure instead');
+    expect(lastRequest()).toMatchObject({ mode: 'STRUCTURAL', fen: validFen });
   });
 
-  it('does not trigger fetch on limit change if search has not been performed', async () => {
-    const user = userEvent.setup();
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
+  it('shows unchecked matches with a notice', async () => {
+    respond({ fallbackReason: 'ENGINE_UNRESPONSIVE' });
+    renderView();
+    searchFor();
 
-    const limitSelect = screen.getByLabelText(/Results limit/i);
-    await user.selectOptions(limitSelect, '50');
+    expect(await screen.findByText("These are ordered without the engine's check right now.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('board-card')).toHaveLength(2);
+  });
 
+  it('says the games are still being prepared instead of finding nothing, for Dynamic only', async () => {
+    respond({ results: [] });
+    vi.mocked(api.fetchSimilarityPreparation).mockResolvedValue({ state: 'RUNNING', preparedPositions: 120, totalPositions: 300 });
+    renderView();
+    searchFor();
+    expect(await screen.findByText('No similar positions found for this position.')).toBeInTheDocument();
+    expect(api.fetchSimilarityPreparation).not.toHaveBeenCalled();
+
+    press('Dynamic');
+
+    expect(await screen.findByText('Dynamic search is still getting your games ready: 120 of 300 positions.')).toBeInTheDocument();
+    expect(screen.queryByText(/No similar positions found/)).not.toBeInTheDocument();
+  });
+
+  it('does not call a search of half-prepared games "nothing found", and searches again once they are ready', async () => {
+    vi.mocked(api.fetchSimilarPositions)
+      .mockResolvedValueOnce({ ...mockResponse, results: [], preparationState: 'RUNNING', preparedPositions: 1, totalPositions: 3 })
+      .mockResolvedValueOnce({ ...mockResponse, preparationState: 'READY' });
+    vi.mocked(api.fetchSimilarityPreparation).mockResolvedValue({ state: 'READY', preparedPositions: 3, totalPositions: 3 });
+    renderView();
+    press('Dynamic');
+    searchFor();
+
+    expect(await screen.findAllByTestId('board-card')).toHaveLength(2);
+    expect(api.fetchSimilarPositions).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/No similar positions found/)).not.toBeInTheDocument();
+  });
+
+  it('searches again on return when it was left while still searching', async () => {
+    renderView({
+      initialSnapshot: { fenInput: validFen, searched: { fen: validFen }, response: null, unfinished: true, activeAccountId: mockConnectedAccount.id, mode: 'DYNAMIC', alpha: 0.6 },
+    });
+
+    expect(await screen.findAllByTestId('board-card')).toHaveLength(2);
+    expect(lastRequest()).toMatchObject({ fen: validFen, mode: 'DYNAMIC' });
+  });
+
+  it.each([
+    ['rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', "The starting position is in every game, so it isn't searched."],
+    ['rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR', 'Add which side moves.'],
+  ])('shows a linked position that cannot be searched with its reason: %j', async (fen, message) => {
+    renderView({ linked: { fen } });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(box().value).toBe(fen);
     expect(api.fetchSimilarPositions).not.toHaveBeenCalled();
-    expect((limitSelect as HTMLSelectElement).value).toBe('50');
   });
 
-  it('emits updated snapshot with limit on search and exploration', async () => {
-    const user = userEvent.setup();
-    const onSnapshotChange = vi.fn();
-    vi.mocked(api.fetchSimilarPositions).mockResolvedValue(mockResponse);
+  it('offers Retry after a failed search', async () => {
+    vi.mocked(api.fetchSimilarPositions).mockRejectedValueOnce(new Error('500'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderView();
+    searchFor();
+    expect(await screen.findByText("We couldn't search your games. Try again.")).toBeInTheDocument();
 
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-        onSnapshotChange={onSnapshotChange}
-      />
-    );
+    press('Retry');
 
-    const limitSelect = screen.getByLabelText(/Results limit/i);
-    await user.selectOptions(limitSelect, '40');
-
-    const input = screen.getByLabelText(/FEN Position/i);
-    await user.type(input, validFen);
-    await user.click(screen.getByRole('button', { name: /Search/i }));
-
-    await waitFor(() => {
-      expect(api.fetchSimilarPositions).toHaveBeenCalledWith(
-        expect.objectContaining({
-          fen: validFen,
-          accountId: mockConnectedAccount.id,
-          limit: 40,
-          mode: 'STRUCTURAL',
-          alpha: 0.6,
-        })
-      );
-    });
-
-    expect(onSnapshotChange).toHaveBeenCalledWith(
-      expect.objectContaining({
-        queryFen: validFen,
-        limit: 40,
-      })
-    );
+    expect(await screen.findAllByTestId('board-card')).toHaveLength(2);
   });
 
-  it('prompts user with active-color buttons when input is piece placement only', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.fetchSimilarPositions).mockResolvedValue(mockResponse);
+  it('keeps the previous results while searching and drops an older, slower answer', async () => {
+    renderView();
+    searchFor();
+    await screen.findAllByTestId('board-card');
+    let answerSlow: (value: SimilarPositionsResponse) => void = () => {};
+    vi.mocked(api.fetchSimilarPositions)
+      .mockReturnValueOnce(new Promise((resolve) => { answerSlow = resolve; }))
+      .mockResolvedValueOnce({ ...mockResponse, results: [mockResponse.results[0]] });
 
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
+    press('Dynamic');
+    expect(screen.getByText('Searching…')).toBeInTheDocument();
+    expect(screen.getAllByTestId('board-card')).toHaveLength(2);
+    press('Structural');
+    await waitFor(() => expect(screen.getAllByTestId('board-card')).toHaveLength(1));
+    await act(async () => answerSlow({ ...mockResponse, results: [] }));
 
-    const placement = 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R';
-    await user.type(screen.getByLabelText(/FEN Position/i), placement);
-    await user.click(screen.getByRole('button', { name: /Search/i }));
-
-    expect(screen.getByText(/Active color missing/i)).toBeInTheDocument();
-    const whiteBtn = screen.getByRole('button', { name: /White to move/i });
-    const blackBtn = screen.getByRole('button', { name: /Black to move/i });
-    expect(whiteBtn).toBeInTheDocument();
-    expect(blackBtn).toBeInTheDocument();
-
-    await user.click(whiteBtn);
-
-    await waitFor(() => {
-      expect(api.fetchSimilarPositions).toHaveBeenCalledWith(
-        expect.objectContaining({
-          fen: `${placement} w - - 0 1`,
-        })
-      );
-    });
-
-    const input = screen.getByLabelText(/FEN Position/i) as HTMLInputElement;
-    expect(input.value).toBe(`${placement} w - - 0 1`);
+    expect(screen.getAllByTestId('board-card')).toHaveLength(1);
   });
 
-  it('does not show active-color buttons for structurally invalid 8-rank input', async () => {
-    const user = userEvent.setup();
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
+  it.each([
+    ['not a position', "That isn't a valid position."],
+    ['rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR', 'Add which side moves.'],
+    ['rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', "The starting position is in every game, so it isn't searched."],
+  ])('does not search %j and says why', (fen, message) => {
+    renderView();
+    searchFor(fen);
 
-    await user.type(screen.getByLabelText(/FEN Position/i), '8/8/8/8/8/8/8/8');
-    await user.click(screen.getByRole('button', { name: /Search/i }));
-
-    expect(screen.queryByRole('button', { name: /White to move/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Black to move/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/invalid/i)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(api.fetchSimilarPositions).not.toHaveBeenCalled();
   });
 
-  it('correctly styles checkmate win in emerald, checkmate loss in rose, and draws in amber', async () => {
-    const user = userEvent.setup();
-    const customResponse: SimilarPositionsResponse = {
-      ...mockResponse,
-      results: [
-        {
-          ...mockResponse.results[0],
-          positionId: 'pos-1',
-          occurrences: [
-            {
-              ...mockResponse.results[0].occurrences[0],
-              id: 'occ-won-mate',
-              gameResult: 'Won by checkmate',
-            },
-          ],
-        },
-        {
-          ...mockResponse.results[0],
-          positionId: 'pos-2',
-          occurrences: [
-            {
-              ...mockResponse.results[0].occurrences[0],
-              id: 'occ-lost-mate',
-              gameResult: 'Lost by checkmate',
-            },
-          ],
-        },
-        {
-          ...mockResponse.results[0],
-          positionId: 'pos-3',
-          occurrences: [
-            {
-              ...mockResponse.results[0].occurrences[0],
-              id: 'occ-stalemate',
-              gameResult: 'stalemate',
-            },
-          ],
-        },
-      ],
+  it('searches as soon as a missing side is chosen, and when a sample chip is pressed', () => {
+    renderView();
+    searchFor('r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R');
+    press('White to move');
+    expect(lastRequest()?.fen).toBe('r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w - - 0 1');
+
+    press('Italian Game');
+    expect(lastRequest()?.fen).toContain('r1bqk1nr/pppp1ppp');
+  });
+
+  it('sends a visitor with no account to Import and never searches', () => {
+    const onNavigateImport = vi.fn();
+    render(<SimilarPositionsView onExplorePosition={vi.fn()} onNavigateImport={onNavigateImport} />);
+    press('Italian Game');
+    press('Go to Import');
+
+    expect(screen.getByText('Connect your Chess.com account on the Import page to search your games.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+    expect(onNavigateImport).toHaveBeenCalled();
+    expect(api.fetchSimilarPositions).not.toHaveBeenCalled();
+  });
+
+  it('searches a linked position leaving its game out, until a different position is searched', async () => {
+    renderView({ linked: { fen: validFen, excludeGameId: 'game-7' } });
+    await waitFor(() => expect(lastRequest()).toMatchObject({ fen: validFen, excludeGameId: 'game-7' }));
+
+    press('Dynamic');
+    expect(lastRequest()).toMatchObject({ excludeGameId: 'game-7' });
+    press('Italian Game');
+    expect(lastRequest()?.excludeGameId).toBeUndefined();
+    expect(window.location.hash).not.toContain('excludeGameId');
+  });
+
+  it('clears the results, the typed position and the link when the account changes', async () => {
+    const view = renderView();
+    searchFor();
+    await screen.findAllByTestId('board-card');
+
+    view.rerender(
+      <SimilarPositionsView connectedAccount={{ ...mockConnectedAccount, id: 'other-account' }} onExplorePosition={vi.fn()} />
+    );
+
+    expect(screen.queryByTestId('board-card')).not.toBeInTheDocument();
+    expect(box().value).toBe('');
+    expect(window.location.hash).toBe('#similar-positions');
+    expect(api.fetchSimilarPositions).toHaveBeenCalledTimes(1);
+  });
+
+  it('comes back with the position, settings and results it was left with, without searching again', () => {
+    const snapshot: SimilarPositionsReturnSnapshot = {
+      fenInput: validFen,
+      searched: { fen: validFen },
+      response: mockResponse,
+      activeAccountId: mockConnectedAccount.id,
+      mode: 'DYNAMIC',
+      alpha: 0.6,
     };
+    renderView({ initialSnapshot: snapshot });
 
-    vi.mocked(api.fetchSimilarPositions).mockResolvedValue(customResponse);
-
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
-
-    await user.type(screen.getByLabelText(/FEN Position/i), validFen);
-    await user.click(screen.getByRole('button', { name: /Search/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Won by checkmate')).toBeInTheDocument();
-      expect(screen.getByText('Lost by checkmate')).toBeInTheDocument();
-      expect(screen.getByText('stalemate')).toBeInTheDocument();
-    });
-
-    const winBadge = screen.getByText('Won by checkmate');
-    expect(winBadge).toHaveClass('text-emerald-400');
-
-    const lossBadge = screen.getByText('Lost by checkmate');
-    expect(lossBadge).toHaveClass('text-rose-400');
-
-    const drawBadge = screen.getByText('stalemate');
-    expect(drawBadge).toHaveClass('text-amber-400');
-  });
-
-  it('renders continuous alpha slider in structural mode and updates value', async () => {
-    const user = userEvent.setup();
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
-
-    const slider = screen.getByLabelText(/Structural similarity weight/i) as HTMLInputElement;
-    expect(slider).toBeInTheDocument();
-    expect(slider.type).toBe('range');
-    expect(slider.min).toBe('0');
-    expect(slider.max).toBe('1');
-    expect(slider.step).toBe('0.05');
-    expect(Number(slider.value)).toBe(0.6);
-
-    expect(screen.getByText('Piece Placement (0.0)')).toBeInTheDocument();
-    expect(screen.getByText('Balanced (0.6)')).toBeInTheDocument();
-    expect(screen.getByText('Pawn Structure (1.0)')).toBeInTheDocument();
-
-    // In Dynamic mode, slider is hidden
-    await user.click(screen.getByRole('button', { name: 'Dynamic' }));
-    expect(screen.queryByLabelText(/Structural similarity weight/i)).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Structural' }));
-    expect(screen.getByLabelText(/Structural similarity weight/i)).toBeInTheDocument();
-  });
-
-  it('passes alpha to fetchSimilarPositions only in structural mode', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.fetchSimilarPositions).mockResolvedValue(mockResponse);
-
-    render(
-      <SimilarPositionsView
-        connectedAccount={mockConnectedAccount}
-        onExplorePosition={vi.fn()}
-      />
-    );
-
-    const slider = screen.getByLabelText(/Structural similarity weight/i);
-    fireEvent.change(slider, { target: { value: '0.75' } });
-
-    const input = screen.getByLabelText(/FEN Position/i);
-    await user.type(input, validFen);
-    await user.click(screen.getByRole('button', { name: /Search/i }));
-
-    await waitFor(() => {
-      expect(api.fetchSimilarPositions).toHaveBeenCalledWith(
-        expect.objectContaining({
-          fen: validFen,
-          mode: 'STRUCTURAL',
-          alpha: 0.75,
-        })
-      );
-    });
-
-    // Switch to Dynamic mode: alpha should be undefined
-    await user.click(screen.getByRole('button', { name: 'Dynamic' }));
-
-    await waitFor(() => {
-      expect(api.fetchSimilarPositions).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          fen: validFen,
-          mode: 'DYNAMIC',
-          alpha: undefined,
-        })
-      );
-    });
+    expect(box().value).toBe(validFen);
+    expect(screen.getByRole('button', { name: 'Dynamic' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByTestId('board-card')).toHaveLength(2);
+    expect(api.fetchSimilarPositions).not.toHaveBeenCalled();
   });
 });

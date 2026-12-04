@@ -5,6 +5,9 @@ import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.Game
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.PositionOccurrence
+import com.chessprobe.domain.clustering.PositionContinuationArtifact
+import com.chessprobe.domain.clustering.PositionContinuationStatus
+import com.chessprobe.domain.clustering.TacticalResolutionStatus
 import com.chessprobe.domain.continuation.ContinuationResult
 import com.chessprobe.domain.continuation.PrincipalVariation
 import com.chessprobe.domain.continuation.SearchStatus
@@ -14,10 +17,13 @@ import com.chessprobe.repository.ChessAccountRepository
 import com.chessprobe.repository.GameRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.repository.PositionRepository
+import com.chessprobe.repository.clustering.PositionContinuationArtifactRepository
 import com.chessprobe.service.BatchContinuationResult
 import com.chessprobe.service.StockfishService
 import com.chessprobe.service.auth.IdentitySessionService
 import com.chessprobe.service.auth.VerifiedIdentityClaims
+import com.chessprobe.service.clustering.DynamicContinuationCoordinator
+import com.chessprobe.service.similarity.FenPositionValidator
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -67,6 +73,12 @@ class SimilarPositionsControllerIntegrationTest {
 
     @Autowired
     private lateinit var occurrenceRepository: PositionOccurrenceRepository
+
+    @Autowired
+    private lateinit var artifactRepository: PositionContinuationArtifactRepository
+
+    @Autowired
+    private lateinit var coordinator: DynamicContinuationCoordinator
 
     @MockBean
     private lateinit var stockfishService: StockfishService
@@ -322,31 +334,59 @@ class SimilarPositionsControllerIntegrationTest {
         assertTrue(body.results[0].score > 0.0)
     }
 
+    // H2 cannot run the conflict-safe inserts of a live resolution; those paths are in DynamicQueryTokensIntegrationTest.
     @Test
-    fun `authenticated user receives clean failure in dynamic mode when engine fails`() {
-        whenever(stockfishService.analyzeMultiPv(any(), any(), any())).thenThrow(
-            RuntimeException("Stockfish process crashed"),
-        )
-
+    fun `dynamic mode reports that the query tokens came from the stored continuation`() {
         val userSession = createSession("owner-${UUID.randomUUID()}")
         val account = createAccount("owner-user-${UUID.randomUUID()}")
         connectAccount(userSession.principal.appUserId, account)
 
-        val game = createGame(account, "https://www.chess.com/game/live/123456789")
-        val posFen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
-        val position = createPosition(posFen)
-        createOccurrence(game, position, 4, "Nf3")
-
         val queryFen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3"
-        val response = get(buildUrl(queryFen, accountId = account.id, mode = "DYNAMIC"), userSession.rawSecret)
-        assertEquals(HttpStatus.OK, response.statusCode)
+        val position = positionRepository.save(Position(hash = FenPositionValidator().positionHash(queryFen), fen = queryFen))
+        positionIds.add(position.id)
+        val artifact =
+            artifactRepository.save(
+                PositionContinuationArtifact(
+                    positionId = position.id,
+                    configHash = coordinator.defaultConfigHash,
+                    status = PositionContinuationStatus.COMPLETED,
+                    resolutionStatus = TacticalResolutionStatus.RESOLVED_QUIET,
+                    achievedDepth = 10,
+                    resolvedMoves = "g1f3 g8f6",
+                ),
+            )
 
+        try {
+            val response = get(buildUrl(queryFen, accountId = account.id, mode = "DYNAMIC"), userSession.rawSecret)
+            assertEquals(HttpStatus.OK, response.statusCode)
+
+            val body = objectMapper.readValue(response.body, SimilarPositionsResponse::class.java)
+            assertEquals("DYNAMIC", body.mode)
+            assertEquals("STORED", body.queryTokensSource)
+            assertNull(body.fallbackReason)
+        } finally {
+            artifactRepository.delete(artifact)
+        }
+    }
+
+    @Test
+    fun `includeQueryPosition lists the searched position first`() {
+        val userSession = createSession("owner-${UUID.randomUUID()}")
+        val account = createAccount("owner-user-${UUID.randomUUID()}")
+        connectAccount(userSession.principal.appUserId, account)
+
+        val queryFen = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
+        val position = positionRepository.save(Position(hash = FenPositionValidator().positionHash(queryFen), fen = queryFen))
+        positionIds.add(position.id)
+        createOccurrence(createGame(account, "https://www.chess.com/game/live/424242"), position, 5, "Bb5")
+
+        val uri = java.net.URI.create("${buildUrl(queryFen, accountId = account.id)}&includeQueryPosition=true")
+        val response = get(uri, userSession.rawSecret)
+        assertEquals(HttpStatus.OK, response.statusCode, response.body)
         val body = objectMapper.readValue(response.body, SimilarPositionsResponse::class.java)
-        assertEquals(queryFen, body.queryFen)
-        assertEquals("DYNAMIC", body.mode)
-        assertEquals(true, body.dynamicSimilarityApplied)
-        assertEquals("ENGINE_FAILED", body.fallbackReason)
-        assertTrue(body.results.isEmpty())
+
+        assertEquals(position.id, body.results.first().positionId)
+        assertEquals(1, body.results.first().timesReached)
     }
 
     private fun buildUrl(

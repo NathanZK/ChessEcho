@@ -13,7 +13,9 @@ import java.util.UUID
  * [queryAchievedDepth] the depth reached on it (0 when no search ran). For `DYNAMIC` responses that read the
  * stored corpus, [preparationState] (`NOT_STARTED`, `RUNNING`, `READY` or `PARTLY_FAILED`), [preparedPositions] and
  * [totalPositions] say how much of the account's positions were prepared; while `RUNNING` the results come from the
- * prepared ones only. All three are `null` for structural searches and the `CAPACITY_EXCEEDED` fallback.
+ * prepared ones only. All three are `null` for structural searches and when there was no engine permit for the query.
+ * [queryTokensSource] is `STORED` or `ENGINE` (where the query position's tokens came from, also when there turned out
+ * to be none) and `null` for structural searches and when the engine was needed and did not answer.
  */
 data class SimilarPositionsResponse(
     val queryFen: String,
@@ -30,6 +32,7 @@ data class SimilarPositionsResponse(
     val preparationState: String? = null,
     val preparedPositions: Int? = null,
     val totalPositions: Int? = null,
+    val queryTokensSource: String? = null,
 )
 
 /** An engine principal variation; [rank] is its MultiPV index. */
@@ -57,6 +60,8 @@ data class SimilarPositionResult(
     val achievedDepth: Int,
     val principalVariations: List<PrincipalVariationDto>,
     val occurrences: List<SimilarPositionOccurrenceDto>,
+    /** Every time the account reached this position with the searched colour; [occurrences] may list fewer. */
+    val timesReached: Int = 0,
 )
 
 /** A game in which the user reached a similar position; [chessComUrl] is `null` when no game link can be built. */

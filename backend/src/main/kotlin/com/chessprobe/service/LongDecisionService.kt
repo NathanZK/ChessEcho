@@ -129,6 +129,7 @@ class LongDecisionService(
         val decisionTimeMs = requireNotNull(occurrence.decisionTimeMs)
         return LongDecisionOccurrenceResponse(
             id = occurrence.id,
+            gameId = game.id,
             positionId = occurrence.position.id,
             fen = occurrence.position.fen,
             playerColor = occurrence.playerColor,

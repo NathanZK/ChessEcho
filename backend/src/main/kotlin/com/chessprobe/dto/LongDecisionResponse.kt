@@ -13,6 +13,7 @@ import java.util.UUID
 data class LongDecisionOccurrenceResponse(
     val id: UUID,
     val positionId: UUID,
+    val gameId: UUID,
     val fen: String,
     val playerColor: String,
     val plyNumber: Int,

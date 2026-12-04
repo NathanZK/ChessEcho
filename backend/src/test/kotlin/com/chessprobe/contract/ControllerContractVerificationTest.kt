@@ -173,6 +173,7 @@ class ControllerContractVerificationTest {
                 alpha = eq(0.60),
                 maxPositionsPerGame = eq(1),
                 excludeGameId = isNull(),
+                includeQueryPosition = eq(false),
             ),
         ).thenReturn(createSampleSimilarPositionsResult(fen, positionId))
 
@@ -440,6 +441,7 @@ class ControllerContractVerificationTest {
                         LongDecisionOccurrenceResponse(
                             id = UUID.randomUUID(),
                             positionId = positionId,
+                            gameId = UUID.randomUUID(),
                             fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
                             playerColor = "WHITE",
                             plyNumber = 10,

@@ -42,10 +42,10 @@ describe('shared Explore a position entry', () => {
 
     openExploreModal();
     const dialog = screen.getByRole('dialog', { name: 'Explore a position' });
-    fireEvent.change(within(dialog).getByLabelText('FEN'), {
+    fireEvent.change(within(dialog).getByLabelText('FEN Position'), {
       target: { value: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue from FEN' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
 
     expect(onExplorePosition).toHaveBeenCalledWith({
       fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
@@ -58,12 +58,12 @@ describe('shared Explore a position entry', () => {
     renderHeader();
     openExploreModal();
     const dialog = screen.getByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText('FEN'), {
+    fireEvent.change(within(dialog).getByLabelText('FEN Position'), {
       target: { value: 'not a FEN' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue from FEN' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
 
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(/Invalid FEN/i);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent("That isn't a valid position.");
     expect(onExplorePosition).not.toHaveBeenCalled();
   });
 
@@ -75,11 +75,10 @@ describe('shared Explore a position entry', () => {
     fireEvent.change(within(dialog).getByLabelText('PGN'), {
       target: { value: '1. e4 e5 2. Nf3' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Load PGN' }));
     fireEvent.change(within(dialog).getByLabelText('Choose a position'), {
       target: { value: '3' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue from this position' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
 
     expect(onExplorePosition).toHaveBeenCalledWith({
       fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2',
@@ -96,10 +95,24 @@ describe('shared Explore a position entry', () => {
     fireEvent.change(within(dialog).getByLabelText('PGN'), {
       target: { value: 'not a PGN' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Load PGN' }));
 
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(/couldn't read that PGN/i);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent("That PGN can't be read. Check the moves.");
     expect(onExplorePosition).not.toHaveBeenCalled();
+  });
+
+  it('keeps Tab inside the dialog and gives focus back to Explore / Tools on close', () => {
+    renderHeader();
+    openExploreModal();
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText('FEN Position')).toHaveFocus();
+
+    const submit = within(dialog).getByRole('button', { name: 'Continue' });
+    submit.focus();
+    fireEvent.keyDown(submit, { key: 'Tab' });
+    expect(within(dialog).getByRole('button', { name: 'Close dialog' })).toHaveFocus();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Explore / Tools' })).toHaveFocus();
   });
 
   it('closes without changing the position session', () => {

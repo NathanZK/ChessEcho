@@ -26,17 +26,14 @@ async function openDialog(page: Page, tab = 'weaknesses', mocks: Parameters<type
 async function submitFen(page: Page, fen: string) {
   const dialog = await openDialog(page);
   await dialog.locator('#position-fen').fill(fen);
-  await dialog.getByRole('button', { name: /Continue from FEN/i }).click();
+  await dialog.getByRole('button', { name: 'Continue' }).click();
   return dialog;
 }
 
-// Pastes a PGN; presses "Load PGN" only where the page still asks for it, so the check holds before and after F148.
 async function pastePgn(page: Page, pgn: string) {
   const dialog = await openDialog(page);
   await dialog.getByRole('tab', { name: 'PGN' }).click();
   await dialog.locator('#position-pgn').fill(pgn);
-  const load = dialog.getByRole('button', { name: 'Load PGN' });
-  if (await load.count()) await load.click();
   return dialog;
 }
 
@@ -71,7 +68,7 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
     await expect(fenTextarea).toBeVisible();
     await fenTextarea.fill(DEFAULT_MOCK_PUZZLE.fen);
 
-    const continueButton = page.getByRole('button', { name: /Continue from FEN/i });
+    const continueButton = page.getByRole('button', { name: 'Continue' });
     await continueButton.click();
 
     // 7. Verify transition to practice shell in exploration mode
@@ -99,14 +96,13 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
   test('exit returns to the tab the dialog was opened from', async ({ page }) => {
     const dialog = await openDialog(page, 'long-decisions');
     await dialog.locator('#position-fen').fill(ITALIAN_FEN);
-    await dialog.getByRole('button', { name: /Continue from FEN/i }).click();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
     await expect(page.locator('[data-testid="practice-board-area"]')).toBeVisible();
     await page.getByRole('button', { name: /^Back to / }).first().click();
     await expect(page).toHaveURL(/#long-decisions/);
   });
 
   test('the dialog offers the four sample positions, and a chip fills the position', async ({ page }) => {
-    test.fail(true, 'Not built: sample positions in Explore a position (F145)');
     const dialog = await openDialog(page);
     for (const name of ['Italian Game', 'Sicilian Defense', 'French Defense', "Queen's Gambit"]) {
       await expect.soft(dialog.getByRole('button', { name }), `${name} chip`).toBeVisible();
@@ -116,7 +112,6 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
   });
 
   test('a valid FEN shows a board preview before you continue, and an invalid one removes it', async ({ page }) => {
-    test.fail(true, 'Not built: board preview of the typed position (F144)');
     const dialog = await openDialog(page);
     const preview = dialog.locator('[data-testid="position-preview"]');
     await expect(preview).toBeHidden();
@@ -127,10 +122,9 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
   });
 
   test('a FEN with no side to move keeps the preview and offers White to move and Black to move', async ({ page }) => {
-    test.fail(true, 'Not built: the side-to-move choice in Explore a position (F147)');
     const dialog = await openDialog(page);
     await dialog.locator('#position-fen').fill(NO_SIDE_FEN);
-    await dialog.getByRole('button', { name: /Continue/i }).click();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
     await expect(dialog.getByText('Add which side moves.')).toBeVisible();
     await expect(dialog.locator('[data-testid="position-preview"]')).toBeVisible();
     await dialog.getByRole('button', { name: 'White to move' }).click();
@@ -138,7 +132,6 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
   });
 
   test('a pasted PGN lists its moves at once with the last move chosen', async ({ page }) => {
-    test.fail(true, 'Not built: the PGN loads as it is pasted (F148)');
     const dialog = await openDialog(page);
     await dialog.getByRole('tab', { name: 'PGN' }).click();
     await dialog.locator('#position-pgn').fill(GAME_PGN);
@@ -148,10 +141,9 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
   });
 
   test('the same plain messages appear for a bad FEN, a bad PGN and two games', async ({ page }) => {
-    test.fail(true, 'Not built: one set of plain messages on every position input (F149)');
     const dialog = await openDialog(page);
     await dialog.locator('#position-fen').fill('8/8/8/8 w - - 0 1');
-    await dialog.getByRole('button', { name: /Continue/i }).click();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
     await expect(dialog.getByRole('alert')).toHaveText("That isn't a valid position.");
     await dialog.getByRole('tab', { name: 'PGN' }).click();
     await dialog.locator('#position-pgn').fill('1. e4 zzz');
@@ -163,7 +155,7 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
   test('a position with Black to move starts with Black to play', async ({ page }) => {
     const dialog = await openDialog(page);
     await dialog.locator('#position-fen').fill(BLACK_TO_MOVE_FEN);
-    await dialog.getByRole('button', { name: /Continue from FEN/i }).click();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
     await expect(page.locator('[data-testid="practice-board-area"]')).toBeVisible();
     await playSanMove(page, BLACK_TO_MOVE_FEN, 'e5');
     await expect(page.getByText('Move Evaluation Failed')).toHaveCount(0);
@@ -173,14 +165,14 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
   test('a signed-out visitor can explore a position', async ({ page }) => {
     const dialog = await openDialog(page, 'weaknesses', { authenticated: false });
     await dialog.locator('#position-fen').fill(ITALIAN_FEN);
-    await dialog.getByRole('button', { name: /Continue from FEN/i }).click();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
     await expect(page.locator('[data-testid="practice-board-area"]')).toBeVisible();
   });
 
   test('when the engine fails on a move, the page says so and Retry recovers', async ({ page }) => {
     const dialog = await openDialog(page, 'weaknesses', { evaluateMoveFault: { fault: 'server_error_500', failureCount: 1 } });
     await dialog.locator('#position-fen').fill(BLACK_TO_MOVE_FEN);
-    await dialog.getByRole('button', { name: /Continue from FEN/i }).click();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
     await expect(page.locator('[data-testid="practice-board-area"]')).toBeVisible();
     await playSanMove(page, BLACK_TO_MOVE_FEN, 'e5');
     await expect(page.getByText('Move Evaluation Failed')).toBeVisible();
@@ -189,18 +181,16 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
   });
 
   test('a position where the side not to move is in check is refused with a plain message', async ({ page }) => {
-    test.fail(true, 'Not built: impossible positions refused in the shared position input (F150)');
     const dialog = await submitFen(page, OPPONENT_IN_CHECK_FEN);
     await expect(dialog.getByRole('alert')).toHaveText("That position can't occur: the side not to move is in check.");
     await expect(page).toHaveURL(/#weaknesses/);
   });
 
   test('a checkmate or stalemate position says the game is already over', async ({ page }) => {
-    test.fail(true, 'Not built: finished positions refused in the shared position input (F150)');
     const dialog = await submitFen(page, MATE_FEN);
     await expect.soft(dialog.getByRole('alert'), 'checkmate').toHaveText('This position is already over (checkmate).');
     await dialog.locator('#position-fen').fill(STALEMATE_FEN);
-    await dialog.getByRole('button', { name: /Continue from FEN/i }).click();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
     await expect.soft(dialog.getByRole('alert'), 'stalemate').toHaveText('This position is already over (stalemate).');
   });
 
@@ -210,22 +200,20 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
   });
 
   test('a reload on an explored position restores it', async ({ page }) => {
-    test.fail(true, 'Not built: the explored position in the link (F151)');
     await submitFen(page, BLACK_TO_MOVE_FEN);
-    await expect(page.getByTitle(/Exit Exploration/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Back to / })).toBeVisible();
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await expect(page.getByTitle(/Exit Exploration/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Back to / })).toBeVisible();
   });
 
   test('opening the dialog mid-exploration replaces the position and Exit still returns to the first tab', async ({ page }) => {
-    test.fail(true, 'Not built: the first tab is remembered when a second exploration starts (F152)');
     await submitFen(page, BLACK_TO_MOVE_FEN);
-    await expect(page.getByTitle(/Exit Exploration/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Back to / })).toBeVisible();
     await page.getByRole('button', { name: /Explore \/ Tools/i }).click();
     await page.getByRole('menuitem', { name: /Explore a position/i }).click();
     const second = page.getByRole('dialog', { name: /Explore a position/i });
     await second.locator('#position-fen').fill(ITALIAN_FEN);
-    await second.getByRole('button', { name: /Continue from FEN/i }).click();
+    await second.getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('button', { name: /^Back to / }).first().click();
     await expect(page).toHaveURL(/#weaknesses/);
   });
@@ -248,26 +236,22 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
   });
 
   test('a Chess960 game is refused as not standard chess', async ({ page }) => {
-    test.fail(true, 'Not built: the standard-chess-only message (F153)');
     const dialog = await pastePgn(page, '[Variant "Chess960"]\n[SetUp "1"]\n[FEN "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1"]\n\n1. g3 *');
     await expect(dialog.getByRole('alert')).toHaveText('Only standard chess is supported.');
   });
 
   test('a game with no moves says so', async ({ page }) => {
-    test.fail(true, 'Not built: the no-moves message (F153)');
     const dialog = await pastePgn(page, '1-0');
     await expect(dialog.getByRole('alert')).toHaveText('That PGN has no moves.');
   });
 
   test('focus stays inside the dialog while it is open', async ({ page }) => {
-    test.fail(true, 'Not built: a focus trap in the dialog (F154)');
     const dialog = await openDialog(page);
     for (let i = 0; i < 8; i++) await page.keyboard.press('Tab');
     expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
   });
 
   test('closing the dialog returns focus to the Explore / Tools button', async ({ page }) => {
-    test.fail(true, 'Not built: focus returns to the menu button (F154)');
     await openDialog(page);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: /Explore \/ Tools/i })).toBeFocused();
@@ -288,7 +272,6 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
   };
 
   test('picking a tray piece and clicking a square places it and rewrites the FEN', async ({ page }) => {
-    test.fail(true, 'Not built: the board editor (F146)');
     const dialog = await openEditor(page);
     await dialog.getByRole('button', { name: 'White queen' }).click();
     await preview(dialog).locator('[data-square="d4"]').click();
@@ -297,24 +280,21 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
   });
 
   test('clicking a piece and then another square moves it', async ({ page }) => {
-    test.fail(true, 'Not built: the board editor (F146)');
     const dialog = await openEditor(page);
     await preview(dialog).locator('[data-square="e4"]').click();
     await preview(dialog).locator('[data-square="d4"]').click();
     expect(await squareOf(dialog, 'd4')).toMatchObject({ type: 'p', color: 'w' });
-    expect(await squareOf(dialog, 'e4')).toBeNull();
+    expect(await squareOf(dialog, 'e4')).toBeUndefined();
   });
 
   test('"Remove piece" and a click on a square removes the piece', async ({ page }) => {
-    test.fail(true, 'Not built: the board editor (F146)');
     const dialog = await openEditor(page);
     await dialog.getByRole('button', { name: 'Remove piece' }).click();
     await preview(dialog).locator('[data-square="c6"]').click();
-    expect(await squareOf(dialog, 'c6')).toBeNull();
+    expect(await squareOf(dialog, 'c6')).toBeUndefined();
   });
 
   test('editing the FEN box redraws the board', async ({ page }) => {
-    test.fail(true, 'Not built: the board editor (F146)');
     const dialog = await openEditor(page);
     await fenOf(dialog).fill('4k3/8/8/8/8/8/8/4K2R w K - 0 1');
     await expect(preview(dialog).locator('[data-square="h1"]')).toHaveAttribute('data-piece', 'wr');
@@ -322,7 +302,6 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
   });
 
   test('"Black to move" changes the side in the FEN, and the chosen side is marked', async ({ page }) => {
-    test.fail(true, 'Not built: the board editor (F146)');
     const dialog = await openEditor(page);
     await dialog.getByRole('button', { name: 'Black to move' }).click();
     await expect(fenOf(dialog)).toHaveValue(/^\S+ b /);
@@ -330,7 +309,6 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
   });
 
   test('moving the king off its square drops the castling rights it carried', async ({ page }) => {
-    test.fail(true, 'Not built: the board editor (F146)');
     const dialog = await openEditor(page);
     await preview(dialog).locator('[data-square="e1"]').click();
     await preview(dialog).locator('[data-square="d1"]').click();
@@ -340,19 +318,52 @@ test.describe('Journey J08: Explore Position Practice & Return Flow', () => {
   });
 
   test('an edit that removes a king is refused with the plain message and the editor stays', async ({ page }) => {
-    test.fail(true, 'Not built: the board editor (F146)');
     const dialog = await openEditor(page);
     await dialog.getByRole('button', { name: 'Remove piece' }).click();
     await preview(dialog).locator('[data-square="e1"]').click();
-    await dialog.getByRole('button', { name: /Continue/i }).click();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
     await expect(dialog.getByRole('alert')).toHaveText("That isn't a valid position.");
   });
 
   test('an edited position is the one that is explored', async ({ page }) => {
-    test.fail(true, 'Not built: the board editor (F146)');
     const dialog = await openEditor(page);
     await dialog.getByRole('button', { name: 'Black to move' }).click();
-    await dialog.getByRole('button', { name: /Continue/i }).click();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
     await expect(page.locator('[data-testid="practice-board-area"]')).toBeVisible();
+  });
+
+  // Dragging on the preview does what clicking does (F146).
+  const drag = async (page: Page, from: ReturnType<Page['locator']>, to: { x: number; y: number }) => {
+    const box = (await from.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 10 });
+    await page.mouse.up();
+  };
+
+  test('dragging a piece to a square moves it', async ({ page }) => {
+    const dialog = await openEditor(page);
+    const target = (await preview(dialog).locator('[data-square="d4"]').boundingBox())!;
+    await drag(page, preview(dialog).locator('[data-square="e4"]'), { x: target.x + target.width / 2, y: target.y + target.height / 2 });
+    await expect(preview(dialog).locator('[data-square="d4"]')).toHaveAttribute('data-piece', 'wp');
+    expect(await squareOf(dialog, 'e4')).toBeUndefined();
+  });
+
+  test('dragging a piece off the board removes it', async ({ page }) => {
+    const dialog = await openEditor(page);
+    await drag(page, preview(dialog).locator('[data-square="c6"]'), { x: 5, y: 5 });
+    await expect(preview(dialog).locator('[data-square="c6"]')).not.toHaveAttribute('data-piece', /.+/);
+    await expect(dialog).toBeVisible();
+  });
+
+  test('after a reload, Exit goes back and Practice Puzzles still has its queue', async ({ page }) => {
+    await submitFen(page, BLACK_TO_MOVE_FEN);
+    await expect(page.getByRole('button', { name: /^Back to / })).toBeVisible();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /^Back to / }).click();
+    await expect(page).toHaveURL(/#weaknesses/);
+
+    await page.getByRole('button', { name: 'Practice Puzzles' }).click();
+    await expect(page.getByRole('heading', { name: DEFAULT_MOCK_PUZZLE.openingTitle })).toBeVisible();
   });
 });

@@ -96,6 +96,7 @@ class LongDecisionControllerIntegrationTest : AbstractIntegrationTest() {
         assertEquals("Nf3", firstBody["content"][0]["movePlayed"].textValue())
         assertEquals("BULLET", firstBody["content"][0]["timeControl"].textValue())
         assertEquals(first.game.platformGameId, firstBody["content"][0]["platformGameId"].textValue())
+        assertEquals(first.game.id.toString(), firstBody["content"][0]["gameId"].textValue())
         assertEquals(first.game.blackUsername, firstBody["content"][0]["opponentUsername"].textValue())
         assertEquals(first.position.fen, firstBody["content"][0]["fen"].textValue())
         assertEquals("CRITICAL", firstBody["content"][0]["severity"].textValue())

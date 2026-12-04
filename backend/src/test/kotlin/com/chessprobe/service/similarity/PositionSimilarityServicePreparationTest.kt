@@ -1,6 +1,9 @@
 package com.chessprobe.service.similarity
 
 import com.chessprobe.domain.ChessAccount
+import com.chessprobe.domain.EngineAnalysis
+import com.chessprobe.domain.MoveEvaluation
+import com.chessprobe.domain.Position
 import com.chessprobe.domain.SimilarityRetrievalMode
 import com.chessprobe.domain.continuation.ContinuationResult
 import com.chessprobe.domain.continuation.PrincipalVariation
@@ -8,8 +11,6 @@ import com.chessprobe.domain.continuation.SearchStatus
 import com.chessprobe.repository.EngineAnalysisRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.service.BatchContinuationResult
-import com.chessprobe.service.EngineCandidate
-import com.chessprobe.service.EvalScore
 import com.chessprobe.service.GameOutcomeNormalizer
 import com.chessprobe.service.PgnHeaderTagReader
 import com.chessprobe.service.StockfishService
@@ -38,6 +39,8 @@ class PositionSimilarityServicePreparationTest {
     private val stockfishService: StockfishService = mock()
     private val occurrenceRepository: PositionOccurrenceRepository = mock()
     private val dynamicScorer = DynamicTacticalScorer()
+    private val queryResolver: DynamicQueryResolver = mock()
+    private val engineAnalysisRepository: EngineAnalysisRepository = mock()
     private val account = ChessAccount(id = UUID.randomUUID(), platform = "CHESS_COM", username = "testplayer")
     private val queryFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
@@ -45,8 +48,8 @@ class PositionSimilarityServicePreparationTest {
 
     @BeforeEach
     fun setUp() {
-        whenever(stockfishService.analyzeMultiPv(eq(queryFen), any(), any()))
-            .thenReturn(listOf(EngineCandidate(move = "g1f3", score = EvalScore(cp = 50, mate = null))))
+        val tokens = dynamicScorer.extractDynamicTokens(queryFen, listOf("g1f3"))
+        whenever(queryResolver.resolve(queryFen)).thenReturn(QueryTokens(tokens, listOf("g1f3"), 10, QueryTokensSource.STORED))
         service =
             PositionSimilarityService(
                 corpusProvider = mock(),
@@ -62,7 +65,8 @@ class PositionSimilarityServicePreparationTest {
                 gameOutcomeNormalizer = GameOutcomeNormalizer(PgnHeaderTagReader()),
                 dynamicCache = DynamicSimilarityCache(),
                 personalDynamicCorpusProvider = personalDynamicCorpusProvider,
-                engineAnalysisRepository = mock<EngineAnalysisRepository>(),
+                engineAnalysisRepository = engineAnalysisRepository,
+                queryResolver = queryResolver,
                 preparationService = preparationService,
             )
     }
@@ -123,6 +127,9 @@ class PositionSimilarityServicePreparationTest {
                 candidates.size,
             )
         }
+        val analysis = EngineAnalysis(position = Position(id = preparedId, fen = candidateFen, hash = "h"), depth = 10, bestMove = null)
+        analysis.moveEvaluations.add(MoveEvaluation(engineAnalysis = analysis, move = "e4", evalLossFromBest = 1.0))
+        whenever(engineAnalysisRepository.findByPositionIdInWithMoveEvaluations(any())).thenReturn(listOf(analysis))
         val running = PreparationProgress(PreparationState.RUNNING, 1, 2)
         whenever(preparationService.progress(account.id)).thenReturn(running)
 
@@ -171,7 +178,8 @@ class PositionSimilarityServicePreparationTest {
             service.findSimilarPositions(queryFen = queryFen, account = account, mode = SimilarityRetrievalMode.STRUCTURAL).preparation,
         )
 
-        val busy = concurrencyManager.withPermitOrFallback({ search() }, { error("permit expected") })
+        whenever(queryResolver.resolve(queryFen)).thenReturn(QueryTokens(fallbackReason = "CAPACITY_EXCEEDED"))
+        val busy = search()
         assertEquals("CAPACITY_EXCEEDED", busy.fallbackReason)
         assertNull(busy.preparation)
     }

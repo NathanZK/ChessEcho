@@ -12,7 +12,7 @@ export const SPEED_NAMES = { BULLET: 'Bullet', BLITZ: 'Blitz', RAPID: 'Rapid', C
 export interface LongDecisionBoardCardProps {
   occurrence: LongDecisionOccurrence;
   onExplorePosition?: (occurrence: LongDecisionOccurrence) => boolean | void;
-  onFindSimilar?: (fen: string) => void;
+  onFindSimilar?: (fen: string, excludeGameId?: string) => void;
 }
 
 export function LongDecisionBoardCard({ occurrence, onExplorePosition, onFindSimilar }: LongDecisionBoardCardProps) {
@@ -35,7 +35,7 @@ export function LongDecisionBoardCard({ occurrence, onExplorePosition, onFindSim
             </button>
           )}
           {onFindSimilar && (
-            <button type="button" className={CARD_BUTTON} onClick={() => onFindSimilar(occurrence.fen)}>Find similar positions</button>
+            <button type="button" className={CARD_BUTTON} onClick={() => onFindSimilar(occurrence.fen, occurrence.gameId)}>Find similar positions</button>
           )}
           {gameUrl && (
             <a href={gameUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary hover:underline">View game</a>

@@ -64,6 +64,18 @@ class NominalSearchAbortedException(
     message: String,
 ) : IllegalStateException(message)
 
+/** What [DynamicContinuationCoordinator.resolveForQuery] did. */
+sealed interface QueryResolveOutcome {
+    /** Another worker holds the row, or saved it since the request began: read it instead. */
+    data object Held : QueryResolveOutcome
+
+    /** This call ran the engine; [continuation] is `null` when the engine could not finish the line. */
+    data class Ran(
+        /** The computed line, also when saving it lost the lease. */
+        val continuation: TacticalContinuation?,
+    ) : QueryResolveOutcome
+}
+
 /**
  * Computes and caches per-position tactical continuations ([PositionContinuationArtifact]) keyed by
  * position and engine/search config hash, for dynamic clustering.
@@ -507,6 +519,82 @@ class DynamicContinuationCoordinator(
         return executeAndPersistContinuation(position, targetId, leaseToken, configHash)
     }
 
+    /**
+     * Computes the continuation of [position] for a search that cannot use what is stored, under the row's lease, and
+     * saves it. Unlike the background path it also takes a finished but unresolved row and one out of retries (see
+     * `claimForQuery`). [requestedAt] is when the search began. Not `@Transactional`; blocks on the engine.
+     */
+    fun resolveForQuery(
+        position: Position,
+        requestedAt: Instant,
+        configHash: String = defaultConfigHash,
+    ): QueryResolveOutcome {
+        val leaseToken = UUID.randomUUID().toString()
+        val now = Instant.now()
+        val leaseExpiresAt = now.plusSeconds(LEASE_DURATION_SECONDS)
+        val claimed =
+            inTransaction {
+                artifactRepository.insertPendingIfAbsent(
+                    id = UUID.randomUUID(),
+                    positionId = position.id,
+                    configHash = configHash,
+                    leaseToken = leaseToken,
+                    leaseExpiresAt = leaseExpiresAt,
+                    now = now,
+                ) > 0 ||
+                    artifactRepository.claimForQuery(position.id, configHash, leaseToken, leaseExpiresAt, requestedAt, now) > 0
+            }
+        if (!claimed) return QueryResolveOutcome.Held
+
+        val row = requireNotNull(artifactRepository.findState(position.id, configHash)) { "Claimed artifact is missing" }
+        val continuation =
+            try {
+                resolveTacticalContinuation(rootFen = position.fen, targetDepth = 10, quiescenceOptions = precomputeOptions)
+            } catch (e: Exception) {
+                logger.warn("Failed to compute the query continuation for position {}", position.id, e)
+                null
+            }
+        val usable = continuation?.takeIf { it.resolutionStatus != TacticalResolutionStatus.OPERATIONAL_FAILURE }
+        inTransaction {
+            when {
+                usable != null -> complete(row.id, leaseToken, PositionContinuationStatus.COMPLETED, usable)
+                // A finished row is never downgraded by a failed search.
+                row.status == PositionContinuationStatus.COMPLETED -> artifactRepository.releaseLease(row.id, leaseToken, Instant.now())
+                else ->
+                    artifactRepository.failLeasedArtifact(
+                        id = row.id,
+                        leaseToken = leaseToken,
+                        status = PositionContinuationStatus.FAILED,
+                        resolutionStatus = TacticalResolutionStatus.OPERATIONAL_FAILURE,
+                        terminationReason = continuation?.terminationReason,
+                        errorMessage = "Query-time resolution failed",
+                        now = Instant.now(),
+                    )
+            }
+        }
+        return QueryResolveOutcome.Ran(usable)
+    }
+
+    private fun complete(
+        id: UUID,
+        leaseToken: String,
+        status: PositionContinuationStatus,
+        continuation: TacticalContinuation,
+    ): Int =
+        artifactRepository.completeLeasedArtifact(
+            id = id,
+            leaseToken = leaseToken,
+            status = status,
+            resolutionStatus = continuation.resolutionStatus,
+            achievedDepth = continuation.achievedDepth,
+            nominalMoves = continuation.nominalMoves.joinToString(" "),
+            continuationMoves = continuation.continuationMoves.joinToString(" "),
+            resolvedMoves = continuation.resolvedMoves.joinToString(" "),
+            terminalFen = continuation.terminalFen,
+            terminationReason = continuation.terminationReason,
+            now = Instant.now(),
+        )
+
     private fun claimOrReclaim(
         existing: PositionContinuationArtifact?,
         artifactId: UUID,
@@ -558,21 +646,7 @@ class DynamicContinuationCoordinator(
                     PositionContinuationStatus.COMPLETED
                 }
 
-            inTransaction {
-                artifactRepository.completeLeasedArtifact(
-                    id = targetId,
-                    leaseToken = leaseToken,
-                    status = status,
-                    resolutionStatus = continuation.resolutionStatus,
-                    achievedDepth = continuation.achievedDepth,
-                    nominalMoves = continuation.nominalMoves.joinToString(" "),
-                    continuationMoves = continuation.continuationMoves.joinToString(" "),
-                    resolvedMoves = continuation.resolvedMoves.joinToString(" "),
-                    terminalFen = continuation.terminalFen,
-                    terminationReason = continuation.terminationReason,
-                    now = Instant.now(),
-                )
-            }
+            inTransaction { complete(targetId, leaseToken, status, continuation) }
             artifactRepository.findByPositionIdAndConfigHash(position.id, configHash)
                 ?: error("Artifact missing after completeLeasedArtifact")
         } catch (e: Exception) {

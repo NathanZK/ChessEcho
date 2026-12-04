@@ -136,8 +136,8 @@ describe('user-supplied position exploration', () => {
     await waitFor(() => expect(screen.getByText('No Practice Puzzles Available')).toBeInTheDocument());
     openExploreModal();
     const dialog = screen.getByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText('FEN'), { target: { value: START_FEN } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue from FEN' }));
+    fireEvent.change(within(dialog).getByLabelText('FEN Position'), { target: { value: START_FEN } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
 
     expect(getVisibleBoard()).toHaveAttribute('data-position', START_FEN);
     expect(screen.getByRole('button', { name: 'Practice Puzzles' })).toBeInTheDocument();
@@ -485,9 +485,8 @@ describe('user-supplied position exploration', () => {
     fireEvent.change(within(dialog).getByLabelText('PGN'), {
       target: { value: '1. e4 e5 2. Nf3' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Load PGN' }));
     fireEvent.change(within(dialog).getByLabelText('Choose a position'), { target: { value: '3' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue from this position' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
 
     const selectedFen = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2';
     expect(getVisibleBoard()).toHaveAttribute('data-position', selectedFen);
@@ -526,8 +525,8 @@ describe('user-supplied position exploration', () => {
     // Open Header Explore Position
     openExploreModal();
     const dialog = screen.getByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText('FEN'), { target: { value: AFTER_D4_FEN } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue from FEN' }));
+    fireEvent.change(within(dialog).getByLabelText('FEN Position'), { target: { value: AFTER_D4_FEN } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
 
     // Verify supplied position in Practice Puzzles shell
     expect(getVisibleBoard()).toHaveAttribute('data-position', AFTER_D4_FEN);
@@ -561,8 +560,8 @@ describe('user-supplied position exploration', () => {
     await waitFor(() => expect(screen.getByText('No Practice Puzzles Available')).toBeInTheDocument());
     openExploreModal();
     const dialog = screen.getByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText('FEN'), { target: { value: START_FEN } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue from FEN' }));
+    fireEvent.change(within(dialog).getByLabelText('FEN Position'), { target: { value: START_FEN } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
 
     fireEvent.click(within(getVisibleBoard()).getByTestId('play-e4'));
     await waitFor(() => expect(api.evaluateMove).toHaveBeenCalledWith(START_FEN, 'e4'));
@@ -591,8 +590,8 @@ describe('user-supplied position exploration', () => {
     await waitFor(() => expect(screen.getByText('No Practice Puzzles Available')).toBeInTheDocument());
     openExploreModal();
     const dialog = screen.getByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText('FEN'), { target: { value: START_FEN } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue from FEN' }));
+    fireEvent.change(within(dialog).getByLabelText('FEN Position'), { target: { value: START_FEN } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
 
     fireEvent.click(within(getVisibleBoard()).getByTestId('play-d4'));
     await waitFor(() => expect(api.evaluateMove).toHaveBeenCalledWith(START_FEN, 'd4'));
@@ -621,8 +620,8 @@ describe('user-supplied position exploration', () => {
     await waitFor(() => expect(screen.getByText('No Practice Puzzles Available')).toBeInTheDocument());
     openExploreModal();
     const dialog = screen.getByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText('FEN'), { target: { value: START_FEN } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue from FEN' }));
+    fireEvent.change(within(dialog).getByLabelText('FEN Position'), { target: { value: START_FEN } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
 
     fireEvent.click(within(getVisibleBoard()).getByTestId('play-d4'));
     await waitFor(() => expect(api.evaluateMove).toHaveBeenCalledWith(START_FEN, 'd4'));
@@ -645,8 +644,8 @@ describe('user-supplied position exploration', () => {
     await waitFor(() => expect(screen.getByText('No Practice Puzzles Available')).toBeInTheDocument());
     openExploreModal();
     const dialog = screen.getByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText('FEN'), { target: { value: START_FEN } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue from FEN' }));
+    fireEvent.change(within(dialog).getByLabelText('FEN Position'), { target: { value: START_FEN } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
 
     // 1. Submit initial move
     fireEvent.click(within(getVisibleBoard()).getByTestId('play-e4'));

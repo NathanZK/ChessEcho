@@ -108,6 +108,25 @@ class PositionClusteringServiceIntegrationTest {
     }
 
     @Test
+    fun `the replies to 1 e4 and 1 d4 are left out of clustering, for both cluster types`() {
+        val account = createAccount()
+
+        fun doc(fen: String) = createPositionDoc("x", setOf("P(e4)"), setOf("N(f3)")).copy(fen = "$fen 0 1", canonicalFen = fen)
+        val afterE4 = doc("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3")
+        val afterD4 = doc("rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq -")
+        val other = doc("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -")
+        stubCorpusProvider.accountPositions[account.id] = listOf(afterE4, afterD4, other)
+        stubDynamicCorpusProvider.accountDynamicPositions[account.id] = listOf(afterE4, afterD4, other)
+
+        ClusterType.entries.forEach { type ->
+            val snapshot = clusteringService.generateClusterSnapshot(account.id, type, promoteToActive = true).join()
+
+            assertEquals(1, snapshot.totalPositions)
+            assertEquals(listOf(other.positionId), assignmentRepository.findByIdSnapshotId(snapshot.id).map { it.id.positionId })
+        }
+    }
+
+    @Test
     fun `generates active cluster snapshot for account with positions and supersedes existing active snapshot`() {
         val account = createAccount()
 

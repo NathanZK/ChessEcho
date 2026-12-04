@@ -34,6 +34,7 @@ import {
   activeTabStore,
   activeJobStore,
   gameAnalysisReturnStore,
+  readExplorationLink,
   type GameAnalysisReturnSnapshot,
 } from '@/utils/browserStores';
 import { writeTabEntry } from '@/utils/tabHistory';
@@ -96,6 +97,9 @@ export default function Home() {
   }, [clearLiveJobState, resetLists]);
 
   const session = useAccountSession({ onClearAccountState });
+  const accountLoading = session.sessionStatus === 'loading' || session.accountStatus === 'loading';
+  // A reload or a followed link restores the explored position (F151); read once, before anything rewrites the link.
+  const [exploreLink] = useState(readExplorationLink);
 
   const previousAccountIdRef = React.useRef<string | undefined>(session.activeAccount?.id);
   React.useEffect(() => {
@@ -139,13 +143,16 @@ export default function Home() {
     [changeTab]
   );
 
-  const findSimilarFromPractice = React.useCallback(
-    (fen: string) => {
-      keepOpener('similar-positions');
-      findSimilar('puzzles', fen);
-    },
-    [findSimilar, keepOpener]
-  );
+  // A new "Find similar positions" visit starts the page fresh, so it never shows an earlier search of the same FEN.
+  const openSimilar: typeof findSimilar = (from, fen, excludeGameId) => {
+    setSimilarPositionsSnapshot(null);
+    findSimilar(from, fen, excludeGameId);
+  };
+
+  const findSimilarFromPractice = (fen: string, excludeGameId?: string) => {
+    keepOpener('similar-positions');
+    openSimilar('puzzles', fen, excludeGameId);
+  };
 
   const handleSetUsername = (user: string | undefined) => {
     if (user !== session.activeUsername) {
@@ -219,13 +226,6 @@ export default function Home() {
     changeTab('puzzles');
     practiceActionsRef.current?.selectPracticeFromLibrary(puzzle, fullList, returnTab);
   };
-
-  const handleSimilarPositionsSnapshotChange = React.useCallback(
-    (snapshot: SimilarPositionsReturnSnapshot | null) => {
-      setSimilarPositionsSnapshot(snapshot);
-    },
-    []
-  );
 
   const handleGameAnalysisPracticeMistake = (
     ply: AnalyzedPly,
@@ -388,6 +388,7 @@ export default function Home() {
             onWeaknessCountChange={setWeaknessCount}
             onReturnToTab={returnFromPractice}
             onFindSimilar={findSimilarFromPractice}
+            restoredExploration={accountLoading ? null : exploreLink}
           />
 
           {/* TAB 1: WEAKNESS LIBRARY */}
@@ -403,7 +404,7 @@ export default function Home() {
               accountStatus={session.accountStatus}
               onRetryAccountLoad={session.retryAccountLoad}
               onNavigateImport={() => changeTab('import')}
-              onFindSimilar={(fen) => findSimilar('weaknesses', fen)}
+              onFindSimilar={(fen) => openSimilar('weaknesses', fen)}
               onSelectPractice={handleSelectPracticeFromLibrary}
               onWeaknessCountChange={setWeaknessCount}
               refreshKey={weaknessRefreshKey}
@@ -426,7 +427,7 @@ export default function Home() {
                 accountStatus={session.accountStatus}
                 onRetryAccountLoad={session.retryAccountLoad}
                 onNavigateImport={() => changeTab('import')}
-                onFindSimilar={(fen) => findSimilar('weakness-analysis', fen)}
+                onFindSimilar={(fen) => openSimilar('weakness-analysis', fen)}
                 minEvalLoss={minEvalLoss}
                 onMinEvalLossChange={handleMinEvalLossChange}
                 minMistakeCount={minMistakeCount}
@@ -453,7 +454,7 @@ export default function Home() {
                 onRetryAccountLoad={session.retryAccountLoad}
                 onNavigateImport={() => changeTab('import')}
                 onExplorePosition={handleLongDecisionExplorePosition}
-                onFindSimilar={(fen) => findSimilar('long-decisions', fen)}
+                onFindSimilar={(fen, gameId) => openSimilar('long-decisions', fen, gameId)}
               />
             </div>
           )}
@@ -470,8 +471,11 @@ export default function Home() {
                 }
                 onExplorePosition={handleSimilarPositionsExplorePosition}
                 initialSnapshot={similarPositionsSnapshot}
-                onSnapshotChange={handleSimilarPositionsSnapshotChange}
-                linkedFen={similarLink?.fen}
+                onSnapshotChange={setSimilarPositionsSnapshot}
+                accountLoading={accountLoading}
+                active={activeTab === 'similar-positions'}
+                onNavigateImport={() => changeTab('import')}
+                linked={similarLink ?? undefined}
                 back={
                   similarLink && similarBackLabel
                     ? {

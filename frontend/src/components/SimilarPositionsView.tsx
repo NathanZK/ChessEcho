@@ -1,519 +1,253 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
-import { StatusBanner } from './StatusBanner';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { SectionHeader } from './SectionHeader';
-import { SimilarPositionCard } from './SimilarPositionCard';
-import {
-  type AccountSummary,
-  type SimilarPositionResult,
-  fetchSimilarPositions,
-} from '../services/api';
-import { parseFenInput, SAMPLE_POSITIONS } from '../utils/positionImport';
-import { DEFAULT_SIMILARITY_ALPHA } from '../utils/browserStores';
+import { PositionInput, usePositionInput } from './PositionInput';
+import { SimilarResults } from './SimilarResults';
 import { StructuralAlphaControl } from './StructuralAlphaControl';
 import type { PositionExplorationStart } from './ExplorePositionModal';
+import type { AccountSummary, SimilarPositionsResponse } from '@/services/api';
+import { useSimilarityPreparation } from '@/hooks/useSimilarityPreparation';
+import {
+  useClearOnAccountSwitch,
+  useRefreshStaleSearch,
+  useSimilarLink,
+  useSimilarSearch,
+  type SimilarMode,
+  type SimilarSettings,
+  type SimilarTarget,
+} from '@/hooks/useSimilarSearch';
+import { DEFAULT_SIMILARITY_ALPHA, SIMILAR_COUNTS, similarCountStore } from '@/utils/browserStores';
 
 export interface SimilarPositionsReturnSnapshot {
-  queryFen: string;
   fenInput: string;
-  results: SimilarPositionResult[];
-  selectedOccurrenceId: string | null;
+  searched: SimilarTarget | null;
+  response: SimilarPositionsResponse | null;
+  /** The search had not answered, or had failed, so it is run again on return. */
+  unfinished?: boolean;
   activeAccountId: string | null;
-  limit?: number;
-  mode?: 'STRUCTURAL' | 'DYNAMIC';
-  alpha?: number;
+  mode: SimilarMode;
+  alpha: number;
 }
 
 export interface SimilarPositionsViewProps {
   connectedAccount?: AccountSummary;
   guestUsername?: string;
+  /** The session or its accounts are still being read, so which account to search is not known yet. */
+  accountLoading?: boolean;
+  /** False while the page is kept mounted behind a practice view. */
+  active?: boolean;
   onExplorePosition: (position: PositionExplorationStart) => void;
+  onNavigateImport?: () => void;
   onSnapshotChange?: (snapshot: SimilarPositionsReturnSnapshot | null) => void;
   initialSnapshot?: SimilarPositionsReturnSnapshot | null;
-  /** A position another page asked to search; a deep link's `fen` parameter is used when this is absent. */
-  linkedFen?: string;
+  /** A position another page asked to search; the link's `fen` is used when this is absent. */
+  linked?: SimilarTarget;
   /** The one way back to the page that sent the position here. */
   back?: { label: string; onClick: () => void };
 }
 
-const SUPPORTED_LIMITS = [5, 10, 20, 30, 40, 50] as const;
-const DEFAULT_LIMIT = 20;
+const refuseStartingPosition = (fen: string) =>
+  fen.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR ') ? "The starting position is in every game, so it isn't searched." : null;
 
-export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = ({
-  connectedAccount,
-  guestUsername,
-  onExplorePosition,
-  onSnapshotChange,
-  initialSnapshot,
-  linkedFen,
-  back,
-}) => {
-  const [fenInput, setFenInput] = useState<string>(initialSnapshot?.fenInput ?? '');
-  const [queryFen, setQueryFen] = useState<string>(initialSnapshot?.queryFen ?? '');
-  const [results, setResults] = useState<SimilarPositionResult[]>(initialSnapshot?.results ?? []);
-  const [selectedOccurrenceId, setSelectedOccurrenceId] = useState<string | null>(
-    initialSnapshot?.selectedOccurrenceId ?? null
+/** A slider drag sends one search once it settles, not one per step. */
+const SLIDER_SETTLE_MS = 250;
+
+const MODES: { mode: SimilarMode; label: string }[] = [
+  { mode: 'STRUCTURAL', label: 'Structural' },
+  { mode: 'DYNAMIC', label: 'Dynamic' },
+];
+
+function SearchSettings({ mode, limit, canSearch, onMode, onLimit }: {
+  mode: SimilarMode;
+  limit: number;
+  canSearch: boolean;
+  onMode: (mode: SimilarMode) => void;
+  onLimit: (limit: number) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-center rounded-xl bg-surface-container border border-outline-variant p-0.5 text-caption" role="group" aria-label="Retrieval Mode">
+        {MODES.map((option) => (
+          <button
+            key={option.mode}
+            type="button"
+            aria-pressed={mode === option.mode}
+            onClick={() => onMode(option.mode)}
+            className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer ${
+              mode === option.mode ? 'bg-surface-container-high text-primary font-semibold shadow-sm' : 'text-on-surface-variant hover:text-on-surface'
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      <select
+        aria-label="Results limit"
+        value={limit}
+        onChange={(event) => onLimit(Number(event.target.value))}
+        className="bg-surface-container border border-outline-variant rounded-xl text-caption px-3 py-2.5 text-on-surface focus:outline-none focus:border-primary cursor-pointer"
+      >
+        {SIMILAR_COUNTS.map((option) => (
+          <option key={option} value={option}>{option}</option>
+        ))}
+      </select>
+      <button
+        type="submit"
+        disabled={!canSearch}
+        className="inline-flex items-center gap-2 rounded-xl bg-primary-container hover:bg-primary px-5 py-2.5 text-body font-semibold text-on-primary-container shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+      >
+        <span className="material-symbols-outlined text-emphasis" aria-hidden="true">search</span>
+        <span>Search</span>
+      </button>
+    </div>
   );
-  const [limit, setLimit] = useState<number>(initialSnapshot?.limit ?? DEFAULT_LIMIT);
-  const [retrievalMode, setRetrievalMode] = useState<'STRUCTURAL' | 'DYNAMIC'>(
-    initialSnapshot?.mode ?? 'STRUCTURAL'
+}
+
+function NoAccount({ onNavigateImport }: { onNavigateImport?: () => void }) {
+  return (
+    <div className="mx-auto max-w-lg space-y-4 rounded-xl border border-outline-variant bg-surface-container-low p-8 text-center">
+      <p className="text-body text-on-surface-variant">Connect your Chess.com account on the Import page to search your games.</p>
+      <button type="button" onClick={onNavigateImport} className="rounded-xl border border-outline-variant bg-surface-container-high px-4 py-2 text-caption font-bold text-on-surface cursor-pointer">
+        Go to Import
+      </button>
+    </div>
   );
-  const [alpha, setAlpha] = useState<number>(initialSnapshot?.alpha ?? DEFAULT_SIMILARITY_ALPHA);
-  const [inputError, setInputError] = useState<string | null>(null);
-  const [incompletePiecePlacement, setIncompletePiecePlacement] = useState<string | null>(null);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [hasSearched, setHasSearched] = useState<boolean>(
-    Boolean(initialSnapshot?.queryFen || initialSnapshot?.results?.length)
-  );
+}
 
-  const activeAccountIdentifier = connectedAccount?.id ?? guestUsername ?? null;
-  const requestVersionRef = useRef<number>(0);
+/** The page's state: the typed position, the settings, the search and what carries them across visits. */
+function useSimilarPage({ connectedAccount, guestUsername, accountLoading = false, active = true, onSnapshotChange, initialSnapshot, linked }: SimilarPositionsViewProps) {
+  const accountId = connectedAccount?.id;
+  const username = accountId ? undefined : guestUsername;
+  const owner = accountLoading ? undefined : (accountId ?? username);
+  const input = usePositionInput(initialSnapshot?.fenInput ?? '');
+  const limit = useSyncExternalStore(similarCountStore.subscribe, similarCountStore.getSnapshot, similarCountStore.getServerSnapshot);
+  const [mode, setMode] = useState<SimilarMode>(initialSnapshot?.mode ?? 'STRUCTURAL');
+  const [alpha, setAlpha] = useState(initialSnapshot?.alpha ?? DEFAULT_SIMILARITY_ALPHA);
+  const search = useSimilarSearch({ accountId, username }, initialSnapshot ?? undefined);
+  const preparation = useSimilarityPreparation(mode === 'DYNAMIC' ? { accountId, username } : {});
+  const sliderRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(sliderRef.current), []);
 
-  const onSnapshotChangeRef = useRef(onSnapshotChange);
-  useEffect(() => {
-    onSnapshotChangeRef.current = onSnapshotChange;
-  }, [onSnapshotChange]);
+  const run = (target: SimilarTarget, change: Partial<SimilarSettings> = {}) => {
+    clearTimeout(sliderRef.current);
+    void search.run(target, { mode, alpha, limit, ...change });
+  };
+  /** The source game stays left out only while the same position is searched. */
+  const searchPosition = (fen: string) =>
+    run({ fen, excludeGameId: search.searched?.fen === fen ? search.searched.excludeGameId : undefined });
+  const rerun = (change?: Partial<SimilarSettings>) => {
+    if (search.searched) run(search.searched, change);
+  };
 
-  const latestSnapshotRef = useRef<SimilarPositionsReturnSnapshot>({
-    queryFen: initialSnapshot?.queryFen ?? '',
-    fenInput: initialSnapshot?.fenInput ?? '',
-    results: initialSnapshot?.results ?? [],
-    selectedOccurrenceId: initialSnapshot?.selectedOccurrenceId ?? null,
-    activeAccountId: connectedAccount?.id ?? guestUsername ?? null,
-    limit: initialSnapshot?.limit ?? DEFAULT_LIMIT,
-    mode: initialSnapshot?.mode ?? 'STRUCTURAL',
-    alpha: initialSnapshot?.alpha ?? DEFAULT_SIMILARITY_ALPHA,
+  useSimilarLink({
+    active,
+    owner,
+    linked,
+    searched: search.searched,
+    restored: initialSnapshot?.searched ?? null,
+    onArrive: ({ fen, excludeGameId }) => {
+      input.setFen(fen);
+      // The same checks as a typed position, so a link that cannot be searched says why.
+      const position = input.submit(refuseStartingPosition, fen);
+      if (position) run({ fen: position.fen, excludeGameId });
+    },
+  });
+  useClearOnAccountSwitch(owner, initialSnapshot?.activeAccountId ?? undefined, () => {
+    input.setPgn('');
+    search.reset();
   });
 
-  useEffect(() => {
-    latestSnapshotRef.current = {
-      queryFen,
-      fenInput,
-      results,
-      selectedOccurrenceId,
-      activeAccountId: activeAccountIdentifier,
-      limit,
-      mode: retrievalMode,
-      alpha,
-    };
-  }, [queryFen, fenInput, results, selectedOccurrenceId, activeAccountIdentifier, limit, retrievalMode, alpha]);
-
-  const resetFenErrors = () => {
-    if (inputError) setInputError(null);
-    if (incompletePiecePlacement) setIncompletePiecePlacement(null);
-  };
-
-  const handleFenChange = (value: string) => {
-    setFenInput(value);
-    resetFenErrors();
-  };
-
-  const handleClearFen = () => {
-    setFenInput('');
-    resetFenErrors();
-  };
-
-  const executeSearch = async (
-    validFenString: string,
-    searchLimit: number = limit,
-    searchMode: 'STRUCTURAL' | 'DYNAMIC' = retrievalMode,
-    searchAlpha: number = alpha
-  ) => {
-    if (!connectedAccount && !guestUsername) {
-      setSearchError('Connect a Chess.com account or specify a guest username to search.');
-      return;
-    }
-
-    const currentVersion = ++requestVersionRef.current;
-    setInputError(null);
-    setSearchError(null);
-    setIncompletePiecePlacement(null);
-    setIsLoading(true);
-
-    try {
-      const data = await fetchSimilarPositions({
-        fen: validFenString,
-        accountId: connectedAccount?.id,
-        username: !connectedAccount ? guestUsername : undefined,
-        limit: searchLimit,
-        mode: searchMode,
-        alpha: searchMode === 'STRUCTURAL' ? searchAlpha : undefined,
-      });
-
-      if (currentVersion !== requestVersionRef.current) return;
-
-      setQueryFen(data.queryFen);
-      setResults(data.results);
-      setHasSearched(true);
-      const selectedId =
-        data.results.length > 0 && data.results[0].occurrences.length > 0
-          ? data.results[0].occurrences[0].id
-          : null;
-      setSelectedOccurrenceId(selectedId);
-      const newSnapshot: SimilarPositionsReturnSnapshot = {
-        queryFen: data.queryFen,
-        fenInput: validFenString,
-        results: data.results,
-        selectedOccurrenceId: selectedId,
-        activeAccountId: activeAccountIdentifier,
-        limit: searchLimit,
-        mode: searchMode,
-        alpha: searchAlpha,
-      };
-      latestSnapshotRef.current = newSnapshot;
-      onSnapshotChangeRef.current?.(newSnapshot);
-    } catch (err: unknown) {
-      if (currentVersion !== requestVersionRef.current) return;
-      const message = err instanceof Error ? err.message : 'Failed to search similar positions';
-      setSearchError(message);
-    } finally {
-      if (currentVersion === requestVersionRef.current) {
-        setIsLoading(false);
-      }
-    }
-  };
-
-  // Searches a linked position once per account, when it arrives.
-  const searchedLinkRef = useRef<string | null>(null);
-  useEffect(() => {
-    const fromHash = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('fen');
-    const parsed = parseFenInput(linkedFen ?? fromHash ?? '');
-    if (!parsed.ok || !activeAccountIdentifier) return;
-    const key = `${activeAccountIdentifier} ${parsed.fen}`;
-    if (searchedLinkRef.current === key) return;
-    searchedLinkRef.current = key;
-    queueMicrotask(() => {
-      setFenInput(parsed.fen);
-      void executeSearch(parsed.fen);
-    });
+  const { searched, response, loading, failed } = search;
+  const canComplete =
+    response?.preparationState === 'RUNNING' && !loading && (preparation?.state === 'READY' || preparation?.state === 'PARTLY_FAILED');
+  useRefreshStaleSearch({
+    owner,
+    unfinished: initialSnapshot?.unfinished ?? false,
+    partialFor: canComplete ? (searched?.fen ?? null) : null,
+    rerun: () => rerun(),
   });
+  const fenInput = input.fen;
+  const unfinished = loading || failed;
+  useEffect(() => {
+    onSnapshotChange?.({ fenInput, searched, response, unfinished, mode, alpha, activeAccountId: owner ?? null });
+  }, [onSnapshotChange, fenInput, searched, response, unfinished, mode, alpha, owner]);
 
-  const handleSampleClick = (fen: string) => {
-    setFenInput(fen);
-    resetFenErrors();
-    // Without an account the search cannot run; just stage the FEN like the disabled Search button implies.
-    if (connectedAccount || guestUsername) void executeSearch(fen);
+  return {
+    owner,
+    selector: accountId ?? username ?? '',
+    input,
+    limit,
+    mode,
+    alpha,
+    search,
+    preparation: searched ? preparation : null,
+    rerun,
+    searchIfPossible: (fen: string) => {
+      if (owner) searchPosition(fen);
+    },
+    submit: (text?: string) => {
+      const position = input.submit(refuseStartingPosition, text);
+      if (position && owner) searchPosition(position.fen);
+    },
+    changeMode: (next: SimilarMode) => {
+      if (next === mode) return;
+      setMode(next);
+      rerun({ mode: next });
+    },
+    changeAlpha: (next: number) => {
+      setAlpha(next);
+      clearTimeout(sliderRef.current);
+      if (mode === 'STRUCTURAL') sliderRef.current = setTimeout(() => rerun({ alpha: next }), SLIDER_SETTLE_MS);
+    },
+    changeLimit: (next: number) => {
+      similarCountStore.set(next);
+      rerun({ limit: next });
+    },
   };
+}
 
-  const handleModeChange = (newMode: 'STRUCTURAL' | 'DYNAMIC') => {
-    if (newMode === retrievalMode) return;
-    setRetrievalMode(newMode);
-    const updatedSnapshot: SimilarPositionsReturnSnapshot = {
-      ...latestSnapshotRef.current,
-      mode: newMode,
-    };
-    latestSnapshotRef.current = updatedSnapshot;
-    onSnapshotChangeRef.current?.(updatedSnapshot);
-
-    if (hasSearched && queryFen) {
-      void executeSearch(queryFen, limit, newMode, alpha);
-    }
-  };
-
-  const handleAlphaChange = (newAlpha: number) => {
-    setAlpha(newAlpha);
-    const updatedSnapshot: SimilarPositionsReturnSnapshot = {
-      ...latestSnapshotRef.current,
-      alpha: newAlpha,
-    };
-    latestSnapshotRef.current = updatedSnapshot;
-    onSnapshotChangeRef.current?.(updatedSnapshot);
-
-    if (hasSearched && queryFen && retrievalMode === 'STRUCTURAL') {
-      void executeSearch(queryFen, limit, retrievalMode, newAlpha);
-    }
-  };
-
-  const handleSearch = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-
-    const parseResult = parseFenInput(fenInput);
-    if (!parseResult.ok) {
-      setInputError(parseResult.error);
-      setIncompletePiecePlacement(parseResult.missingActiveColor ? parseResult.piecePlacement ?? null : null);
-      return;
-    }
-
-    await executeSearch(parseResult.fen, limit, retrievalMode, alpha);
-  };
-
-  const handleLimitChange = (newLimit: number) => {
-    setLimit(newLimit);
-    const updatedSnapshot: SimilarPositionsReturnSnapshot = {
-      ...latestSnapshotRef.current,
-      limit: newLimit,
-    };
-    latestSnapshotRef.current = updatedSnapshot;
-    onSnapshotChangeRef.current?.(updatedSnapshot);
-
-    if (hasSearched && queryFen) {
-      void executeSearch(queryFen, newLimit, retrievalMode, alpha);
-    }
-  };
-
-  const handleSelectActiveColor = async (turn: 'w' | 'b') => {
-    if (!incompletePiecePlacement) return;
-    const completedFen = `${incompletePiecePlacement} ${turn} - - 0 1`;
-    setFenInput(completedFen);
-    await executeSearch(completedFen, limit, retrievalMode, alpha);
-  };
-
-  const handleExplore = (fen: string) => {
-    const parseResult = parseFenInput(fen);
-    if (!parseResult.ok) {
-      setInputError(`Cannot explore invalid position: ${parseResult.error}`);
-      return;
-    }
-    onSnapshotChangeRef.current?.(latestSnapshotRef.current);
-    onExplorePosition({
-      fen: parseResult.fen,
-      sanHistory: [],
-      historyStartFen: parseResult.fen,
-      positionId: results.find((result) => result.fen === fen)?.positionId,
-    });
-  };
-
-  const isAccountAvailable = Boolean(connectedAccount || guestUsername);
+export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = (props) => {
+  const { onExplorePosition, onNavigateImport, accountLoading, back } = props;
+  const page = useSimilarPage(props);
+  const { input, search, mode } = page;
 
   return (
     <div className="space-y-6 text-on-surface">
       {back && (
-        <button
-          type="button"
-          onClick={back.onClick}
-          className="rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 text-caption text-on-surface hover:bg-surface-container-high cursor-pointer"
-        >
+        <button type="button" onClick={back.onClick} className="rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 text-caption text-on-surface hover:bg-surface-container-high cursor-pointer">
           {back.label}
         </button>
       )}
-      {/* Header & Overview */}
       <SectionHeader
-        title="Find Similar Personal Positions"
-        description="Enter an arbitrary FEN to retrieve positions from your personal games matching static pawn structures and piece relationship patterns."
-        actions={
-          <div className="flex flex-wrap items-center gap-2 text-caption">
-            <span className="text-on-surface-variant">Target account:</span>
-            {connectedAccount ? (
-              <span className="rounded-md bg-primary/10 border border-primary/30 px-2.5 py-1 text-primary font-medium">
-                Connected: {connectedAccount.username} ({connectedAccount.platform})
-              </span>
-            ) : guestUsername ? (
-              <span className="rounded-md bg-surface-container border border-outline-variant px-2.5 py-1 text-on-surface font-medium">
-                Guest: {guestUsername} (Chess.com)
-              </span>
-            ) : (
-              <span className="rounded-md bg-amber-accent/15 border border-amber-accent/30 px-2.5 py-1 text-amber-accent font-medium">
-                No account selected
-              </span>
-            )}
-          </div>
-        }
+        title="Find similar positions"
+        description="Structural looks for similar pawn structure and piece placement. Dynamic looks for positions that play out similarly, checked with the engine."
       />
 
-      {/* Search Controls */}
       <form
-        onSubmit={handleSearch}
-        className="rounded-2xl border border-outline-variant bg-surface-container-low p-6 space-y-4 shadow-xl"
+        onSubmit={(event) => {
+          event.preventDefault();
+          page.submit();
+        }}
+        className="space-y-4 rounded-xl border border-outline-variant bg-surface-container-low p-6 shadow-xl"
       >
-        <div className="space-y-2">
-          <label htmlFor="fen-input" className="block text-body font-semibold text-on-surface flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary text-emphasis" aria-hidden="true">hub</span>
-            <span>FEN Position</span>
-          </label>
-          <div className="flex flex-col sm:flex-row gap-2.5">
-            <div className="relative flex-1 flex items-center">
-              <input
-                data-mono
-                id="fen-input"
-                aria-label="FEN Position"
-                type="text"
-                value={fenInput}
-                onChange={(e) => handleFenChange(e.target.value)}
-                placeholder="e.g. r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5"
-                className={`w-full rounded-xl border bg-surface-container-lowest px-4 py-2.5 pr-10 text-body text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none transition ${
-                  inputError
-                    ? 'border-error focus:border-error'
-                    : 'border-outline-variant focus:border-primary'
-                }`}
-              />
-              {fenInput && (
-                <button
-                  type="button"
-                  onClick={handleClearFen}
-                  aria-label="Clear FEN input"
-                  className="absolute right-3 text-on-surface-variant hover:text-on-surface cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-body" aria-hidden="true">close</span>
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div
-                className="flex items-center rounded-xl bg-surface-container border border-outline-variant p-0.5 text-caption"
-                role="group"
-                aria-label="Retrieval Mode"
-              >
-                {(['STRUCTURAL', 'DYNAMIC'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={retrievalMode === mode}
-                    onClick={() => handleModeChange(mode)}
-                    className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer ${
-                      retrievalMode === mode
-                        ? 'bg-surface-container-high text-primary font-semibold shadow-sm'
-                        : 'text-on-surface-variant hover:text-on-surface'
-                    }`}
-                  >
-                    {mode === 'STRUCTURAL' ? 'Structural' : 'Dynamic'}
-                  </button>
-                ))}
-              </div>
-
-              <label htmlFor="limit-select" className="sr-only">
-                Results limit
-              </label>
-              <select
-                id="limit-select"
-                aria-label="Results limit"
-                value={limit}
-                onChange={(e) => handleLimitChange(Number(e.target.value))}
-                disabled={isLoading}
-                className="bg-surface-container border border-outline-variant rounded-xl text-caption px-3 py-2.5 text-on-surface focus:outline-none focus:border-primary cursor-pointer disabled:opacity-50"
-              >
-                {SUPPORTED_LIMITS.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-
-              <button
-                type="submit"
-                disabled={isLoading || !fenInput.trim() || !isAccountAvailable}
-                className="inline-flex items-center gap-2 rounded-xl bg-primary-container hover:bg-primary px-5 py-2.5 text-body font-semibold text-on-primary-container shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
-              >
-                <span className={`material-symbols-outlined text-emphasis ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true">
-                  {isLoading ? 'sync' : 'search'}
-                </span>
-                <span>{isLoading ? 'Searching...' : 'Search'}</span>
-              </button>
-            </div>
-          </div>
-
-          {inputError && (
-            <div className="space-y-2 mt-1">
-              <p className="text-caption text-error flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-body" aria-hidden="true">warning</span>
-                <span>{inputError}</span>
-              </p>
-              {incompletePiecePlacement && (
-                <div className="flex items-center gap-2 pt-1">
-                  <span className="text-caption text-on-surface-variant">Set active color:</span>
-                  {(['w', 'b'] as const).map((turn) => (
-                    <button
-                      key={turn}
-                      type="button"
-                      onClick={() => handleSelectActiveColor(turn)}
-                      className="rounded-lg border border-outline-variant bg-surface-container px-3 py-1 text-caption font-medium text-on-surface hover:border-primary transition cursor-pointer"
-                    >
-                      {turn === 'w' ? 'White to move' : 'Black to move'}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Structural Similarity Alpha Weighting Dial/Slider */}
-        {retrievalMode === 'STRUCTURAL' && (
-          <StructuralAlphaControl
-            alpha={alpha}
-            isLoading={isLoading}
-            onAlphaChange={handleAlphaChange}
-          />
-        )}
-
-        {/* Starter Sample Triggers */}
-        <div className="space-y-1.5 pt-1">
-          <span className="text-caption text-on-surface-variant">Quick sample positions:</span>
-          <div className="flex flex-wrap gap-2">
-            {SAMPLE_POSITIONS.map((sample) => (
-              <button
-                key={sample.name}
-                type="button"
-                onClick={() => handleSampleClick(sample.fen)}
-                disabled={isLoading}
-                className="rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-caption text-on-surface-variant hover:text-on-surface hover:border-primary/50 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {sample.name}
-              </button>
-            ))}
-          </div>
-        </div>
+        <PositionInput input={input} onSideAdded={page.submit} onSample={page.searchIfPossible} />
+        <SearchSettings mode={mode} limit={page.limit} canSearch={Boolean(input.fen.trim() && page.owner)} onMode={page.changeMode} onLimit={page.changeLimit} />
+        {mode === 'STRUCTURAL' && <StructuralAlphaControl alpha={page.alpha} onAlphaChange={page.changeAlpha} />}
       </form>
 
-      {/* Global Search Error */}
-      {searchError && (
-        <div role="alert" className="rounded-2xl border border-error-container bg-error-container/20 p-4 text-body text-error flex items-start gap-3">
-          <span className="material-symbols-outlined text-emphasis text-error mt-0.5" aria-hidden="true">error</span>
-          <div>
-            <p className="font-semibold">Retrieval Error</p>
-            <p className="mt-1 text-caption">{searchError}</p>
-          </div>
-        </div>
-      )}
-
-      {/* Account Missing State */}
-      {!isAccountAvailable && (
-        <div className="rounded-2xl border border-outline-variant bg-surface-container-low p-8 text-center space-y-3">
-          <p className="text-emphasis font-semibold text-on-surface">No Target Account Selected</p>
-          <p className="text-body text-on-surface-variant max-w-md mx-auto">
-            Connect your Chess.com account or specify a guest username to search for similar positions in
-            your games.
-          </p>
-        </div>
-      )}
-
-      {/* Results Section */}
-      {isAccountAvailable && (
-        <div className="space-y-4">
-          {hasSearched && (
-            <div className="flex items-center justify-between px-1">
-              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-container border border-outline-variant text-caption text-on-surface">
-                <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                <span>Found <strong className="text-primary font-bold">{results.length}</strong> matching position{results.length === 1 ? '' : 's'}</span>
-              </span>
-              <span className="text-caption text-on-surface-variant hidden sm:inline">
-                Matches sorted by similarity to query FEN
-              </span>
-            </div>
-          )}
-
-          {hasSearched && results.length === 0 && !isLoading && (
-            <StatusBanner
-              variant="empty"
-              title="No Similar Positions Found"
-              message="No personal game positions met the similarity criteria for this FEN. Try searching a different position or opening line."
-            />
-          )}
-
-          {results.length > 0 && (
-            <div className="grid gap-5 grid-cols-1 xl:grid-cols-2">
-              {results.map((result) => (
-                <SimilarPositionCard
-                  key={result.positionId}
-                  result={result}
-                  onExplore={handleExplore}
-                />
-              ))}
-            </div>
-          )}
-        </div>
+      {!page.owner && !accountLoading && <NoAccount onNavigateImport={onNavigateImport} />}
+      {page.owner && (
+        <SimilarResults
+          response={search.response}
+          loading={search.loading}
+          failed={search.failed}
+          preparation={page.preparation}
+          selector={page.selector}
+          onRetry={() => page.rerun()}
+          onSearchByStructure={() => page.changeMode('STRUCTURAL')}
+          onPractice={({ fen, positionId }) => onExplorePosition({ fen, sanHistory: [], historyStartFen: fen, positionId })}
+        />
       )}
     </div>
   );

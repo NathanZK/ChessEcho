@@ -116,6 +116,7 @@ class PositionSimilarityControllerTest {
                 alpha = eq(0.60),
                 maxPositionsPerGame = eq(1),
                 excludeGameId = anyOrNull(),
+                includeQueryPosition = eq(false),
             ),
         ).thenReturn(mockResult)
 
@@ -152,6 +153,7 @@ class PositionSimilarityControllerTest {
             alpha = eq(0.60),
             maxPositionsPerGame = eq(1),
             excludeGameId = anyOrNull(),
+            includeQueryPosition = eq(false),
         )
     }
 
@@ -173,6 +175,7 @@ class PositionSimilarityControllerTest {
                 alpha = eq(0.60),
                 maxPositionsPerGame = eq(1),
                 excludeGameId = anyOrNull(),
+                includeQueryPosition = eq(false),
             ),
         ).thenReturn(withPreparation)
         whenever(
@@ -187,6 +190,7 @@ class PositionSimilarityControllerTest {
                 alpha = eq(0.60),
                 maxPositionsPerGame = eq(1),
                 excludeGameId = anyOrNull(),
+                includeQueryPosition = eq(false),
             ),
         ).thenReturn(buildMockResult(UUID.randomUUID()))
 
@@ -235,6 +239,7 @@ class PositionSimilarityControllerTest {
                 alpha = eq(0.60),
                 maxPositionsPerGame = eq(1),
                 excludeGameId = anyOrNull(),
+                includeQueryPosition = eq(false),
             ),
         ).thenReturn(mockResult)
 
@@ -258,6 +263,7 @@ class PositionSimilarityControllerTest {
             alpha = eq(0.60),
             maxPositionsPerGame = eq(1),
             excludeGameId = anyOrNull(),
+            includeQueryPosition = eq(false),
         )
     }
 
@@ -281,6 +287,7 @@ class PositionSimilarityControllerTest {
                 alpha = eq(0.60),
                 maxPositionsPerGame = eq(1),
                 excludeGameId = eq(excludeId),
+                includeQueryPosition = eq(false),
             ),
         ).thenReturn(mockResult)
 
@@ -303,6 +310,7 @@ class PositionSimilarityControllerTest {
             alpha = eq(0.60),
             maxPositionsPerGame = eq(1),
             excludeGameId = eq(excludeId),
+            includeQueryPosition = eq(false),
         )
     }
 
@@ -346,6 +354,7 @@ class PositionSimilarityControllerTest {
                 alpha = eq(0.60),
                 maxPositionsPerGame = eq(1),
                 excludeGameId = anyOrNull(),
+                includeQueryPosition = eq(false),
             ),
         ).thenReturn(mockResult)
 
@@ -367,6 +376,7 @@ class PositionSimilarityControllerTest {
             alpha = eq(0.60),
             maxPositionsPerGame = eq(1),
             excludeGameId = anyOrNull(),
+            includeQueryPosition = eq(false),
         )
     }
 
@@ -388,6 +398,7 @@ class PositionSimilarityControllerTest {
                 alpha = eq(0.60),
                 maxPositionsPerGame = eq(4),
                 excludeGameId = anyOrNull(),
+                includeQueryPosition = eq(false),
             ),
         ).thenReturn(mockResult)
 
@@ -410,6 +421,7 @@ class PositionSimilarityControllerTest {
             alpha = eq(0.60),
             maxPositionsPerGame = eq(4),
             excludeGameId = anyOrNull(),
+            includeQueryPosition = eq(false),
         )
     }
 
@@ -461,6 +473,7 @@ class PositionSimilarityControllerTest {
                 alpha = eq(0.60),
                 maxPositionsPerGame = eq(1),
                 excludeGameId = anyOrNull(),
+                includeQueryPosition = eq(false),
             ),
         ).thenReturn(mockResult)
 
@@ -482,6 +495,7 @@ class PositionSimilarityControllerTest {
             alpha = eq(0.60),
             maxPositionsPerGame = eq(1),
             excludeGameId = anyOrNull(),
+            includeQueryPosition = eq(false),
         )
     }
 
@@ -503,6 +517,7 @@ class PositionSimilarityControllerTest {
                 alpha = eq(0.85),
                 maxPositionsPerGame = eq(1),
                 excludeGameId = anyOrNull(),
+                includeQueryPosition = eq(false),
             ),
         ).thenReturn(mockResult)
 
@@ -525,6 +540,7 @@ class PositionSimilarityControllerTest {
             alpha = eq(0.85),
             maxPositionsPerGame = eq(1),
             excludeGameId = anyOrNull(),
+            includeQueryPosition = eq(false),
         )
     }
 

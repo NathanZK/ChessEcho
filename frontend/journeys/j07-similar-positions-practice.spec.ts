@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { Chess } from 'chess.js';
-import { setupJourneyApiMocks, DEFAULT_MOCK_ACCOUNT, DEFAULT_MOCK_SIMILAR_POSITION, DEFAULT_MOCK_WEAKNESS, DEFAULT_MOCK_PUZZLE } from './fixtures/mockApi';
+import { setupJourneyApiMocks, DEFAULT_MOCK_ACCOUNT, DEFAULT_MOCK_SIMILAR_POSITION, DEFAULT_MOCK_WEAKNESS, DEFAULT_MOCK_PUZZLE, occurrencePage } from './fixtures/mockApi';
 
 test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   test('Sicilian sample trigger asserts divergence, cross-game diversity, mode toggle, and exploration', async ({
@@ -100,7 +100,6 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   }
 
   test('when the engine cannot analyse the position, the page says so and offers Try again and a structural search', async ({ page }) => {
-    test.fail(true, 'Not built: notice when a dynamic search cannot use the engine (F127; backend #907)');
     await openWithDegradedDynamic(page, { fallbackReason: 'CAPACITY_EXCEEDED', results: [] });
     await expect(page.getByText("We couldn't analyse this position right now.")).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
@@ -111,7 +110,6 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   });
 
   test('when only the check of the matches failed, the matches show with a notice', async ({ page }) => {
-    test.fail(true, 'Not built: notice for matches ordered without the engine (F127; backend #907)');
     await openWithDegradedDynamic(page, { fallbackReason: 'ENGINE_UNRESPONSIVE', results: [DEFAULT_MOCK_SIMILAR_POSITION], shortlistedCandidatesCount: 1 });
     await expect(page.getByText("These are ordered without the engine's check right now.")).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
@@ -119,7 +117,6 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   });
 
   test('the results menu is 10 or 20, with 10 to begin with', async ({ page }) => {
-    test.fail(true, 'Not built: results menu of 10 and 20 (F130)');
     await setupJourneyApiMocks(page, { authenticated: true, similarPositions: [DEFAULT_MOCK_SIMILAR_POSITION] });
     await page.goto('/#similar-positions', { waitUntil: 'domcontentloaded' });
     const menu = page.getByLabel('Results limit');
@@ -130,7 +127,6 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   });
 
   test('the structural slider and the page text are plain', async ({ page }) => {
-    test.fail(true, 'Not built: plain slider and page text (F129, F131)');
     await setupJourneyApiMocks(page, { authenticated: true, similarPositions: [DEFAULT_MOCK_SIMILAR_POSITION] });
     await page.goto('/#similar-positions', { waitUntil: 'domcontentloaded' });
     const main = page.locator('main');
@@ -156,7 +152,6 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   });
 
   test('a page with no account sends you to Import', async ({ page }) => {
-    test.fail(true, 'Not built: plain no-account message with Go to Import (F133)');
     await page.addInitScript(() => window.localStorage.removeItem('chessecho_username'));
     await setupJourneyApiMocks(page, { authenticated: true, accounts: [] });
     await page.goto('/#similar-positions', { waitUntil: 'domcontentloaded' });
@@ -189,7 +184,6 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
     JSON.stringify({ queryFen: SICILIAN, dynamicSimilarityApplied: true, fallbackReason: null, queryStatus: 'COMPLETED', queryAchievedDepth: 16, queryPrincipalVariations: [], candidatesEvaluated: 10, shortlistedCandidatesCount: results.length, engineCompletedCount: 0, results, ...extra });
 
   test('while the games are still being prepared, Dynamic says so instead of "No similar positions found"', async ({ page }) => {
-    test.fail(true, 'Not built: preparation progress on Dynamic search (F136; backend #908)');
     await setupJourneyApiMocks(page, { authenticated: true, similarPositions: [] });
     await withPreparation(page);
     await page.route('**/api/positions/similar*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: similarBody([]) }));
@@ -201,23 +195,30 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   });
 
   test('a position reached in several games has "Show all 3 times" with each time and its band, newest first', async ({ page }) => {
-    test.fail(true, 'Not built: the shared list of every time on a result, with each time\'s band (F137; backend #901)');
     const result = { ...DEFAULT_MOCK_SIMILAR_POSITION, occurrences: [occurrence(1), occurrence(2), occurrence(3)] };
     await setupJourneyApiMocks(page, { authenticated: true, similarPositions: [result] });
-    // PROVISIONAL (#901): every occurrence of the position, with its loss band, read for the colour searched.
+    // #901: every time the position was reached, newest first, with its loss band; it sends no opponent.
+    const rowsServed = [3, 2, 1].map((n, i) => ({
+      gameId: `game-sim-${n}`,
+      platformGameId: `https://www.chess.com/game/live/${5000 + n}`,
+      plyNumber: 8,
+      playedAt: `2026-04-0${n}T12:00:00Z`,
+      movePlayed: 'Bc5',
+      severity: ['BLUNDER', 'MISTAKE', 'NO_CONCERN'][i],
+      timeControl: 'rapid',
+    }));
     await page.route(/\/api\/positions\/[^/]+\/occurrences/, (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify([3, 2, 1].map((n, i) => ({ ...occurrence(n), severity: ['BLUNDER', 'MISTAKE', 'NO_CONCERN'][i] }))),
-      })
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(occurrencePage(rowsServed)) })
     );
     await page.goto('/#similar-positions', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Sicilian Defense' }).click();
     await page.getByRole('button', { name: 'Show all 3 times' }).click();
-    const rows = page.getByRole('listitem').filter({ hasText: /opp-\d/ });
+    const rows = page.locator('li[data-band]');
     await expect(rows).toHaveCount(3);
-    await expect(rows.first()).toContainText('opp-3');
+    const day = (n: number) => page.evaluate((iso) => new Date(iso).toLocaleDateString(), `2026-04-0${n}T12:00:00Z`);
+    await expect(rows.first()).toContainText(await day(3));
+    await expect(rows.last()).toContainText(await day(1));
+    await expect(rows.first()).toContainText('Bc5');
     await expect(rows.first().getByRole('link', { name: 'View game' })).toBeVisible();
     // Each row carries its own band; data-band is a test hook, as on the Library.
     await expect(rows.nth(0)).toHaveAttribute('data-band', 'BLUNDER');
@@ -226,7 +227,6 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   });
 
   test('the very position searched is its own first line, "Same position"', async ({ page }) => {
-    test.fail(true, 'Not built: "Same position" line, found by comparing the first four FEN fields (F138; frontend only)');
     // The page compares each result\'s canonical position with the searched one; the backend adds no flag.
     const searched = 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2';
     const same = { ...DEFAULT_MOCK_SIMILAR_POSITION, canonicalFen: searched, fen: searched, occurrences: [occurrence(1), occurrence(2)] };
@@ -292,7 +292,6 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   });
 
   test('the newest search wins when an older, slower one answers later', async ({ page }) => {
-    test.fail(true, 'Not built: the newest search wins (F141); today the toggle is ignored while the first search runs and the older structural answer shows under Dynamic');
     await setupJourneyApiMocks(page, { authenticated: true, similarPositions: [] });
     const slowStructural = { ...DEFAULT_MOCK_SIMILAR_POSITION, positionId: 'slow', occurrences: [occurrence(1, { opponentUsername: 'SlowStruct' })] };
     const fastDynamic = { ...DEFAULT_MOCK_SIMILAR_POSITION, positionId: 'fast', occurrences: [occurrence(2, { opponentUsername: 'FastDyn' })] };
@@ -311,7 +310,6 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
   });
 
   test('a position that cannot be searched says why in plain words', async ({ page }) => {
-    test.fail(true, 'Not built: plain messages for a position that cannot be searched (F142)');
     await setupJourneyApiMocks(page, { authenticated: true, similarPositions: [] });
     await page.goto('/#similar-positions', { waitUntil: 'domcontentloaded' });
     const box = page.getByLabel('FEN Position');
@@ -337,27 +335,60 @@ test.describe('Journey J07: Similar Positions Practice & Return Flow', () => {
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByRole('button', { name: /^(Explore this position|Practice)$/ })).toHaveCount(0);
     await expect(page.getByLabel('FEN Position')).toHaveValue('');
+    expect(new URL(page.url()).hash).not.toContain('fen=');
+  });
+
+  test('a reload of a searched position searches it again from the link', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true, similarPositions: [DEFAULT_MOCK_SIMILAR_POSITION] });
+    await page.goto('/#similar-positions', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Sicilian Defense' }).click();
+    await expect(page).toHaveURL(/#similar-positions\?fen=/);
+    const request = page.waitForRequest((r) => SIMILAR_REQUEST.test(r.url()) && r.url().includes('2p5'));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await request;
+    await expect(page.getByLabel('FEN Position')).toHaveValue(SICILIAN);
+  });
+
+  test('"Find similar positions" from practising a decision leaves its game out too', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true, similarPositions: [DEFAULT_MOCK_SIMILAR_POSITION] });
+    await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /Practice this decision/i }).first().click();
+    const request = page.waitForRequest((r) => SIMILAR_REQUEST.test(r.url()));
+    await page.getByRole('button', { name: 'Find similar positions' }).click();
+    expect(new URL((await request).url()).searchParams.get('excludeGameId')).toBe('game-long-1001');
+  });
+
+  test('"Find similar positions" on a Decision Timing card leaves that game out of the results', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true, similarPositions: [DEFAULT_MOCK_SIMILAR_POSITION] });
+    await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
+    const request = page.waitForRequest((r) => SIMILAR_REQUEST.test(r.url()));
+    await page.getByRole('button', { name: 'Find similar positions' }).first().click();
+    expect(new URL((await request).url()).searchParams.get('excludeGameId')).toBe('game-long-1001');
+
+    // The same card again is a new visit: it searches afresh, still leaving the game out.
+    await page.getByRole('button', { name: 'Back to Decision Timing' }).click();
+    const again = page.waitForRequest((r) => SIMILAR_REQUEST.test(r.url()));
+    await page.getByRole('button', { name: 'Find similar positions' }).first().click();
+    expect(new URL((await again).url()).searchParams.get('excludeGameId')).toBe('game-long-1001');
   });
 
   test('a valid typed position shows a board preview before you search', async ({ page }) => {
-    test.fail(true, 'Not built: board preview of the typed position, shared with Explore a position (F144)');
     await setupJourneyApiMocks(page, { authenticated: true });
     await page.goto('/#similar-positions', { waitUntil: 'domcontentloaded' });
     const preview = page.locator('[data-testid="position-preview"]');
     await expect(preview).toBeHidden();
-    await page.locator('#fen-input').fill('rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2');
+    await page.locator('#position-fen').fill('rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2');
     await expect(preview).toBeVisible();
   });
 
   test('editing the preview board rewrites the FEN box, as in Explore a position', async ({ page }) => {
-    test.fail(true, 'Not built: the board editor, shared with Explore a position (F146)');
     await setupJourneyApiMocks(page, { authenticated: true });
     await page.goto('/#similar-positions', { waitUntil: 'domcontentloaded' });
-    await page.locator('#fen-input').fill('rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2');
+    await page.locator('#position-fen').fill('rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2');
     const preview = page.locator('[data-testid="position-preview"]');
     await preview.locator('[data-square="e4"]').click();
     await preview.locator('[data-square="d4"]').click();
-    expect(new Chess(await page.locator('#fen-input').inputValue()).get('d4')).toMatchObject({ type: 'p', color: 'w' });
+    expect(new Chess(await page.locator('#position-fen').inputValue()).get('d4')).toMatchObject({ type: 'p', color: 'w' });
   });
 });
 
@@ -366,7 +397,6 @@ test.describe('Similar Positions: agreed states without a test (G12)', () => {
   const SICILIAN = 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2';
 
   test('a failed search says so with Retry, and an empty one says nothing was found', async ({ page }) => {
-    test.fail(true, 'Not built: the failed-search and empty-search words (F133; G12)');
     await setupJourneyApiMocks(page, { authenticated: true, similarPositions: [DEFAULT_MOCK_SIMILAR_POSITION] });
     let calls = 0;
     await page.route('**/api/positions/similar*', (route) => {
@@ -383,7 +413,6 @@ test.describe('Similar Positions: agreed states without a test (G12)', () => {
   });
 
   test('disconnecting the account clears the results and the typed position', async ({ page }) => {
-    test.fail(true, 'Not built: Similar Positions cleared when the account is disconnected (F143; G12)');
     await setupJourneyApiMocks(page, { authenticated: true, accounts: [DEFAULT_MOCK_ACCOUNT], similarPositions: [DEFAULT_MOCK_SIMILAR_POSITION] });
     let connected = true;
     await page.route('**/api/accounts', (route) =>
@@ -395,12 +424,12 @@ test.describe('Similar Positions: agreed states without a test (G12)', () => {
     });
     await page.goto('/#similar-positions', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Sicilian Defense' }).click();
-    await expect(page.locator('#fen-input')).toHaveValue(SICILIAN);
+    await expect(page.locator('#position-fen')).toHaveValue(SICILIAN);
     await page.evaluate(() => { window.location.hash = 'import'; });
     await page.getByRole('button', { name: /^Disconnect$/ }).first().click();
     await page.evaluate(() => { window.location.hash = 'similar-positions'; });
-    await expect(page.locator('#fen-input')).toHaveValue('');
-    await expect(page.getByRole('button', { name: 'Practice' })).toHaveCount(0);
+    await expect(page.locator('#position-fen')).toHaveValue('');
+    await expect(page.getByRole('button', { name: 'Practice', exact: true })).toHaveCount(0);
   });
 });
 
@@ -447,5 +476,17 @@ test.describe('Similar Positions opened from practice: one level back (F180)', (
     await expect(page).toHaveURL(/#puzzles/);
     await expect(page.locator('[data-testid="practice-board-area"]')).toBeVisible();
   });
-});
 
+  test('after "Practice" on a result and back, there is still one way back, to the practice position', async ({ page }) => {
+    await setupJourneyApiMocks(page, { authenticated: true, puzzles: [DEFAULT_MOCK_PUZZLE], similarPositions: [DEFAULT_MOCK_SIMILAR_POSITION] });
+    await page.goto('/#puzzles', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('[data-testid="practice-board-area"]')).toBeVisible();
+    await page.getByRole('button', { name: 'Find similar positions' }).click();
+    await page.getByRole('button', { name: 'Practice', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Back to Similar Positions' }).click();
+
+    const back = page.getByRole('button', { name: /^Back to / });
+    await expect(back).toHaveCount(1);
+    await expect(back).toHaveText('Back to Practice Puzzles');
+  });
+});

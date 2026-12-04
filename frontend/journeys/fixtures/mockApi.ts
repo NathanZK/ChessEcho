@@ -110,6 +110,7 @@ export const DEFAULT_MOCK_LONG_DECISION = {
   decisionTimeMs: 15400,
   timeControl: 'RAPID' as const,
   platformGameId: 'chesscom-1001',
+  gameId: 'game-long-1001',
   playedAt: '2026-11-01T12:00:00Z',
   opponentUsername: 'opp-grandmaster',
   chessComUrl: 'https://www.chess.com/game/live/1001',

@@ -4,7 +4,9 @@ import com.chessprobe.service.GameParserService
 import com.chessprobe.similarity.PositionDocument
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Piece
+import com.github.bhlangonijr.chesslib.PieceType
 import com.github.bhlangonijr.chesslib.Rank
+import com.github.bhlangonijr.chesslib.Side
 import com.github.bhlangonijr.chesslib.Square
 import org.springframework.stereotype.Component
 
@@ -71,6 +73,13 @@ class FenPositionValidator {
         require(board.getPieceLocation(Piece.WHITE_KING).size == 1 && board.getPieceLocation(Piece.BLACK_KING).size == 1) {
             "Invalid FEN position: $fen (each side needs exactly one king)"
         }
+        // No game can hold more, and a dynamic search stores the position and hands it to the background engine.
+        Side.entries.forEach { side ->
+            val pieces = Piece.entries.filter { it != Piece.NONE && it.pieceSide == side }
+            val total = pieces.sumOf { board.getPieceLocation(it).size }
+            val sidePawns = board.getPieceLocation(Piece.make(side, PieceType.PAWN)).size
+            require(total <= MAX_PIECES && sidePawns <= MAX_PAWNS) { "Invalid FEN position: $fen (too many pieces)" }
+        }
         val pawns = board.getPieceLocation(Piece.WHITE_PAWN) + board.getPieceLocation(Piece.BLACK_PAWN)
         require(pawns.none { it.rank == Rank.RANK_1 || it.rank == Rank.RANK_8 }) {
             "Invalid FEN position: $fen (pawn on the first or last rank)"
@@ -88,6 +97,8 @@ class FenPositionValidator {
     }
 
     private companion object {
+        const val MAX_PIECES = 16
+        const val MAX_PAWNS = 8
         val CASTLING_HOMES =
             mapOf(
                 'K' to listOf(Square.E1 to Piece.WHITE_KING, Square.H1 to Piece.WHITE_ROOK),

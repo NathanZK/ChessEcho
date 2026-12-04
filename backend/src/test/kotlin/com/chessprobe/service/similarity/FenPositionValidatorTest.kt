@@ -10,6 +10,17 @@ import org.junit.jupiter.params.provider.ValueSource
 class FenPositionValidatorTest {
     private val validator = FenPositionValidator()
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "4k3/8/8/8/8/QQQQQQQQ/QQQQQQQQ/QQQ1K3 w - - 0 1",
+            "4k3/8/8/8/8/P7/PPPPPPPP/4K3 w - - 0 1",
+        ],
+    )
+    fun `validateOrthodoxFen refuses more pieces or pawns than a game can hold`(fen: String) {
+        assertThrows(IllegalArgumentException::class.java) { validator.validateOrthodoxFen(fen) }
+    }
+
     @Test
     fun `validateOrthodoxFen returns valid FEN unchanged`() {
         val startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"

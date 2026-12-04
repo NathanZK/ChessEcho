@@ -137,7 +137,7 @@ describe('SimilarPositions navigation and exploration bridge', () => {
     const similarTabBtn = await screen.findByRole('menuitem', { name: /Similar Positions/i });
     fireEvent.click(similarTabBtn);
 
-    expect(await screen.findByRole('heading', { name: /Find Similar Personal Positions/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /Find similar positions/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/FEN Position/i)).toBeInTheDocument();
   });
 
@@ -153,13 +153,14 @@ describe('SimilarPositions navigation and exploration bridge', () => {
     // 2. Perform search
     const fenInput = screen.getByLabelText(/FEN Position/i);
     fireEvent.change(fenInput, { target: { value: validFen } });
-    fireEvent.click(screen.getByRole('button', { name: /Search/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Search' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
 
-    const exploreBtn = await screen.findByRole('button', { name: /Explore this position/i });
+    const exploreBtn = await screen.findByRole('button', { name: 'Practice' });
     expect(exploreBtn).toBeInTheDocument();
-    expect(screen.getAllByText('Similar Position')[0]).toBeInTheDocument();
+    expect(screen.getAllByText('Similar position')[0]).toBeInTheDocument();
 
-    // 3. Click "Explore this position"
+    // 3. Click "Practice"
     fireEvent.click(exploreBtn);
 
     // 4. Verify opening in the shared puzzle shell in unified puzzle-solving state
@@ -176,8 +177,8 @@ describe('SimilarPositions navigation and exploration bridge', () => {
       expect(activeTabStore.getSnapshot()).toBe('similar-positions');
     });
 
-    expect(await screen.findByRole('heading', { name: /Find Similar Personal Positions/i })).toBeInTheDocument();
-    expect(screen.getAllByText('Similar Position')[0]).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /Find similar positions/i })).toBeInTheDocument();
+    expect(screen.getAllByText('Similar position')[0]).toBeInTheDocument();
     expect(screen.queryByText(/Rank #/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Score:/i)).not.toBeInTheDocument();
     // Verify no redundant API re-fetch was triggered upon returning
@@ -207,9 +208,10 @@ describe('SimilarPositions navigation and exploration bridge', () => {
 
     const fenInput = screen.getByLabelText(/FEN Position/i);
     fireEvent.change(fenInput, { target: { value: validFen } });
-    fireEvent.click(screen.getByRole('button', { name: /Search/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Search' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
 
-    const exploreBtn = await screen.findByRole('button', { name: /Explore this position/i });
+    const exploreBtn = await screen.findByRole('button', { name: 'Practice' });
     fireEvent.click(exploreBtn);
 
     // 2. Verify exact matched position is loaded on the active visible board
@@ -240,6 +242,6 @@ describe('SimilarPositions navigation and exploration bridge', () => {
     await waitFor(() => {
       expect(activeTabStore.getSnapshot()).toBe('similar-positions');
     });
-    expect(await screen.findByRole('heading', { name: /Find Similar Personal Positions/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /Find similar positions/i })).toBeInTheDocument();
   });
 });

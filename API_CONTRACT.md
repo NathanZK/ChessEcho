@@ -846,14 +846,16 @@ Searches personal-game positions similar to an arbitrary orthodox FEN input usin
 ### `GET /api/positions/similar`
 
 #### Query Parameters
-- `fen` (string, required): Arbitrary FEN position to compare against personal games. Must be a valid orthodox loadable chess position; the same engine-safety rules as `GET /api/puzzles/continuation` apply (one king per side, no back-rank pawns, castling rights backed by home-square king and rook, side not to move not in check).
+- `fen` (string, required): Arbitrary FEN position to compare against personal games. Must be a valid orthodox loadable chess position; the same engine-safety rules as `GET /api/puzzles/continuation` apply (one king per side, at most 16 pieces and 8 pawns per side, no back-rank pawns, castling rights backed by home-square king and rook, side not to move not in check).
 - `accountId` (UUID, optional): ID of the connected `ChessAccount`. Required for authenticated callers; forbidden for unauthenticated guest callers.
 - `username` (string, optional): Chess.com username. Required for unauthenticated guest callers; forbidden for authenticated callers.
 - `minScore` (double, optional, default `0.0`): Minimum BM25 similarity score required for inclusion. Must be $\ge 0.0$.
 - `limit` (integer, optional, default `20`): Maximum number of results to return. Coerced into range `1..100`.
 - `depth` (integer, optional, default `8`): Stockfish search depth for dynamic analysis. Coerced into range `4..12`.
 - `multiPv` (integer, optional, default `1`): Number of principal variations computed per position. Coerced into range `1..5`.
-- `mode` (string, optional, default `STRUCTURAL`): Similarity retrieval mode. `STRUCTURAL` uses an in-memory inverted index over pawn structure and piece placement subvectors; `DYNAMIC` uses `DynamicInvertedIndex` over continuation tokens from depth-16 Stockfish MultiPV analysis under semaphore concurrency control.
+- `mode` (string, optional, default `STRUCTURAL`): Similarity retrieval mode. `STRUCTURAL` uses an in-memory inverted index over pawn structure and piece placement subvectors; `DYNAMIC` uses `DynamicInvertedIndex` over continuation tokens. The query position's tokens come from its stored depth-10 continuation, the one the account's positions are scored with; when none can be used it is resolved the same way and saved. Engine work (that resolution, and the check of the matches) is limited by a shared permit pool. `DYNAMIC` returns only times the played move lost at least an inaccuracy (0.30 pawns); a move that was never evaluated does not count, so an account whose games were never analyzed gets no matches.
+- `excludeGameId` (UUID, optional): A game whose moves are left out of the results.
+- `includeQueryPosition` (boolean, optional, default `false`): in `STRUCTURAL` mode, lists the searched position itself as the first result when the account has played it with the searched side. Structural scoring never returns it otherwise. `DYNAMIC` ranks it like any other position.
 
 #### Authorization and Isolation
 - Authenticated callers must supply `accountId` matching their connected account (403 `FORBIDDEN` if accessing another user's account). Passing `username` returns 400 `ACCOUNT_SELECTION_REQUIRED` to prevent ownership bypass.
@@ -888,6 +890,7 @@ Searches personal-game positions similar to an arbitrary orthodox FEN input usin
       "canonicalFen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -",
       "status": "COMPLETED",
       "achievedDepth": 8,
+      "timesReached": 3,
       "principalVariations": [
         {
           "rank": 1,
@@ -914,10 +917,17 @@ Searches personal-game positions similar to an arbitrary orthodox FEN input usin
   "mode": "DYNAMIC",
   "preparationState": "RUNNING",
   "preparedPositions": 120,
-  "totalPositions": 300
+  "totalPositions": 300,
+  "queryTokensSource": "STORED"
 }
 ```
-`mode`, and the three preparation fields, are part of every response. `preparationState` (`NOT_STARTED`, `RUNNING`, `READY` or `PARTLY_FAILED`), `preparedPositions` and `totalPositions` are set for `DYNAMIC` searches that read the stored corpus and are `null` for `STRUCTURAL` searches and the `CAPACITY_EXCEEDED` fallback. While `RUNNING` the results come from the already prepared positions only, and the index is rebuilt on each search instead of being cached.
+`queryTokensSource` is `STORED` (no engine call for the query) or `ENGINE` for `DYNAMIC` searches, also when the line turned out to give no tokens, and `null` for `STRUCTURAL` searches and when the engine was needed and did not answer. `queryPrincipalVariations` is the query's resolved line.
+
+An empty `DYNAMIC` response says why in `fallbackReason`: `CAPACITY_EXCEEDED` (no permit for the query), `ENGINE_FAILED`, `NO_QUERY_PV` (no line, including a checkmate or stalemate position) or `NO_DYNAMIC_TOKENS` (the line did not resolve within its limits). It is `null` when nothing qualified. When only the check of the matches failed, the results are returned unchecked with `fallbackReason` set. A `DYNAMIC` request is never answered with the structural ranking.
+
+Each result's `timesReached` counts every time the account reached that position with that colour; `occurrences` lists only the times that qualified.
+
+`mode`, and the three preparation fields, are part of every response. `preparationState` (`NOT_STARTED`, `RUNNING`, `READY` or `PARTLY_FAILED`), `preparedPositions` and `totalPositions` are set for `DYNAMIC` searches that read the stored corpus and are `null` for `STRUCTURAL` searches and when there was no permit for the query. While `RUNNING` the results come from the already prepared positions only, and the index is rebuilt on each search instead of being cached.
 
 #### `400 Bad Request`
 Returned when FEN is invalid, `minScore` is negative, neither account selector is provided, or an authenticated user supplies `username`.
@@ -1114,6 +1124,7 @@ Only the user connected to `accountId`: `401` without a session, `403` for an ac
     {
       "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
       "positionId": "4ba95f64-5717-4562-b3fc-2c963f66afa7",
+      "gameId": "5ca95f64-5717-4562-b3fc-2c963f66afa8",
       "fen": "r1bqkb1r/pppp1ppp/2n5/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 1 5",
       "playerColor": "WHITE",
       "plyNumber": 9,

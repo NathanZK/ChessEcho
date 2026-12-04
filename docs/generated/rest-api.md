@@ -146,7 +146,7 @@ Source: [`backend/src/main/kotlin/com/chessprobe/controller/PositionSimilarityCo
 
 | Method | Path | Handler | Parameters | Request body | Response | Session |
 |---|---|---|---|---|---|---|
-| GET | `/api/positions/similar` | `getSimilarPositions` | query `fen` (String)<br>query `accountId` (UUID, optional)<br>query `username` (String, optional)<br>query `minScore` (Double, optional)<br>query `limit` (Int, optional, default `20`)<br>query `depth` (Int, optional, default `8`)<br>query `multiPv` (Int, optional, default `1`)<br>query `mode` (String, optional, default `STRUCTURAL`)<br>query `excludeGameId` (UUID, optional)<br>query `maxPositionsPerGame` (Int, optional, default `1`)<br>query `alpha` (Double, optional, default `0.60`) |  | [SimilarPositionsResponse](#similarpositionsresponse) | optional |
+| GET | `/api/positions/similar` | `getSimilarPositions` | query `fen` (String)<br>query `accountId` (UUID, optional)<br>query `username` (String, optional)<br>query `minScore` (Double, optional)<br>query `limit` (Int, optional, default `20`)<br>query `depth` (Int, optional, default `8`)<br>query `multiPv` (Int, optional, default `1`)<br>query `mode` (String, optional, default `STRUCTURAL`)<br>query `excludeGameId` (UUID, optional)<br>query `maxPositionsPerGame` (Int, optional, default `1`)<br>query `alpha` (Double, optional, default `0.60`)<br>query `includeQueryPosition` (Boolean, optional, default `false`) |  | [SimilarPositionsResponse](#similarpositionsresponse) | optional |
 
 ### PracticeProgressController
 
@@ -705,6 +705,7 @@ Values: `CHESS_COM_UNREACHABLE`, `CHESS_COM_BUSY`, `PLAYER_NOT_FOUND`, `INTERRUP
 |---|---|---|---|---|
 | `id` | UUID | no |  |  |
 | `positionId` | UUID | no |  |  |
+| `gameId` | UUID | no |  |  |
 | `fen` | String | no |  |  |
 | `playerColor` | String | no |  |  |
 | `plyNumber` | Int | no |  |  |
@@ -1157,6 +1158,7 @@ Values: `SOLVED`, `FAILED`, `GAME_REENCOUNTERED`, `GAME_MISTAKE`, `GAME_HANDLED_
 | `achievedDepth` | Int | no |  |  |
 | `principalVariations` | List&lt;[PrincipalVariationDto](#principalvariationdto)&gt; | no |  |  |
 | `occurrences` | List&lt;[SimilarPositionOccurrenceDto](#similarpositionoccurrencedto)&gt; | no |  |  |
+| `timesReached` | Int | no | yes |  |
 
 ### SimilarPositionsResponse
 
@@ -1178,6 +1180,7 @@ Values: `SOLVED`, `FAILED`, `GAME_REENCOUNTERED`, `GAME_MISTAKE`, `GAME_HANDLED_
 | `preparationState` | String? | yes | yes |  |
 | `preparedPositions` | Int? | yes | yes |  |
 | `totalPositions` | Int? | yes | yes |  |
+| `queryTokensSource` | String? | yes | yes |  |
 
 ### TerminationReason
 

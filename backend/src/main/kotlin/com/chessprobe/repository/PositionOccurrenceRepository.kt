@@ -230,14 +230,35 @@ interface PositionOccurrenceRepository : JpaRepository<PositionOccurrence, UUID>
     ): List<PositionOccurrence>
 
     /**
+     * Account [chessAccountId]'s occurrences, in either color, of the position stored under [hash], newest game first;
+     * game, position and account are fetched eagerly.
+     */
+    @Query(
+        """
+        SELECT po FROM PositionOccurrence po
+        JOIN FETCH po.game
+        JOIN FETCH po.position
+        JOIN FETCH po.chessAccount
+        WHERE po.chessAccount.id = :chessAccountId
+          AND po.position.hash = :hash
+        ORDER BY po.game.playedAt DESC NULLS LAST, po.plyNumber ASC, po.id ASC
+        """,
+    )
+    fun findAllByChessAccountIdAndPositionHash(
+        chessAccountId: UUID,
+        hash: String,
+    ): List<PositionOccurrence>
+
+    /**
      * Account [chessAccountId]'s occurrences of [positionIds] in either color, newest game first (games without a
-     * play date last), then by ply and id; game and position are fetched eagerly.
+     * play date last), then by ply and id; game, position and account are fetched eagerly.
      */
     @Query(
         """
         SELECT DISTINCT po FROM PositionOccurrence po
         JOIN FETCH po.game
         JOIN FETCH po.position
+        JOIN FETCH po.chessAccount
         WHERE po.chessAccount.id = :chessAccountId
           AND po.position.id IN :positionIds
         ORDER BY po.game.playedAt DESC NULLS LAST, po.plyNumber ASC, po.id ASC

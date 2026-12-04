@@ -2,6 +2,7 @@ package com.chessprobe.service.similarity
 
 import com.chessprobe.domain.ChessAccount
 import com.chessprobe.domain.EngineAnalysis
+import com.chessprobe.domain.EvaluationLossSeverity
 import com.chessprobe.domain.PositionOccurrence
 import com.chessprobe.domain.SimilarityRetrievalMode
 import com.chessprobe.domain.continuation.ContinuationResult
@@ -10,11 +11,14 @@ import com.chessprobe.domain.continuation.SearchStatus
 import com.chessprobe.repository.EngineAnalysisRepository
 import com.chessprobe.repository.PositionOccurrenceRepository
 import com.chessprobe.service.DynamicAnalysisOptions
+import com.chessprobe.service.EvaluationLossPolicy
 import com.chessprobe.service.GameOutcomeNormalizer
 import com.chessprobe.service.StockfishService
+import com.chessprobe.service.weaknessEvaluationLoss
 import com.chessprobe.similarity.CandidateContinuation
 import com.chessprobe.similarity.DynamicInvertedIndex
 import com.chessprobe.similarity.DynamicTacticalScorer
+import com.chessprobe.similarity.PositionDocument
 import com.chessprobe.similarity.PositionInvertedIndex
 import com.chessprobe.similarity.PositionSimilarityScorer
 import com.chessprobe.similarity.PositionTokenExtractor
@@ -24,7 +28,6 @@ import com.chessprobe.similarity.ScoredCandidate
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import java.util.UUID
 
@@ -38,21 +41,24 @@ import java.util.UUID
  * @property candidatesEvaluated candidates scored by the index before qualification; 0 when the search
  *   stopped early.
  * @property shortlistedCandidatesCount size of [results] after the per-game diversity cap and limit.
- * @property engineCompletedCount engine searches completed for this query (1 for the query position plus
- *   any candidate searches) in dynamic mode; always 0 in structural mode and on early dynamic exits.
+ * @property engineCompletedCount engine searches completed for this query (1 for the query position when
+ *   [queryTokensSource] is `ENGINE`, plus any candidate searches) in dynamic mode; always 0 in structural mode and on
+ *   early dynamic exits.
  * @property dynamicSimilarityApplied `true` whenever dynamic mode ran, including degraded results.
  * @property fallbackReason why dynamic results are degraded or empty: `CAPACITY_EXCEEDED`,
  *   `ENGINE_FAILED`, `NO_QUERY_PV`, `NO_DYNAMIC_TOKENS`, or a reason reported by the batch engine run
  *   (e.g. `ENGINE_UNRESPONSIVE`); `null` when not degraded.
- * @property queryStatus engine status for the query position; `null` in structural mode or when no
- *   engine search was attempted.
- * @property queryAchievedDepth engine depth (plies) reached on the query position; 0 when not searched.
- * @property queryPrincipalVariations engine lines for the query position; empty in structural mode.
+ * @property queryStatus status of the query position's line; `null` in structural mode or when it was never
+ *   resolved.
+ * @property queryAchievedDepth depth (plies) of the nominal search behind the query line; 0 when there is none.
+ * @property queryPrincipalVariations the query position's resolved line; empty in structural mode.
  * @property results matches best first, with [SimilarPositionMatch.rank] starting at 1.
  * @property mode `STRUCTURAL` or `DYNAMIC`, matching the requested [SimilarityRetrievalMode].
  * @property preparation how far the account's stored continuations had got when a dynamic search read its corpus, so
- *   a partial result can be told from a complete one; `null` in structural mode and on the `CAPACITY_EXCEEDED`
- *   fallback, which reads no corpus.
+ *   a partial result can be told from a complete one; `null` in structural mode and when there was no engine permit
+ *   for the query itself.
+ * @property queryTokensSource `STORED` or `ENGINE`, the [QueryTokensSource] of the query's tokens, also when they
+ *   turned out empty; `null` in structural mode and when the engine was needed and did not answer.
  */
 data class SimilarPositionsResult(
     val queryFen: String,
@@ -67,6 +73,7 @@ data class SimilarPositionsResult(
     val results: List<SimilarPositionMatch>,
     val mode: String = "STRUCTURAL",
     val preparation: PreparationProgress? = null,
+    val queryTokensSource: String? = null,
 )
 
 /**
@@ -87,8 +94,10 @@ data class SimilarPositionsResult(
  * @property achievedDepth engine depth (plies) for this candidate; 0 in structural mode.
  * @property principalVariations engine lines for this candidate; empty unless dynamic reranking ran.
  * @property occurrences the account's moves from this position, filtered to the side to move, a
- *   non-blank move and (when requested) a game other than the excluded one, then trimmed by the per-game
- *   diversity cap; never empty.
+ *   non-blank move, (in dynamic mode) a loss of at least an inaccuracy and (when requested) a game other than
+ *   the excluded one, then trimmed by the per-game diversity cap; never empty.
+ * @property timesReached every time the account reached this position with the searched colour, whether or not
+ *   that time qualified.
  */
 data class SimilarPositionMatch(
     val rank: Int,
@@ -102,6 +111,7 @@ data class SimilarPositionMatch(
     val achievedDepth: Int,
     val principalVariations: List<PrincipalVariation>,
     val occurrences: List<SimilarOccurrenceDto>,
+    val timesReached: Int = 0,
 )
 
 /**
@@ -134,37 +144,13 @@ data class SimilarOccurrenceDto(
     val chessComUrl: String?,
 )
 
-private data class DynamicQueryResolution(
-    val tokens: Map<String, Double> = emptyMap(),
-    val principalVariations: List<PrincipalVariation> = emptyList(),
-    val failure: DynamicQueryFailure? = null,
-) {
-    companion object {
-        fun success(
-            tokens: Map<String, Double>,
-            pvs: List<PrincipalVariation>,
-        ) = DynamicQueryResolution(tokens = tokens, principalVariations = pvs)
-
-        fun error(
-            reason: String,
-            status: SearchStatus,
-            depth: Int,
-        ) = DynamicQueryResolution(failure = DynamicQueryFailure(reason, status, depth))
-    }
-}
-
-private data class DynamicQueryFailure(
-    val fallbackReason: String,
-    val status: SearchStatus,
-    val achievedDepth: Int,
-)
-
 /**
  * Finds positions in an account's own games that resemble a query position, in structural (static token)
  * or dynamic (tactical continuation) mode.
  *
- * Structural mode is read-only and uses the cached static index. Dynamic mode may run Stockfish on the
- * query and on uncached candidates, is gated by [SimilarityConcurrencyManager], and degrades to a result
+ * Structural mode is read-only and uses the cached static index. Dynamic mode takes the query's tokens from
+ * [DynamicQueryResolver], may run Stockfish on the query and on uncached candidates, is gated by
+ * [SimilarityConcurrencyManager], runs outside any transaction, and degrades to a result
  * with a [SimilarPositionsResult.fallbackReason] instead of throwing on engine failure or lack of capacity.
  * At most `chess.similarity.dynamic.candidate-budget` (default 100) candidates are retrieved from the
  * dynamic index per query.
@@ -186,6 +172,7 @@ class PositionSimilarityService(
     private val dynamicCache: DynamicSimilarityCache,
     private val personalDynamicCorpusProvider: PersonalDynamicCorpusProvider,
     private val engineAnalysisRepository: EngineAnalysisRepository,
+    private val queryResolver: DynamicQueryResolver,
     @Value("\${chess.similarity.dynamic.candidate-budget:100}")
     private val candidateBudget: Int = MAX_ENGINE_SHORTLIST,
     private val preparationService: SimilarityPreparationService? = null,
@@ -195,7 +182,6 @@ class PositionSimilarityService(
     /**
      * Same as the full overload with [DEFAULT_ALPHA] and [DEFAULT_MAX_POSITIONS_PER_GAME].
      */
-    @Transactional(readOnly = true)
     fun findSimilarPositions(
         queryFen: String,
         account: ChessAccount,
@@ -221,10 +207,12 @@ class PositionSimilarityService(
 
     /**
      * Returns up to [limit] (clamped to 1..[MAX_LIMIT]) positions from [account]'s games with the same side
-     * to move as [queryFen], ranked by similarity in the requested [mode]. Structural mode never returns the
-     * query position itself.
+     * to move as [queryFen], ranked by similarity in the requested [mode]. Structural scoring never returns the query
+     * position itself; [includeQueryPosition] adds it first, in structural mode only, when the account played it.
      *
-     * Only occurrences where the account was the side to move and a move was recorded count; games equal to
+     * Only occurrences where the account was the side to move and a move was recorded count, and in dynamic mode
+     * only those whose move lost at least an inaccuracy (see [EvaluationLossPolicy]; an unevaluated move does not
+     * count). Games equal to
      * [excludeGameId] are skipped, and at most [maxPositionsPerGame] matches may draw from one game (0 or
      * less disables the cap). Structural-only inputs: [minScore], the minimum BM25 score kept, and [alpha],
      * the retrieval weight of pawn-structure tokens in [0.0, 1.0]. Dynamic-only input: [depth], in plies,
@@ -234,7 +222,6 @@ class PositionSimilarityService(
      * @throws IllegalArgumentException when [queryFen] is not a valid orthodox FEN (see
      *   [FenPositionValidator.validateOrthodoxFen]) or, in structural mode, [alpha] is outside [0.0, 1.0].
      */
-    @Transactional(readOnly = true)
     fun findSimilarPositions(
         queryFen: String,
         account: ChessAccount,
@@ -246,15 +233,77 @@ class PositionSimilarityService(
         alpha: Double = DEFAULT_ALPHA,
         maxPositionsPerGame: Int = DEFAULT_MAX_POSITIONS_PER_GAME,
         excludeGameId: UUID? = null,
+        includeQueryPosition: Boolean = false,
     ): SimilarPositionsResult {
         val validFen = validator.validateOrthodoxFen(queryFen)
         val resolvedLimit = limit.coerceIn(1, MAX_LIMIT)
-        return when (mode) {
-            SimilarityRetrievalMode.STRUCTURAL ->
-                findStructuralSimilarPositions(validFen, account, minScore, resolvedLimit, alpha, maxPositionsPerGame, excludeGameId)
-            SimilarityRetrievalMode.DYNAMIC ->
-                findDynamicSimilarPositions(validFen, account, resolvedLimit, depth, multiPv, maxPositionsPerGame, excludeGameId)
-        }
+        val result =
+            when (mode) {
+                SimilarityRetrievalMode.STRUCTURAL ->
+                    findStructuralSimilarPositions(validFen, account, minScore, resolvedLimit, alpha, maxPositionsPerGame, excludeGameId)
+                SimilarityRetrievalMode.DYNAMIC ->
+                    findDynamicSimilarPositions(validFen, account, resolvedLimit, depth, maxPositionsPerGame, excludeGameId)
+            }
+        val color = if (validFen.split(Regex("\\s+"))[1] == "w") "WHITE" else "BLACK"
+        val listed =
+            if (includeQueryPosition && mode == SimilarityRetrievalMode.STRUCTURAL) {
+                withQueryPosition(result, account, validFen, color, resolvedLimit, excludeGameId)
+            } else {
+                result
+            }
+        return withTimesReached(listed, account, color)
+    }
+
+    /** Puts the searched position first when the account has played it: the structural scorer never returns it. */
+    private fun withQueryPosition(
+        result: SimilarPositionsResult,
+        account: ChessAccount,
+        validFen: String,
+        color: String,
+        limit: Int,
+        excludeGameId: UUID?,
+    ): SimilarPositionsResult {
+        val occurrences =
+            occurrenceRepository
+                .findAllByChessAccountIdAndPositionHash(account.id, validator.positionHash(validFen))
+                .filter { occ ->
+                    (excludeGameId == null || occ.game.id != excludeGameId) &&
+                        occ.playerColor.equals(color, ignoreCase = true) &&
+                        occ.movePlayed.isNotBlank()
+                }
+        val position = occurrences.firstOrNull()?.position ?: return result
+        val score = result.results.firstOrNull()?.score ?: 0.0
+        val same =
+            SimilarPositionMatch(
+                rank = 1,
+                score = score,
+                staticScore = score,
+                dynamicScore = 0.0,
+                positionId = position.id,
+                fen = position.fen,
+                canonicalFen = PositionDocument.canonicalizeFen(position.fen),
+                searchStatus = null,
+                achievedDepth = 0,
+                principalVariations = emptyList(),
+                occurrences = occurrences.map { mapOccurrence(it) },
+            )
+        val results = (listOf(same) + result.results).take(limit).mapIndexed { index, match -> match.copy(rank = index + 1) }
+        return result.copy(results = results, shortlistedCandidatesCount = results.size)
+    }
+
+    private fun withTimesReached(
+        result: SimilarPositionsResult,
+        account: ChessAccount,
+        color: String,
+    ): SimilarPositionsResult {
+        if (result.results.isEmpty()) return result
+        val reached = loadOccurrencesForPositions(account.id, result.results.map { it.positionId })
+        return result.copy(
+            results =
+                result.results.map { match ->
+                    match.copy(timesReached = reached[match.positionId].orEmpty().count { it.playerColor.equals(color, ignoreCase = true) })
+                },
+        )
     }
 
     private fun findStructuralSimilarPositions(
@@ -319,114 +368,113 @@ class PositionSimilarityService(
         account: ChessAccount,
         limit: Int,
         depth: Int,
-        multiPv: Int,
         maxPositionsPerGame: Int = DEFAULT_MAX_POSITIONS_PER_GAME,
         excludeGameId: UUID? = null,
     ): SimilarPositionsResult {
         val queryDoc = tokenExtractor.extractDocument(UUID.randomUUID(), validFen, includeReachability = false)
         val activeTurn = queryDoc.sideToMove
         require(activeTurn == "w" || activeTurn == "b") { "Invalid active turn: $activeTurn" }
-        val expectedColor = if (activeTurn == "w") "WHITE" else "BLACK"
 
-        return concurrencyManager.withPermitOrFallback(
-            onPermitAcquired = {
-                // shortcut: while preparation runs, each dynamic search rebuilds the index from the database (an incomplete
-                // index must not be cached); on an account with ~100k positions that is slow, so if it hurts, cache the
-                // index together with the prepared count it was built at and rebuild only when that count changes.
-                // Read before the corpus is built: a RUNNING corpus is incomplete and must not be cached. A failed read
-                // only drops the progress from the response and the cache for this search; the search itself still runs.
-                val preparation =
-                    preparationService?.let { service ->
-                        runCatching { service.progress(account.id) }
-                            .onFailure { log.warn("Could not read preparation progress for account {}", account.id, it) }
-                            .getOrNull()
-                    }
+        val query = queryResolver.resolve(validFen)
+        if (query.fallbackReason == CAPACITY_EXCEEDED) {
+            return emptyDynamicResult(queryFen = validFen, fallbackReason = CAPACITY_EXCEEDED)
+        }
+        // shortcut: while preparation runs, each dynamic search rebuilds the index from the database (an incomplete
+        // index must not be cached); on an account with ~100k positions that is slow, so if it hurts, cache the
+        // index together with the prepared count it was built at and rebuild only when that count changes.
+        // Read before the corpus is built: a RUNNING corpus is incomplete and must not be cached. A failed read
+        // only drops the progress from the response and the cache for this search; the search itself still runs.
+        val preparation =
+            preparationService?.let { service ->
+                runCatching { service.progress(account.id) }
+                    .onFailure { log.warn("Could not read preparation progress for account {}", account.id, it) }
+                    .getOrNull()
+            }
+        val result =
+            if (query.fallbackReason != null) {
+                emptyDynamicResult(
+                    queryFen = validFen,
+                    fallbackReason = query.fallbackReason,
+                    queryStatus = query.status,
+                    queryAchievedDepth = query.depth,
+                )
+            } else {
                 executeDynamicSearch(
                     validFen = validFen,
                     account = account,
+                    query = query,
+                    expectedColor = if (activeTurn == "w") "WHITE" else "BLACK",
                     activeTurn = activeTurn,
-                    expectedColor = expectedColor,
                     limit = limit,
                     depth = depth,
-                    multiPv = multiPv,
                     maxPositionsPerGame = maxPositionsPerGame,
                     excludeGameId = excludeGameId,
                     cacheIndex = preparationService == null || preparation?.isSettled == true,
-                ).copy(preparation = preparation)
-            },
-            onCapacityExceeded = {
-                emptyDynamicResult(
-                    queryFen = validFen,
-                    fallbackReason = "CAPACITY_EXCEEDED",
                 )
-            },
-        )
+            }
+        return result.copy(preparation = preparation, queryTokensSource = query.source?.name)
     }
 
     private fun executeDynamicSearch(
         validFen: String,
         account: ChessAccount,
-        activeTurn: String,
+        query: QueryTokens,
         expectedColor: String,
+        activeTurn: String,
         limit: Int,
         depth: Int,
-        multiPv: Int,
-        maxPositionsPerGame: Int = DEFAULT_MAX_POSITIONS_PER_GAME,
-        excludeGameId: UUID? = null,
-        cacheIndex: Boolean = true,
+        maxPositionsPerGame: Int,
+        excludeGameId: UUID?,
+        cacheIndex: Boolean,
     ): SimilarPositionsResult {
         val targetDepth = maxOf(depth, DYNAMIC_TARGET_DEPTH)
-        val queryFeatures = resolveDynamicQueryFeatures(validFen, targetDepth)
-        if (queryFeatures.failure != null) {
-            return emptyDynamicResult(
-                queryFen = validFen,
-                fallbackReason = queryFeatures.failure.fallbackReason,
-                queryStatus = queryFeatures.failure.status,
-                queryAchievedDepth = queryFeatures.failure.achievedDepth,
-            )
-        }
+        val queryPvs = listOf(PrincipalVariation(1, query.moves, query.depth))
+        val scoredCandidates = retrieveScoredCandidates(account, query.tokens.keys, activeTurn, cacheIndex)
 
-        val scoredCandidates = retrieveScoredCandidates(account, queryFeatures.tokens.keys, activeTurn, cacheIndex)
-
-        val qualifyingMatches = qualifyDynamicCandidates(account.id, scoredCandidates, expectedColor, excludeGameId)
+        // Read once for qualification and the candidate cache. A failed read is an error: it must not look like "no matches".
+        val analyses =
+            engineAnalysisRepository
+                .findByPositionIdInWithMoveEvaluations(scoredCandidates.map { it.positionId }.toSet())
+                .associateBy { it.position.id }
+        val qualifyingMatches = qualifyDynamicCandidates(account.id, scoredCandidates, analyses, expectedColor, excludeGameId)
         if (qualifyingMatches.isEmpty()) {
             return emptyDynamicResult(
                 queryFen = validFen,
                 queryStatus = SearchStatus.COMPLETED,
-                queryAchievedDepth = targetDepth,
-                queryPrincipalVariations = queryFeatures.principalVariations,
+                queryAchievedDepth = query.depth,
+                queryPrincipalVariations = queryPvs,
             )
         }
 
-        val queryContinuation =
-            ContinuationResult(
-                status = SearchStatus.COMPLETED,
-                achievedDepth = targetDepth,
-                principalVariations = queryFeatures.principalVariations,
-            )
-        val resolution = resolveCandidateContinuations(validFen, qualifyingMatches, targetDepth, queryContinuation)
-        if (resolution.fallbackReason != null) {
-            return buildDynamicFallbackResult(
-                validFen = validFen,
-                totalScored = scoredCandidates.size,
-                qualifyingMatches = qualifyingMatches,
-                resolution = resolution,
-                queryPvs = queryFeatures.principalVariations,
-                limit = limit,
-                maxPositionsPerGame = maxPositionsPerGame,
-            )
-        }
-
-        return buildRerankedDynamicResult(
-            validFen = validFen,
-            totalScored = scoredCandidates.size,
-            qualifyingMatches = qualifyingMatches,
-            resolution = resolution,
-            queryFeatures = queryFeatures,
-            targetDepth = targetDepth,
-            limit = limit,
-            maxPositionsPerGame = maxPositionsPerGame,
-        )
+        val queryContinuation = ContinuationResult(SearchStatus.COMPLETED, query.depth, queryPvs)
+        val resolution = resolveCandidateContinuations(validFen, qualifyingMatches, analyses, targetDepth, queryContinuation)
+        val queryRuns = if (query.source == QueryTokensSource.ENGINE) 1 else 0
+        val result =
+            if (resolution.fallbackReason != null) {
+                buildDynamicFallbackResult(
+                    validFen = validFen,
+                    totalScored = scoredCandidates.size,
+                    qualifyingMatches = qualifyingMatches,
+                    resolution = resolution,
+                    query = query,
+                    queryPvs = queryPvs,
+                    limit = limit,
+                    maxPositionsPerGame = maxPositionsPerGame,
+                )
+            } else {
+                buildRerankedDynamicResult(
+                    validFen = validFen,
+                    totalScored = scoredCandidates.size,
+                    qualifyingMatches = qualifyingMatches,
+                    resolution = resolution,
+                    query = query,
+                    queryPvs = queryPvs,
+                    targetDepth = targetDepth,
+                    limit = limit,
+                    maxPositionsPerGame = maxPositionsPerGame,
+                )
+            }
+        return result.copy(engineCompletedCount = queryRuns + resolution.engineCompletedCount)
     }
 
     private fun retrieveScoredCandidates(
@@ -449,6 +497,7 @@ class PositionSimilarityService(
         totalScored: Int,
         qualifyingMatches: List<Pair<ScoredCandidate, List<PositionOccurrence>>>,
         resolution: CandidateContinuationsResolution,
+        query: QueryTokens,
         queryPvs: List<PrincipalVariation>,
         limit: Int,
         maxPositionsPerGame: Int = DEFAULT_MAX_POSITIONS_PER_GAME,
@@ -464,11 +513,11 @@ class PositionSimilarityService(
             queryFen = validFen,
             candidatesEvaluated = totalScored,
             shortlistedCandidatesCount = fallbackMatches.size,
-            engineCompletedCount = 1 + resolution.engineCompletedCount,
+            engineCompletedCount = 0,
             dynamicSimilarityApplied = true,
             fallbackReason = resolution.fallbackReason,
             queryStatus = resolution.queryStatus ?: SearchStatus.INTERRUPTED,
-            queryAchievedDepth = 10,
+            queryAchievedDepth = query.depth,
             queryPrincipalVariations = queryPvs,
             results = fallbackResults,
             mode = "DYNAMIC",
@@ -480,17 +529,12 @@ class PositionSimilarityService(
         totalScored: Int,
         qualifyingMatches: List<Pair<ScoredCandidate, List<PositionOccurrence>>>,
         resolution: CandidateContinuationsResolution,
-        queryFeatures: DynamicQueryResolution,
+        query: QueryTokens,
+        queryPvs: List<PrincipalVariation>,
         targetDepth: Int,
         limit: Int,
         maxPositionsPerGame: Int = DEFAULT_MAX_POSITIONS_PER_GAME,
     ): SimilarPositionsResult {
-        val queryMoves =
-            queryFeatures
-                .principalVariations
-                .firstOrNull()
-                ?.moves
-                .orEmpty()
         val candidateContinuations =
             qualifyingMatches.map { (cand, _) ->
                 CandidateContinuation(
@@ -505,7 +549,7 @@ class PositionSimilarityService(
                 )
             }
 
-        val rankedMatches = dynamicScorer.rank(validFen, queryMoves, candidateContinuations)
+        val rankedMatches = dynamicScorer.rank(validFen, query.moves, candidateContinuations)
         val rankedMap = rankedMatches.associateBy { it.positionId }
 
         val sortedQualifying =
@@ -523,12 +567,12 @@ class PositionSimilarityService(
             queryFen = validFen,
             candidatesEvaluated = totalScored,
             shortlistedCandidatesCount = shortlisted.size,
-            engineCompletedCount = 1 + resolution.engineCompletedCount,
+            engineCompletedCount = 0,
             dynamicSimilarityApplied = true,
             fallbackReason = null,
             queryStatus = SearchStatus.COMPLETED,
-            queryAchievedDepth = targetDepth,
-            queryPrincipalVariations = queryFeatures.principalVariations,
+            queryAchievedDepth = query.depth,
+            queryPrincipalVariations = queryPvs,
             results = results,
             mode = "DYNAMIC",
         )
@@ -565,15 +609,6 @@ class PositionSimilarityService(
         val engineCompletedCount: Int = 0,
     )
 
-    private fun fetchExistingAnalyses(positionIds: Set<UUID>): Map<UUID, EngineAnalysis> =
-        try {
-            engineAnalysisRepository
-                .findByPositionIdInWithMoveEvaluations(positionIds)
-                .associateBy { it.position.id }
-        } catch (_: Exception) {
-            emptyMap()
-        }
-
     private fun partitionCandidateAnalyses(
         candidates: List<Pair<ScoredCandidate, List<PositionOccurrence>>>,
         existingAnalyses: Map<UUID, EngineAnalysis>,
@@ -600,11 +635,10 @@ class PositionSimilarityService(
     private fun resolveCandidateContinuations(
         validFen: String,
         candidates: List<Pair<ScoredCandidate, List<PositionOccurrence>>>,
+        existingAnalyses: Map<UUID, EngineAnalysis>,
         targetDepth: Int,
         queryContinuation: ContinuationResult? = null,
     ): CandidateContinuationsResolution {
-        val candidatePositionIds = candidates.map { it.first.positionId }.toSet()
-        val existingAnalyses = fetchExistingAnalyses(candidatePositionIds)
         val (cachedResults, uncachedPairs) = partitionCandidateAnalyses(candidates, existingAnalyses, targetDepth)
 
         if (uncachedPairs.isEmpty()) {
@@ -614,26 +648,32 @@ class PositionSimilarityService(
             )
         }
 
+        var batchError = CAPACITY_EXCEEDED
         val batchResult =
-            try {
-                stockfishService.batchResolveContinuations(
-                    queryFen = validFen,
-                    candidates = uncachedPairs,
-                    options =
-                        DynamicAnalysisOptions(
-                            depth = targetDepth,
-                            multiPv = 1,
-                            watchdogTimeoutMs = BATCH_WATCHDOG_TIMEOUT_MS,
-                        ),
-                    knownQueryResult = queryContinuation,
-                )
-            } catch (_: Exception) {
-                return CandidateContinuationsResolution(
-                    continuations = cachedResults,
-                    fallbackReason = "ENGINE_FAILED",
-                    queryStatus = SearchStatus.FAILED,
-                )
-            }
+            concurrencyManager.withPermitOrFallback(
+                onPermitAcquired = {
+                    batchError = "ENGINE_FAILED"
+                    runCatching {
+                        stockfishService.batchResolveContinuations(
+                            queryFen = validFen,
+                            candidates = uncachedPairs,
+                            options =
+                                DynamicAnalysisOptions(
+                                    depth = targetDepth,
+                                    multiPv = 1,
+                                    watchdogTimeoutMs = BATCH_WATCHDOG_TIMEOUT_MS,
+                                ),
+                            knownQueryResult = queryContinuation,
+                        )
+                    }.onFailure { log.warn("Candidate continuation batch failed", it) }
+                        .getOrNull()
+                },
+                onCapacityExceeded = { null },
+            ) ?: return CandidateContinuationsResolution(
+                continuations = cachedResults,
+                fallbackReason = batchError,
+                queryStatus = if (batchError == CAPACITY_EXCEEDED) SearchStatus.COMPLETED else SearchStatus.FAILED,
+            )
 
         if (batchResult.fallbackReason != null) {
             return CandidateContinuationsResolution(
@@ -653,34 +693,10 @@ class PositionSimilarityService(
         )
     }
 
-    private fun resolveDynamicQueryFeatures(
-        validFen: String,
-        engineDepth: Int,
-    ): DynamicQueryResolution {
-        val candidates =
-            try {
-                stockfishService.analyzeMultiPv(validFen, engineDepth, 1)
-            } catch (_: Exception) {
-                return DynamicQueryResolution.error("ENGINE_FAILED", SearchStatus.FAILED, 0)
-            }
-
-        val moves = candidates.map { it.move }
-        if (moves.isEmpty()) {
-            return DynamicQueryResolution.error("NO_QUERY_PV", SearchStatus.FAILED, engineDepth)
-        }
-
-        val tokens = dynamicScorer.extractDynamicTokens(validFen, moves)
-        if (tokens.isEmpty()) {
-            return DynamicQueryResolution.error("NO_DYNAMIC_TOKENS", SearchStatus.COMPLETED, engineDepth)
-        }
-
-        val pvs = candidates.mapIndexed { i, c -> PrincipalVariation(i + 1, listOf(c.move), engineDepth) }
-        return DynamicQueryResolution.success(tokens, pvs)
-    }
-
     private fun qualifyDynamicCandidates(
         accountId: UUID,
         scoredCandidates: List<ScoredCandidate>,
+        analyses: Map<UUID, EngineAnalysis>,
         expectedColor: String,
         excludeGameId: UUID? = null,
     ): List<Pair<ScoredCandidate, List<PositionOccurrence>>> {
@@ -694,10 +710,23 @@ class PositionSimilarityService(
                 occs.filter { occ ->
                     (excludeGameId == null || occ.game.id != excludeGameId) &&
                         occ.playerColor.equals(expectedColor, ignoreCase = true) &&
-                        occ.movePlayed.isNotBlank()
+                        isError(analyses[candidate.positionId], occ.movePlayed)
                 }
             if (qualifyingOccs.isEmpty()) null else candidate to qualifyingOccs
         }
+    }
+
+    /** Whether [move] lost enough to be an inaccuracy or worse; a move with no evaluation is not known to be. */
+    private fun isError(
+        analysis: EngineAnalysis?,
+        move: String,
+    ): Boolean {
+        val loss =
+            analysis
+                ?.moveEvaluations
+                ?.find { it.move == move }
+                ?.weaknessEvaluationLoss(analysis.bestMoveEvalCp, analysis.bestMoveEvalMate)
+        return EvaluationLossPolicy.classify(loss) in ERRORS
     }
 
     private fun mapDynamicMatches(
@@ -928,6 +957,11 @@ class PositionSimilarityService(
 
         /** Minimum engine depth in plies for dynamic-mode query and candidate searches. */
         const val DYNAMIC_TARGET_DEPTH = 16
+
+        private const val CAPACITY_EXCEEDED = "CAPACITY_EXCEEDED"
+
+        private val ERRORS =
+            setOf(EvaluationLossSeverity.INACCURACY, EvaluationLossSeverity.MISTAKE, EvaluationLossSeverity.BLUNDER)
 
         /** Watchdog timeout, in milliseconds, for the batched candidate continuation engine run. */
         const val BATCH_WATCHDOG_TIMEOUT_MS = 5000L
