@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import {
   PuzzleFeedbackPanel,
   formatCalculationLine,
@@ -37,13 +37,6 @@ function renderPanel(props: Partial<React.ComponentProps<typeof PuzzleFeedbackPa
     feedback: { status: 'IDLE' },
     onNextPuzzle: vi.fn(),
     onPreviousPuzzle: vi.fn(),
-    puzzleColorFilter: 'BOTH',
-    onColorFilterChange: vi.fn(),
-    showPuzzleSettings: true,
-    onTogglePuzzleSettings: vi.fn(),
-    minMistakeCount: 1,
-    onMinMistakeCountChange: vi.fn(),
-    onApplySettings: vi.fn(),
   };
 
   return {
@@ -106,35 +99,12 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
     });
   });
 
-  describe('Color Filter Buttons', () => {
-    it('applies active class strictly to the button matching puzzleColorFilter and dispatches callback', () => {
-      const onColorFilterChange = vi.fn();
-      renderPanel({
-        showPuzzleSettings: true,
-        puzzleColorFilter: 'WHITE',
-        onColorFilterChange,
-      });
-
-      const whiteBtn = screen.getByRole('button', { name: 'White' });
-      const bothBtn = screen.getByRole('button', { name: 'Both' });
-      const blackBtn = screen.getByRole('button', { name: 'Black' });
-
-      expect(whiteBtn.className).toContain('bg-emerald-600 text-white shadow-sm');
-      expect(bothBtn.className).toContain('text-slate-400');
-      expect(blackBtn.className).toContain('text-slate-400');
-
-      fireEvent.click(blackBtn);
-      expect(onColorFilterChange).toHaveBeenCalledWith('BLACK');
-    });
-  });
-
   describe('Timed Training Settings', () => {
     it('applies active styling to the selected timerMode and handles duration change and errors', () => {
       const onTimerModeChange = vi.fn();
       const onTimerAllowedMsChange = vi.fn();
 
       renderPanel({
-        showPuzzleSettings: true,
         timerMode: 'COUNTDOWN',
         timerAllowedMs: 60000,
         timerSubmissionError: 'Timer submission failed',
@@ -246,13 +216,6 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
           puzzle={basePuzzle}
           feedback={{ status: 'CORRECT', lastMove: 'e4' }}
           onNextPuzzle={() => {}}
-          puzzleColorFilter="BOTH"
-          onColorFilterChange={() => {}}
-          showPuzzleSettings={false}
-          onTogglePuzzleSettings={() => {}}
-          minMistakeCount={1}
-          onMinMistakeCountChange={() => {}}
-          onApplySettings={() => {}}
           isExplorationActive={true}
           explorationPlayMode="CHESSPROBE"
           lastContinuationCandidates={{
@@ -270,13 +233,6 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
           puzzle={basePuzzle}
           feedback={{ status: 'CORRECT', lastMove: 'e4' }}
           onNextPuzzle={() => {}}
-          puzzleColorFilter="BOTH"
-          onColorFilterChange={() => {}}
-          showPuzzleSettings={false}
-          onTogglePuzzleSettings={() => {}}
-          minMistakeCount={1}
-          onMinMistakeCountChange={() => {}}
-          onApplySettings={() => {}}
           isExplorationActive={true}
           explorationPlayMode="CHESSPROBE"
           lastContinuationCandidates={{
@@ -299,7 +255,7 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
         challengeCandidates: [makeCandidate('Nf3'), makeCandidate('d4')],
       });
 
-      expect(screen.getByText(/Find up to 2 strong candidate moves\./)).toBeInTheDocument();
+      expect(screen.getByText(/Find 2 strong candidate moves\./)).toBeInTheDocument();
     });
 
     it('displays prompt for 3 or more candidates clamped to 3', () => {
@@ -314,7 +270,7 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
         ],
       });
 
-      expect(screen.getByText(/Find up to 3 strong candidate moves\./)).toBeInTheDocument();
+      expect(screen.getByText(/Find 3 strong candidate moves\./)).toBeInTheDocument();
     });
 
     it('renders "Choose a candidate to calculate." when some moves are strong', () => {
@@ -353,13 +309,6 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
           feedback={{ status: 'IDLE' }}
           onNextPuzzle={vi.fn()}
           onPreviousPuzzle={vi.fn()}
-          puzzleColorFilter="BOTH"
-          onColorFilterChange={vi.fn()}
-          showPuzzleSettings={false}
-          onTogglePuzzleSettings={vi.fn()}
-          minMistakeCount={1}
-          onMinMistakeCountChange={vi.fn()}
-          onApplySettings={vi.fn()}
           isExplorationActive={true}
           explorationPlayMode="CHALLENGE"
           challengeCandidates={[makeCandidate('Nf3')]}
@@ -426,13 +375,6 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
           feedback={{ status: 'IDLE' }}
           onNextPuzzle={vi.fn()}
           onPreviousPuzzle={vi.fn()}
-          puzzleColorFilter="BOTH"
-          onColorFilterChange={vi.fn()}
-          showPuzzleSettings={false}
-          onTogglePuzzleSettings={vi.fn()}
-          minMistakeCount={1}
-          onMinMistakeCountChange={vi.fn()}
-          onApplySettings={vi.fn()}
           isExplorationActive={true}
           explorationPlayMode="CHALLENGE"
           activeChallengeCandidate="Nf3"
@@ -506,13 +448,6 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
           feedback={{ status: 'IDLE' }}
           onNextPuzzle={vi.fn()}
           onPreviousPuzzle={vi.fn()}
-          puzzleColorFilter="BOTH"
-          onColorFilterChange={vi.fn()}
-          showPuzzleSettings={false}
-          onTogglePuzzleSettings={vi.fn()}
-          minMistakeCount={1}
-          onMinMistakeCountChange={vi.fn()}
-          onApplySettings={vi.fn()}
           attemptCountState={{ status: 'loaded', solvedCount: 5, failedCount: 2 }}
           attemptRecording={false}
         />,
@@ -539,7 +474,7 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
     it('displays disabled tooltip and disabled button when board is not settled', () => {
       renderPanel({
         feedback: { status: 'CORRECT' },
-        onEnterBlindfold: vi.fn(),
+        onToggleBlindfold: vi.fn(),
         isBlindfoldEntryDisabled: true,
       });
 
@@ -551,7 +486,7 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
     it('displays enabled tooltip and enabled button when board is settled', () => {
       renderPanel({
         feedback: { status: 'CORRECT' },
-        onEnterBlindfold: vi.fn(),
+        onToggleBlindfold: vi.fn(),
         isBlindfoldEntryDisabled: false,
       });
 
@@ -619,7 +554,10 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
       renderPanel({
         puzzle: {
           ...basePuzzle,
+          eyebrow: 'Decision Timing',
+          prompt: 'best move. Can you improve upon your game decision under timing pressure?',
           source: 'long-decision',
+          mistakeCount: 0,
           timesReached: 0,
           mistakeRate: 0,
           longDecisionContext: {
@@ -750,13 +688,6 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
           puzzle={decisionPuzzle}
           feedback={{ status: 'EVALUATING', lastMove: 'e4' }}
           onNextPuzzle={vi.fn()}
-          puzzleColorFilter="BOTH"
-          onColorFilterChange={vi.fn()}
-          showPuzzleSettings={false}
-          onTogglePuzzleSettings={vi.fn()}
-          minMistakeCount={1}
-          onMinMistakeCountChange={vi.fn()}
-          onApplySettings={vi.fn()}
         />
       );
       expect(screen.getByText('Evaluating move...')).toBeInTheDocument();
@@ -775,13 +706,6 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
             onRetry: vi.fn(),
           }}
           onNextPuzzle={vi.fn()}
-          puzzleColorFilter="BOTH"
-          onColorFilterChange={vi.fn()}
-          showPuzzleSettings={false}
-          onTogglePuzzleSettings={vi.fn()}
-          minMistakeCount={1}
-          onMinMistakeCountChange={vi.fn()}
-          onApplySettings={vi.fn()}
         />
       );
       expect(screen.getByText('Move Evaluation Failed')).toBeInTheDocument();
@@ -795,13 +719,6 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
           puzzle={decisionPuzzle}
           feedback={{ status: 'CORRECT', lastMove: 'e4', attemptElapsedMs: 12000 }}
           onNextPuzzle={vi.fn()}
-          puzzleColorFilter="BOTH"
-          onColorFilterChange={vi.fn()}
-          showPuzzleSettings={false}
-          onTogglePuzzleSettings={vi.fn()}
-          minMistakeCount={1}
-          onMinMistakeCountChange={vi.fn()}
-          onApplySettings={vi.fn()}
         />
       );
       expect(screen.getByText('Played:')).toBeInTheDocument();
@@ -814,45 +731,11 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
           puzzle={decisionPuzzle}
           feedback={{ status: 'INCORRECT', lastMove: 'h3', attemptElapsedMs: 8000 }}
           onNextPuzzle={vi.fn()}
-          puzzleColorFilter="BOTH"
-          onColorFilterChange={vi.fn()}
-          showPuzzleSettings={false}
-          onTogglePuzzleSettings={vi.fn()}
-          minMistakeCount={1}
-          onMinMistakeCountChange={vi.fn()}
-          onApplySettings={vi.fn()}
         />
       );
       expect(screen.getByText('Played:')).toBeInTheDocument();
       expect(screen.getByText('a3')).toBeInTheDocument();
       expect(screen.getByText('(0:45)')).toBeInTheDocument();
-    });
-
-    it('renders unified puzzle prompt and header Exit button for supplied source without bypass card', () => {
-      const onExitExploration = vi.fn();
-
-      renderPanel({
-        puzzle: {
-          ...basePuzzle,
-          source: 'supplied',
-          playerColor: 'BLACK',
-          timesReached: 0,
-          mistakeRate: 0,
-        },
-        feedback: { status: 'IDLE' },
-        isExplorationActive: false,
-        onExitExploration,
-      });
-
-      expect(screen.getByText("Find Black's best move in this position.")).toBeInTheDocument();
-      // Ensure bypass card "Continue Exploration" is NOT rendered in IDLE
-      expect(screen.queryByRole('button', { name: /Continue Exploration/i })).not.toBeInTheDocument();
-
-      // Exit button is available in header
-      const exitBtn = screen.getByRole('button', { name: /Exit/i });
-      expect(exitBtn).toBeInTheDocument();
-      fireEvent.click(exitBtn);
-      expect(onExitExploration).toHaveBeenCalled();
     });
 
     it('renders evaluation state and error state with retry action', () => {
@@ -874,13 +757,6 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
               onRetry,
             },
             onNextPuzzle: vi.fn(),
-            puzzleColorFilter: 'BOTH',
-            onColorFilterChange: vi.fn(),
-            showPuzzleSettings: true,
-            onTogglePuzzleSettings: vi.fn(),
-            minMistakeCount: 1,
-            onMinMistakeCountChange: vi.fn(),
-            onApplySettings: vi.fn(),
           }}
         />
       );
@@ -893,25 +769,6 @@ describe('PuzzleFeedbackPanel Unit Tests', () => {
       expect(onRetry).toHaveBeenCalled();
     });
 
-    it('renders and toggles Puzzle Settings across all sources', () => {
-      const onToggle = vi.fn();
-      const sources: Array<Puzzle['source']> = ['weakness', 'long-decision', 'similar', 'supplied'];
-
-      for (const source of sources) {
-        const { unmount } = renderPanel({
-          puzzle: { ...basePuzzle, source },
-          showPuzzleSettings: true,
-          onTogglePuzzleSettings: onToggle,
-        });
-
-        const settingsButton = screen.getByRole('button', { name: /Puzzle Settings/i });
-        expect(settingsButton).toBeInTheDocument();
-        expect(screen.getByText('Color')).toBeInTheDocument();
-        fireEvent.click(settingsButton);
-        expect(onToggle).toHaveBeenCalled();
-        unmount();
-      }
-    });
   });
 });
 
@@ -923,7 +780,7 @@ describe('PuzzleFeedbackPanel single-decision completion (issue 841)', () => {
     });
 
     const notice = screen.getByTestId('puzzle-locked-notice');
-    expect(notice).toHaveTextContent(/decision complete/i);
+    expect(notice).toHaveTextContent(/puzzle complete/i);
     expect(notice).toHaveTextContent(/Continue Exploration/i);
   });
 
@@ -933,12 +790,6 @@ describe('PuzzleFeedbackPanel single-decision completion (issue 841)', () => {
     expect(screen.queryByTestId('puzzle-locked-notice')).not.toBeInTheDocument();
   });
 
-  it('states the single-decision objective before a move is played', () => {
-    renderPanel({ feedback: { status: 'IDLE' } });
-
-    expect(screen.getByText('One move completes this puzzle.')).toBeInTheDocument();
-    expect(screen.queryByTestId('puzzle-locked-notice')).not.toBeInTheDocument();
-  });
 });
 
 describe('PuzzleFeedbackPanel retry and next actions (issue 841)', () => {
@@ -969,30 +820,4 @@ describe('PuzzleFeedbackPanel retry and next actions (issue 841)', () => {
     expect(screen.getByText(/It loses 1\.20 pawns compared with the best move\./)).toBeInTheDocument();
   });
 
-  it('names the return destination on a solved single-position puzzle', () => {
-    const onExitExploration = vi.fn();
-    renderPanel({
-      puzzle: { ...basePuzzle, source: 'long-decision' },
-      feedback: { status: 'CORRECT', lastMove: 'e4' },
-      onExitExploration,
-      returnDestinationLabel: 'Decision Timing',
-    });
-
-    const card = screen.getByTestId('puzzle-locked-notice').parentElement as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: 'Return to Decision Timing' }));
-
-    expect(onExitExploration).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps a plain Exit action when there is no return destination', () => {
-    renderPanel({
-      puzzle: { ...basePuzzle, source: 'supplied' },
-      feedback: { status: 'CORRECT', lastMove: 'e4' },
-      onExitExploration: vi.fn(),
-    });
-
-    const card = screen.getByTestId('puzzle-locked-notice').parentElement as HTMLElement;
-    expect(within(card).getByRole('button', { name: 'Exit' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Return to/ })).not.toBeInTheDocument();
-  });
 });

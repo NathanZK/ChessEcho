@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { setupJourneyApiMocks, DEFAULT_MOCK_PUZZLE, DEFAULT_MOCK_WEAKNESS } from '../fixtures/mockApi';
+import { setupJourneyApiMocks, DEFAULT_MOCK_PUZZLE, DEFAULT_MOCK_WEAKNESS, DEFAULT_MOCK_LONG_DECISION } from '../fixtures/mockApi';
 
 test.describe('Desktop viewport geometry', () => {
   test('at 1440x900 desktop viewport, document root maintains zero unwanted vertical scrollbars across primary views', async ({
@@ -74,5 +74,20 @@ test.describe('Desktop viewport geometry', () => {
       // Sidebar panel width >= 340px
       expect(sidebarBox.width).toBeGreaterThanOrEqual(340);
     }
+  });
+
+  test('coordinate labels follow the size of the board they are on (#810)', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await setupJourneyApiMocks(page, { authenticated: true, longDecisions: [DEFAULT_MOCK_LONG_DECISION] });
+    await page.goto('/#long-decisions', { waitUntil: 'domcontentloaded' });
+    const board = page.getByTestId('board-card-board').first();
+    await expect(board.locator('[data-square]')).toHaveCount(64);
+
+    // The library wraps a label in a colour span; the innermost span carries its size.
+    const label = board.locator('[data-square] span[style*="position: absolute"]').first();
+    const size = await label.evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+    const square = (await board.locator('[data-square="a1"]').boundingBox())!.width;
+    expect(size).toBeLessThanOrEqual(square / 3);
+    expect(size).toBeGreaterThanOrEqual(6);
   });
 });

@@ -132,9 +132,7 @@ export async function walkPractice(page: Page): Promise<void> {
   );
   await playSanMove(page, puzzle.fen, puzzle.targetMove);
   expect((await after).solvedCount, 'solved count recorded by the backend').toBe(solvedBefore + 1);
-  await pending('the solve time is shown, "Solved in …" (F126; backend #906)', async () => {
-    await expect(page.getByText(/Solved in \d+/)).toBeVisible({ timeout: 3_000 });
-  });
+  await expect(page.getByText(/Solved in \d+/)).toBeVisible();
 
   // 3. A reload returns to the same puzzle.
   await page.reload({ waitUntil: 'domcontentloaded' });

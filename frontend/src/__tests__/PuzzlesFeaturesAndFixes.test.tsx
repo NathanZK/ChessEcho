@@ -7,17 +7,6 @@ import { formatDecimal } from '../utils/formatters';
 import * as api from '../services/api';
 import { Puzzle } from '@/types/puzzle';
 
-/** Minimal required settings props for direct PuzzleFeedbackPanel renders in tests. */
-const defaultSettingsProps = {
-  puzzleColorFilter: 'BOTH' as const,
-  onColorFilterChange: vi.fn(),
-  showPuzzleSettings: false,
-  onTogglePuzzleSettings: vi.fn(),
-  minMistakeCount: 3,
-  onMinMistakeCountChange: vi.fn(),
-  onApplySettings: vi.fn(),
-};
-
 vi.mock('../services/api', async () => {
   const actual = await vi.importActual<typeof import('../services/api')>('../services/api');
   return {
@@ -163,167 +152,12 @@ describe('Puzzles Tab Features and Fixes', () => {
     });
   });
 
-  it('filters puzzles by player color selection (Both -> White -> Black -> Both)', async () => {
-    localStorage.setItem('chessecho_username', 'hikaru');
-
-    render(<Home />);
-
-    // 1. Initial Both selection fetches BOTH
-    await waitFor(() => {
-      expect(api.fetchPuzzles).toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'BOTH', 0.8, 3, 10, 0);
-      expect(api.fetchPuzzles).toHaveBeenCalledTimes(1);
-    });
-
-    // Verify old top toolbar is gone (no standalone "Color:" label outside panel)
-    expect(screen.queryByText('Color:')).not.toBeInTheDocument();
-
-    // Open settings panel in the right-side panel to access color controls
-    const settingsToggle = screen.getByRole('button', { name: /Puzzle Settings/i });
-    expect(settingsToggle).toBeInTheDocument();
-    fireEvent.click(settingsToggle);
-
-    vi.clearAllMocks();
-
-    // 2. Select 'White'
-    const whiteFilterBtn = screen.getByRole('button', { name: /^White$/i });
-    fireEvent.click(whiteFilterBtn);
-
-    await waitFor(() => {
-      expect(api.fetchPuzzles).toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'WHITE', 0.8, 3, 10, 0);
-      expect(api.fetchPuzzles).not.toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'BLACK', 0.8, 3, 10, 0);
-    });
-
-    vi.clearAllMocks();
-
-    // 3. Select 'Black'
-    const blackFilterBtn = screen.getByRole('button', { name: /^Black$/i });
-    fireEvent.click(blackFilterBtn);
-
-    await waitFor(() => {
-      expect(api.fetchPuzzles).toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'BLACK', 0.8, 3, 10, 0);
-      expect(api.fetchPuzzles).not.toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'WHITE', 0.8, 3, 10, 0);
-    });
-
-    vi.clearAllMocks();
-
-    // 4. Select 'Both' again
-    const bothFilterBtn = screen.getByRole('button', { name: /^Both$/i });
-    fireEvent.click(bothFilterBtn);
-
-    await waitFor(() => {
-      expect(api.fetchPuzzles).toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'BOTH', 0.8, 3, 10, 0);
-      expect(api.fetchPuzzles).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  it('regression: puzzle settings and color controls are in the right-side panel, not the old top toolbar', async () => {
-    localStorage.setItem('chessecho_username', 'hikaru');
-    render(<Home />);
-
-    await waitFor(() => {
-      expect(screen.getByText("King's Pawn Opening")).toBeInTheDocument();
-    });
-
-    // Old top-toolbar color label must not exist
-    expect(screen.queryByText('Color:')).not.toBeInTheDocument();
-
-    // Puzzle Settings toggle is in the right-side panel
-    const settingsToggle = screen.getByRole('button', { name: /Puzzle Settings/i });
-    expect(settingsToggle).toBeInTheDocument();
-
-    // Color buttons are NOT in the DOM until settings are opened
-    expect(screen.queryByRole('button', { name: /^White$/i })).not.toBeInTheDocument();
-
-    // Expand settings panel
-    fireEvent.click(settingsToggle);
-
-    // Now color buttons are visible inside the right panel
-    expect(screen.getByRole('button', { name: /^Both$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^White$/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Black$/i })).toBeInTheDocument();
-
-    // Min Mistakes input and Apply are also accessible
-    expect(screen.getByLabelText(/Min Mistakes/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Apply$/i })).toBeInTheDocument();
-  });
-
-  it('refetches puzzles with updated minEvalLoss and minMistakeCount when Apply is clicked, displaying loading spinner and updating active puzzle', async () => {
-    localStorage.setItem('chessecho_username', 'hikaru');
-
-    render(<Home />);
-
-    await waitFor(() => {
-      expect(screen.getByText("King's Pawn Opening")).toBeInTheDocument();
-    });
-
-    const newFilteredPuzzle: Puzzle = {
-      puzzleId: 'puzzle-id-3',
-      fen: 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2',
-      playerColor: 'WHITE',
-      targetMove: 'Nf3',
-      openingTitle: 'Sicilian Defense Weakness',
-      acceptableMoves: [],
-      movesPlayed: [],
-      priority: 3.0,
-      timesReached: 8,
-      mistakeCount: 4,
-      mistakeRate: 50.0,
-      evalCp: 25,
-    };
-
-    // Toggle settings panel in the right-side panel (puzzle is loaded, so panel is visible)
-    const settingsToggle = screen.getByRole('button', { name: /Puzzle Settings/i });
-    fireEvent.click(settingsToggle);
-
-    // Wait for settings panel to be visible (Min Mistakes input should be visible)
-    await waitFor(() => {
-      expect(screen.getByLabelText(/Min Mistakes/i)).toBeInTheDocument();
-    });
-
-    // Verify Puzzles tab does NOT display an independent Mistake Threshold selector
-    expect(screen.queryByLabelText(/Mistake Threshold/i)).not.toBeInTheDocument();
-
-    // Grab references and set up mock BEFORE changing input value,
-    // because the useEffect depends on minMistakeCount and will trigger loading state
-    const minMistakesInput = screen.getByLabelText(/Min Mistakes/i);
-    const applyButton = screen.getByRole('button', { name: /Apply/i });
-
-    let resolvePuzzles: (val: Puzzle[]) => void;
-    const pendingPromise = new Promise<Puzzle[]>((resolve) => {
-      resolvePuzzles = resolve;
-    });
-    vi.mocked(api.fetchPuzzles).mockReturnValue(pendingPromise);
-
-    fireEvent.change(minMistakesInput, { target: { value: '5' } });
-
-    // Click Apply (the useEffect auto-fetch also fires but uses the same pending mock)
-    fireEvent.click(applyButton);
-
-    // 1. Verifies loading spinner appears while fetching
-    expect(screen.getByText(/Loading Practice Puzzles/i)).toBeInTheDocument();
-
-    // Resolve promise with new filtered puzzle
-    resolvePuzzles!([newFilteredPuzzle]);
-
-    // 2. Verifies API call parameters
-    await waitFor(() => {
-      expect(api.fetchPuzzles).toHaveBeenCalledWith('hikaru', 'CHESS_COM', 'BOTH', 0.8, 5, 10, 0);
-    });
-
-    // 3. Verifies current puzzle is updated to the first returned puzzle since previous puzzle is no longer present
-    await waitFor(() => {
-      expect(screen.getByText('Sicilian Defense Weakness')).toBeInTheDocument();
-      expect(screen.queryByText("King's Pawn Opening")).not.toBeInTheDocument();
-    });
-  });
-
   it('formats decimal values using period instead of comma', () => {
     expect(formatDecimal(1.5)).toBe('1.50');
     expect(formatDecimal(0.8, 1)).toBe('0.8');
 
     render(
       <PuzzleFeedbackPanel
-        {...defaultSettingsProps}
         puzzle={mockPuzzles[0]}
         feedback={{ status: 'CORRECT', lastMove: 'e4' }}
         onNextPuzzle={vi.fn()}
@@ -337,7 +171,6 @@ describe('Puzzles Tab Features and Fixes', () => {
   it('completely removes Historical Games section from PuzzleFeedbackPanel', () => {
     render(
       <PuzzleFeedbackPanel
-        {...defaultSettingsProps}
         puzzle={mockPuzzles[0]}
         feedback={{ status: 'IDLE' }}
         onNextPuzzle={vi.fn()}
@@ -350,7 +183,6 @@ describe('Puzzles Tab Features and Fixes', () => {
   it('renders neutral feedback for incorrect moves without fabricated explanations', () => {
     render(
       <PuzzleFeedbackPanel
-        {...defaultSettingsProps}
         puzzle={mockPuzzles[0]}
         feedback={{ status: 'INCORRECT', lastMove: 'h3' }}
         onNextPuzzle={vi.fn()}
@@ -366,7 +198,6 @@ describe('Puzzles Tab Features and Fixes', () => {
     // 1. Initial user move attempt: user makes a mistake ('d6') on move 1
     const { rerender } = render(
       <PuzzleFeedbackPanel
-        {...defaultSettingsProps}
         puzzle={mockPuzzles[0]}
         feedback={{
           status: 'HISTORICAL_MISTAKE',
@@ -388,7 +219,6 @@ describe('Puzzles Tab Features and Fixes', () => {
     // 2. Opponent plays follow-up move ('Qxb4') on move 2. Feedback remains unchanged (still displaying d6 mistake)!
     rerender(
       <PuzzleFeedbackPanel
-        {...defaultSettingsProps}
         puzzle={mockPuzzles[0]}
         feedback={{
           status: 'HISTORICAL_MISTAKE',
@@ -407,7 +237,6 @@ describe('Puzzles Tab Features and Fixes', () => {
   it('formats single past game historical mistake feedback correctly without misleading avg loss wording', () => {
     render(
       <PuzzleFeedbackPanel
-        {...defaultSettingsProps}
         puzzle={mockPuzzles[0]}
         feedback={{
           status: 'HISTORICAL_MISTAKE',
@@ -430,7 +259,6 @@ describe('Puzzles Tab Features and Fixes', () => {
     // 1. User makes correct move ('e4')
     const { rerender } = render(
       <PuzzleFeedbackPanel
-        {...defaultSettingsProps}
         puzzle={mockPuzzles[0]}
         feedback={{ status: 'CORRECT', lastMove: 'e4' }}
         onNextPuzzle={vi.fn()}
@@ -442,7 +270,6 @@ describe('Puzzles Tab Features and Fixes', () => {
 
     rerender(
       <PuzzleFeedbackPanel
-        {...defaultSettingsProps}
         puzzle={mockPuzzles[0]}
         feedback={{ status: 'CORRECT', lastMove: 'e4' }}
         onNextPuzzle={vi.fn()}
@@ -453,52 +280,6 @@ describe('Puzzles Tab Features and Fixes', () => {
     );
     expect(screen.getByText('Line Exploration')).toBeInTheDocument();
     expect(screen.getByText(/Nf3/)).toBeInTheDocument();
-  });
-
-  it('clears feedback and resets interaction state when changing player color filter', async () => {
-    localStorage.setItem('chessecho_username', 'hikaru');
-
-    render(<Home />);
-
-    await waitFor(() => {
-      expect(screen.getByText("King's Pawn Opening")).toBeInTheDocument();
-    });
-
-    const blackPuzzle: Puzzle = {
-      puzzleId: 'puzzle-black-99',
-      fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2',
-      playerColor: 'BLACK',
-      targetMove: 'Nc6',
-      openingTitle: "King's Knight Opening",
-      acceptableMoves: [],
-      movesPlayed: [],
-      priority: 2.0,
-      timesReached: 5,
-      mistakeCount: 1,
-      mistakeRate: 20.0,
-      evalCp: 15,
-    };
-
-    vi.mocked(api.fetchPuzzles).mockResolvedValue([blackPuzzle]);
-
-    // Open settings panel first, then change player color filter to 'Black'
-    const settingsToggle = screen.getByRole('button', { name: /Puzzle Settings/i });
-    fireEvent.click(settingsToggle);
-
-    // Change player color filter to 'Black'
-    const blackFilterBtn = screen.getByRole('button', { name: /^Black$/i });
-    fireEvent.click(blackFilterBtn);
-
-    // 3. Verify newly selected puzzle ("King's Knight Opening") is displayed
-    await waitFor(() => {
-      expect(screen.getByText("King's Knight Opening")).toBeInTheDocument();
-    });
-
-    // 4. Verify previous puzzle feedback is no longer present and new puzzle is in untouched initial state
-    expect(screen.queryByText(/Historical Mistake Detected!/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Recurring Weakness Detected!/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Not the Recommended Move/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/Find Black's best move or an acceptable alternative/i)).toBeInTheDocument();
   });
 
   it('does not display acceptableThreshold input or state anywhere in UI', () => {
@@ -519,7 +300,6 @@ describe('Puzzles Tab Features and Fixes', () => {
 
       render(
         <PuzzleFeedbackPanel
-          {...defaultSettingsProps}
           puzzle={puzzleWithUrls}
           feedback={{ status: 'IDLE' }}
           onNextPuzzle={vi.fn()}
@@ -559,7 +339,6 @@ describe('Puzzles Tab Features and Fixes', () => {
 
       render(
         <PuzzleFeedbackPanel
-          {...defaultSettingsProps}
           puzzle={puzzleWithoutUrls}
           feedback={{ status: 'IDLE' }}
           onNextPuzzle={vi.fn()}
@@ -677,9 +456,6 @@ describe('Puzzles Tab Features and Fixes', () => {
 
       const navButtons = Array.from(nav.querySelectorAll('button'));
       expect(navButtons).toHaveLength(6);
-
-      const settingsButton = screen.getByRole('button', { name: /Puzzle Settings/i });
-      expect(settingsButton).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: /View Games \(1\)/i }));
       expect(screen.getByText('Source Games')).toBeInTheDocument();
@@ -840,12 +616,10 @@ describe('Puzzles Tab Features and Fixes', () => {
         expect(screen.getByText("King's Pawn Opening")).toBeInTheDocument();
       });
 
-      // Open settings to reveal an input
-      const settingsToggle = screen.getByRole('button', { name: /Puzzle Settings/i });
-      fireEvent.click(settingsToggle);
+      // Choose Countdown to reveal a form control
+      fireEvent.click(screen.getByRole('button', { name: 'Countdown' }));
 
-      const minMistakesInput = screen.getByLabelText(/Min Mistakes/i);
-      fireEvent.keyDown(minMistakesInput, { key: 'x' });
+      fireEvent.keyDown(screen.getByLabelText('Countdown allowed time'), { key: 'x' });
 
       // Puzzle should still be displayed (no flip triggered from input)
       expect(screen.getByText("King's Pawn Opening")).toBeInTheDocument();

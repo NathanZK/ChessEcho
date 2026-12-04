@@ -17,6 +17,7 @@ vi.mock('@/services/api', async () => {
       mode: 'STOPWATCH',
       elapsedMs: 1000,
       outcome: 'SUBMITTED',
+      solved: true,
       recordedAt: '2026-03-01T12:00:00Z',
     }),
   };
@@ -63,6 +64,7 @@ describe('PracticePuzzlesView', () => {
       mode: 'STOPWATCH',
       elapsedMs: 1000,
       outcome: 'SUBMITTED',
+      solved: true,
       recordedAt: '2026-03-01T12:00:00Z',
     });
   });
@@ -110,159 +112,6 @@ describe('PracticePuzzlesView', () => {
     await waitFor(() => {
       expect(screen.getByText(/No Practice Puzzles Available/i)).toBeInTheDocument();
     });
-  });
-
-  it('renders puzzle board and controls when puzzles are available, and toggles discovery catalog', async () => {
-    vi.mocked(api.fetchPuzzles).mockResolvedValueOnce([
-      {
-        puzzleId: 'puzzle-1',
-        fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-        playerColor: 'WHITE',
-        targetMove: 'e4',
-        openingTitle: 'King Pawn Game',
-        acceptableMoves: [],
-        movesPlayed: [],
-        priority: 1,
-        timesReached: 1,
-        mistakeCount: 1,
-        mistakeRate: 1,
-        evalCp: 35,
-      },
-    ]);
-
-    render(
-      <PracticePuzzlesView
-        sessionStatus="authenticated"
-        sessionUserId="user-1"
-        activeAccountId="acc-1"
-        activeUsername="test_user"
-        sessionGatePromise={Promise.resolve(true)}
-        sessionGateOpen={true}
-        onNavigateTab={vi.fn()}
-      />
-    );
-
-    // Initial practice mode
-    await waitFor(() => {
-      expect(screen.getByTestId('mock-chessboard')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Browse Puzzles/i })).toBeInTheDocument();
-    });
-
-    // Toggle to discovery catalog
-    screen.getByRole('button', { name: /Browse Puzzles/i }).click();
-
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /Practice Puzzles/i })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Start Practice/i })).toBeInTheDocument();
-      expect(screen.getByText('King Pawn Game')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Practice Puzzle/i })).toBeInTheDocument();
-    });
-  });
-
-  it('transitions to practice shell when clicking Start Practice and returns to discovery via Browse Puzzles', async () => {
-    vi.mocked(api.fetchPuzzles).mockResolvedValueOnce([
-      {
-        puzzleId: 'puzzle-1',
-        fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-        playerColor: 'WHITE',
-        targetMove: 'e4',
-        openingTitle: 'King Pawn Game',
-        acceptableMoves: [],
-        movesPlayed: [],
-        priority: 1,
-        timesReached: 1,
-        mistakeCount: 1,
-        mistakeRate: 1,
-        evalCp: 35,
-      },
-    ]);
-
-    render(
-      <PracticePuzzlesView
-        sessionStatus="authenticated"
-        sessionUserId="user-1"
-        activeAccountId="acc-1"
-        activeUsername="test_user"
-        sessionGatePromise={Promise.resolve(true)}
-        sessionGateOpen={true}
-        onNavigateTab={vi.fn()}
-      />
-    );
-
-    // Toggle to discovery catalog
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Browse Puzzles/i })).toBeInTheDocument();
-    });
-    screen.getByRole('button', { name: /Browse Puzzles/i }).click();
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Start Practice/i })).toBeInTheDocument();
-    });
-
-    // Enter practice
-    screen.getByRole('button', { name: /Start Practice/i }).click();
-
-    await waitFor(() => {
-      expect(screen.getByTestId('mock-chessboard')).toBeInTheDocument();
-    });
-    // Without originating return context a back button would only reload this route (issue #834).
-    expect(screen.queryByRole('button', { name: /Back to/i })).not.toBeInTheDocument();
-
-    // Exit practice back to discovery
-    screen.getByRole('button', { name: /Browse Puzzles/i }).click();
-
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /Practice Puzzles/i })).toBeInTheDocument();
-      expect(screen.getByText('King Pawn Game')).toBeInTheDocument();
-    });
-  });
-
-  it('transitions to practice shell when clicking Practice Puzzle on a catalog card', async () => {
-    vi.mocked(api.fetchPuzzles).mockResolvedValueOnce([
-      {
-        puzzleId: 'puzzle-1',
-        fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-        playerColor: 'WHITE',
-        targetMove: 'e4',
-        openingTitle: 'Sicilian Defense',
-        acceptableMoves: [],
-        movesPlayed: [],
-        priority: 1,
-        timesReached: 1,
-        mistakeCount: 1,
-        mistakeRate: 1,
-        evalCp: 35,
-      },
-    ]);
-
-    render(
-      <PracticePuzzlesView
-        sessionStatus="authenticated"
-        sessionUserId="user-1"
-        activeAccountId="acc-1"
-        activeUsername="test_user"
-        sessionGatePromise={Promise.resolve(true)}
-        sessionGateOpen={true}
-        onNavigateTab={vi.fn()}
-      />
-    );
-
-    // Toggle to discovery catalog
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Browse Puzzles/i })).toBeInTheDocument();
-    });
-    screen.getByRole('button', { name: /Browse Puzzles/i }).click();
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Practice Puzzle/i })).toBeInTheDocument();
-    });
-
-    screen.getByRole('button', { name: /Practice Puzzle/i }).click();
-
-    await waitFor(() => {
-      expect(screen.getByTestId('mock-chessboard')).toBeInTheDocument();
-    });
-    expect(screen.queryByRole('button', { name: /Back to/i })).not.toBeInTheDocument();
   });
 
   it('bypasses discovery catalog and mounts practice shell directly when selectPracticeFromLibrary is called', async () => {
@@ -363,7 +212,7 @@ describe('PracticePuzzlesView', () => {
     expect(screen.queryByText(/Times Reached/i)).not.toBeInTheDocument();
   });
 
-  it('restores captured originating tab when exiting exploration', async () => {
+  it('goes back to the page that opened the position', async () => {
     vi.mocked(api.fetchPuzzles).mockResolvedValueOnce([]);
     const actionsRef = React.createRef<PracticePuzzlesViewHandle | null>();
     const onReturnToTab = vi.fn();
@@ -392,13 +241,10 @@ describe('PracticePuzzlesView', () => {
         fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
         sanHistory: [],
       },
-      false,
       'import'
     );
 
-    const exitBtn = await screen.findByRole('button', { name: /Exit/i });
-    expect(exitBtn).toBeInTheDocument();
-    exitBtn.click();
+    (await screen.findByRole('button', { name: 'Back to Import Games' })).click();
 
     expect(onReturnToTab).toHaveBeenCalledWith('import');
   });
@@ -489,8 +335,7 @@ describe('PracticePuzzlesView', () => {
     expect(screen.getByText(/Solved in [0-9.]+s vs\. original game thinking time of 0:45\./)).toBeInTheDocument();
 
     // 8. Verify return context remains intact and can exit back to long-decisions
-    const exitBtn = screen.getAllByRole('button', { name: /Exit/i })[0];
-    exitBtn.click();
+    screen.getByRole('button', { name: 'Back to Decision Timing' }).click();
     expect(onReturnToTab).toHaveBeenCalledWith('long-decisions');
   });
 
@@ -682,7 +527,7 @@ describe('PracticePuzzlesView', () => {
     });
 
     // Open puzzle settings and activate Countdown mode
-    fireEvent.click(screen.getByRole('button', { name: /puzzle settings/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
     fireEvent.click(screen.getByRole('button', { name: 'Countdown' }));
 
     // Allow initial timer initialization
@@ -912,7 +757,7 @@ describe('PracticePuzzlesView', () => {
     });
 
     // Open puzzle settings and activate Stopwatch mode
-    fireEvent.click(screen.getByRole('button', { name: /puzzle settings/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
     fireEvent.click(screen.getByRole('button', { name: 'Stopwatch' }));
 
     // Initialize timer
@@ -1017,7 +862,7 @@ describe('PracticePuzzlesView', () => {
     });
 
     // Open puzzle settings and activate Stopwatch mode
-    fireEvent.click(screen.getByRole('button', { name: /puzzle settings/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
     fireEvent.click(screen.getByRole('button', { name: 'Stopwatch' }));
 
     // Initialize timer
@@ -1257,7 +1102,6 @@ describe('PracticePuzzlesView solved-puzzle board lock (issue 841)', () => {
         sessionGatePromise={Promise.resolve(true)}
         sessionGateOpen={true}
         onNavigateTab={vi.fn()}
-        hasLongDecisionReturnContext={true}
       />
     );
     await waitFor(() => {
@@ -1323,7 +1167,7 @@ describe('PracticePuzzlesView solved-puzzle board lock (issue 841)', () => {
       fireEvent.click(screen.getByTestId('play-c5-drop'));
     });
     expect(await screen.findByText('Puzzle Solved! 🎉')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Return to Decision Timing' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to Decision Timing' })).toBeInTheDocument();
   });
 });
 
@@ -1389,12 +1233,11 @@ describe('PracticePuzzlesView solved-board lock on single-position sources (issu
   it('locks a solved supplied position and names the Import Games tab it came from', async () => {
     const actionsRef = await renderWithActions();
     await act(async () => {
-      expect(actionsRef.current?.explorePosition({ fen: START_FEN, sanHistory: [] }, false, 'import')).toBe(true);
+      expect(actionsRef.current?.explorePosition({ fen: START_FEN, sanHistory: [] }, 'import')).toBe(true);
     });
 
     await solveAndTryAnotherMove();
 
-    expect(screen.getByRole('button', { name: 'Return to Import Games' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back to Import Games' })).toBeInTheDocument();
     expect(screen.queryByText(/Decision Timing/)).not.toBeInTheDocument();
   });
@@ -1407,29 +1250,29 @@ describe('PracticePuzzlesView solved-board lock on single-position sources (issu
 
     await solveAndTryAnotherMove();
 
-    expect(screen.getByRole('button', { name: 'Return to Similar Positions' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to Similar Positions' })).toBeInTheDocument();
   });
 
   it('locks a solved Decision Timing position', async () => {
-    const actionsRef = await renderWithActions({ hasLongDecisionReturnContext: true });
+    const actionsRef = await renderWithActions();
     await act(async () => {
       expect(actionsRef.current?.exploreLongDecision(START_FEN)).toBe(true);
     });
 
     await solveAndTryAnotherMove();
 
-    expect(screen.getByRole('button', { name: 'Return to Decision Timing' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to Decision Timing' })).toBeInTheDocument();
   });
 
   it('locks a solved Game Analysis position', async () => {
-    const actionsRef = await renderWithActions({ hasGameAnalysisReturnContext: true });
+    const actionsRef = await renderWithActions();
     await act(async () => {
-      expect(actionsRef.current?.explorePosition({ fen: START_FEN, sanHistory: [] }, false, 'game-analysis')).toBe(true);
+      expect(actionsRef.current?.explorePosition({ fen: START_FEN, sanHistory: [] }, 'game-analysis')).toBe(true);
     });
 
     await solveAndTryAnotherMove();
 
-    expect(screen.getByRole('button', { name: 'Return to Game Analysis' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to My Games' })).toBeInTheDocument();
   });
 });
 

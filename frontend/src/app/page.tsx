@@ -29,13 +29,14 @@ import {
   type SimilarPositionResult,
 } from '@/services/api';
 import { useAccountSession } from '@/hooks/useAccountSession';
-import { LIST_TAB_NAMES, useKeptList } from '@/hooks/useKeptList';
+import { useKeptList } from '@/hooks/useKeptList';
 import {
   activeTabStore,
   activeJobStore,
   gameAnalysisReturnStore,
   type GameAnalysisReturnSnapshot,
 } from '@/utils/browserStores';
+import { writeTabEntry } from '@/utils/tabHistory';
 import {
   buildMistakePracticePuzzle,
   buildSimilarPositionPracticePuzzle,
@@ -53,7 +54,7 @@ export default function Home() {
   const practiceActionsRef = React.useRef<PracticePuzzlesViewHandle | null>(null);
   const mainRef = React.useRef<HTMLElement | null>(null);
   const lists = useKeptList(activeTab, mainRef);
-  const { keptList, similarLink, keepList, findSimilar, release: releaseLists, reset: resetLists } = lists;
+  const { keptList, practiceOpeners, keepOpener, similarLink, similarBackLabel, keepList, findSimilar, release: releaseLists, reset: resetLists } = lists;
 
   const [activeJobStatus, setActiveJobStatus] = useState<JobStatusResponse | null>(null);
   const [weaknessRefreshKey, setWeaknessRefreshKey] = useState<number>(0);
@@ -77,13 +78,9 @@ export default function Home() {
     (clusterId: string | null) => setLibraryContext((context) => ({ ...context, openClusterId: clusterId ?? undefined })),
     []
   );
-  const [hasLongDecisionReturnContext, setHasLongDecisionReturnContext] = useState(false);
-  const [hasSimilarPositionsReturnContext, setHasSimilarPositionsReturnContext] = useState(false);
-  const [hasGameAnalysisReturnContext, setHasGameAnalysisReturnContext] = useState(false);
   const [similarPositionsSnapshot, setSimilarPositionsSnapshot] = useState<SimilarPositionsReturnSnapshot | null>(null);
   const [gameAnalysisSnapshot, setGameAnalysisSnapshot] = useState<GameAnalysisReturnSnapshot | null>(null);
   const [importPresetTimeControls, setImportPresetTimeControls] = useState<string[] | undefined>();
-  const [isSourceNeutralExploration, setIsSourceNeutralExploration] = useState(false);
 
   const onClearAccountState = React.useCallback(() => {
     clearLiveJobState();
@@ -91,9 +88,6 @@ export default function Home() {
     setWeaknessCount(0);
     resetLists();
     setLibraryContext({});
-    setHasLongDecisionReturnContext(false);
-    setHasSimilarPositionsReturnContext(false);
-    setHasGameAnalysisReturnContext(false);
     setSimilarPositionsSnapshot(null);
     setGameAnalysisSnapshot(null);
     gameAnalysisReturnStore.set(null);
@@ -130,17 +124,28 @@ export default function Home() {
   };
 
   const changeTab = React.useCallback((tab: TabType) => {
+    const previous = activeTabStore.getSnapshot();
     activeTabStore.set(tab);
-    if (typeof window !== 'undefined') {
-      window.history.pushState(null, '', `#${tab}`);
-    }
-    if (tab !== 'puzzles') {
-      setHasLongDecisionReturnContext(false);
-      setHasSimilarPositionsReturnContext(false);
-      setHasGameAnalysisReturnContext(false);
-      if (tab !== 'similar-positions') releaseLists();
-    }
+    writeTabEntry(previous, tab);
+    if (tab !== 'puzzles' && tab !== 'similar-positions') releaseLists();
   }, [releaseLists]);
+
+  /** The one way back from practice is the browser's own Back, when practice has an entry of its own. */
+  const returnFromPractice = React.useCallback(
+    (tab: TabType) => {
+      if (window.history.state?.practiceKey) window.history.back();
+      else changeTab(tab);
+    },
+    [changeTab]
+  );
+
+  const findSimilarFromPractice = React.useCallback(
+    (fen: string) => {
+      keepOpener('similar-positions');
+      findSimilar('puzzles', fen);
+    },
+    [findSimilar, keepOpener]
+  );
 
   const handleSetUsername = (user: string | undefined) => {
     if (user !== session.activeUsername) {
@@ -171,8 +176,9 @@ export default function Home() {
   };
 
   const handleExplorePosition = (position: PositionExplorationStart): boolean => {
-    const success = practiceActionsRef.current?.explorePosition(position, false, activeTab) ?? false;
+    const success = practiceActionsRef.current?.explorePosition(position, activeTab) ?? false;
     if (success) {
+      keepOpener(activeTab);
       changeTab('puzzles');
     }
     return success;
@@ -185,7 +191,7 @@ export default function Home() {
     const success = practiceActionsRef.current?.exploreLongDecision(occurrenceOrFen) ?? false;
     if (success) {
       lists.rememberScroll('long-decisions', scrollTop);
-      setHasLongDecisionReturnContext(true);
+      keepOpener('long-decisions');
       changeTab('puzzles');
     }
     return success;
@@ -194,7 +200,7 @@ export default function Home() {
   const handleSimilarPositionsExplorePosition = (position: PositionExplorationStart): boolean => {
     const success = practiceActionsRef.current?.exploreSimilarPositions(position) ?? false;
     if (success) {
-      setHasSimilarPositionsReturnContext(true);
+      keepOpener('similar-positions');
       changeTab('puzzles');
     }
     return success;
@@ -226,7 +232,7 @@ export default function Home() {
     analysis: GameAnalysisResponse
   ) => {
     const synthesizedPuzzle = buildMistakePracticePuzzle(ply, analysis);
-    setHasGameAnalysisReturnContext(true);
+    keepOpener('game-analysis');
     const returnSnapshot: GameAnalysisReturnSnapshot = {
       gameId: analysis.gameId,
       plyNumber: ply.plyNumber,
@@ -251,7 +257,7 @@ export default function Home() {
     activePly?: AnalyzedPly
   ) => {
     const synthesizedPuzzle = buildSimilarPositionPracticePuzzle(match, analysis);
-    setHasGameAnalysisReturnContext(true);
+    keepOpener('game-analysis');
     const returnSnapshot: GameAnalysisReturnSnapshot = {
       gameId: analysis.gameId,
       plyNumber: activePly?.plyNumber ?? gameAnalysisSnapshot?.plyNumber ?? 1,
@@ -313,8 +319,12 @@ export default function Home() {
     );
   };
 
-  const showExactPositions = activeTab === 'weakness-analysis' || keptList === 'weakness-analysis';
-  const showLongDecisions = activeTab === 'long-decisions' || hasLongDecisionReturnContext || keptList === 'long-decisions';
+  const showExactPositions =
+    activeTab === 'weakness-analysis' || practiceOpeners.includes('weakness-analysis') || keptList === 'weakness-analysis';
+  const showLongDecisions = activeTab === 'long-decisions' || practiceOpeners.includes('long-decisions') || keptList === 'long-decisions';
+  const showSimilarPositions =
+    activeTab === 'similar-positions' || practiceOpeners.includes('similar-positions') || similarLink !== null;
+  const showGameAnalysis = activeTab === 'game-analysis' || practiceOpeners.includes('game-analysis');
 
   return (
     <div
@@ -324,9 +334,10 @@ export default function Home() {
       <Header
         activeTab={activeTab}
         setActiveTab={(tab) => {
-          // Choosing a tab in the header ends a Similar Positions visit another page started.
+          // Choosing a tab in the header ends a Similar Positions visit another page started, and a practice one.
           lists.endSimilarVisit();
           setLibraryContext((context) => ({ ...context, openClusterId: undefined }));
+          practiceActionsRef.current?.showQueue();
           changeTab(tab);
         }}
         onExplorePosition={handleExplorePosition}
@@ -337,7 +348,6 @@ export default function Home() {
         onDisconnect={session.handleLogout}
         sessionStatus={session.sessionStatus}
         accountStatus={session.accountStatus}
-        isSourceNeutralExploration={isSourceNeutralExploration}
       />
 
       {/* Main Content Area */}
@@ -376,11 +386,8 @@ export default function Home() {
             sessionGateOpen={session.sessionGateOpen}
             onNavigateTab={changeTab}
             onWeaknessCountChange={setWeaknessCount}
-            onSourceNeutralExplorationChange={setIsSourceNeutralExploration}
-            onReturnToTab={changeTab}
-            hasLongDecisionReturnContext={hasLongDecisionReturnContext}
-            hasSimilarPositionsReturnContext={hasSimilarPositionsReturnContext}
-            hasGameAnalysisReturnContext={hasGameAnalysisReturnContext}
+            onReturnToTab={returnFromPractice}
+            onFindSimilar={findSimilarFromPractice}
           />
 
           {/* TAB 1: WEAKNESS LIBRARY */}
@@ -451,7 +458,7 @@ export default function Home() {
             </div>
           )}
 
-          {(activeTab === 'similar-positions' || hasSimilarPositionsReturnContext) && (
+          {showSimilarPositions && (
             <div hidden={activeTab !== 'similar-positions'}>
               <SimilarPositionsView
                 key={accountEpoch}
@@ -466,15 +473,19 @@ export default function Home() {
                 onSnapshotChange={handleSimilarPositionsSnapshotChange}
                 linkedFen={similarLink?.fen}
                 back={
-                  similarLink
-                    ? { label: `Back to ${LIST_TAB_NAMES[similarLink.from]}`, onClick: () => changeTab(similarLink.from) }
+                  similarLink && similarBackLabel
+                    ? {
+                        label: similarBackLabel,
+                        // Back to practice is the browser's Back, which brings the set-aside position with it.
+                        onClick: () => (similarLink.from === 'puzzles' ? window.history.back() : changeTab(similarLink.from)),
+                      }
                     : undefined
                 }
               />
             </div>
           )}
 
-          {(activeTab === 'game-analysis' || hasGameAnalysisReturnContext) && (
+          {showGameAnalysis && (
             <div hidden={activeTab !== 'game-analysis'}>
               <GameAnalysisView
                 key={accountEpoch}

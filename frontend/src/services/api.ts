@@ -1,3 +1,4 @@
+import { Chess } from 'chess.js';
 import { Puzzle, AcceptableMove } from '@/types/puzzle';
 
 import { AnalyzedPly } from '../utils/gameAnalysisFilters';
@@ -719,6 +720,8 @@ export async function recordPuzzleEvent(request: PuzzleEventRequest): Promise<vo
 export interface PuzzleAttemptCounts {
   solvedCount: number;
   failedCount: number;
+  /** The fastest recorded solve; absent when no solve had a time. */
+  bestSolvedMs?: number;
 }
 
 export async function fetchPuzzleAttemptCount(
@@ -727,9 +730,16 @@ export async function fetchPuzzleAttemptCount(
   playerColor: 'WHITE' | 'BLACK',
 ): Promise<PuzzleAttemptCounts> {
   const params = new URLSearchParams({ accountId, playerColor });
-  const response = await apiFetch(`${API_BASE_URL}/puzzles/${encodeURIComponent(puzzleId)}/attempt-count?${params}`, {
-    credentials: 'include',
-  });
+  return readAttemptCounts(`${API_BASE_URL}/puzzles/${encodeURIComponent(puzzleId)}/attempt-count?${params}`);
+}
+
+/** The same counts for a position with no stored row, such as a typed-in one; move counters are ignored. */
+export async function fetchAttemptCountByFen(fen: string, playerColor: 'WHITE' | 'BLACK'): Promise<PuzzleAttemptCounts> {
+  return readAttemptCounts(`${API_BASE_URL}/puzzles/attempt-count?${new URLSearchParams({ fen, playerColor })}`);
+}
+
+async function readAttemptCounts(url: string): Promise<PuzzleAttemptCounts> {
+  const response = await apiFetch(url, { credentials: 'include' });
   if (!response.ok) throw new Error(`Failed to load your attempts: ${response.status}`);
   const body: unknown = await response.json();
   if (typeof body !== 'object' || body === null || !('solvedCount' in body) || !('failedCount' in body) ||
@@ -737,7 +747,8 @@ export async function fetchPuzzleAttemptCount(
     typeof body.failedCount !== 'number' || !Number.isSafeInteger(body.failedCount) || body.failedCount < 0) {
     throw new Error('Invalid puzzle attempt counts');
   }
-  return { solvedCount: body.solvedCount, failedCount: body.failedCount };
+  const best = 'bestSolvedMs' in body && typeof body.bestSolvedMs === 'number' ? { bestSolvedMs: body.bestSolvedMs } : {};
+  return { solvedCount: body.solvedCount, failedCount: body.failedCount, ...best };
 }
 
 export { toWhitePerspective } from '@/utils/chessMove';
@@ -751,9 +762,26 @@ export async function fetchPuzzleContinuation(
     const url = `${API_BASE_URL}/puzzles/continuation?fen=${encodeURIComponent(fen)}&mode=${encodeURIComponent(mode)}`;
     const response = await apiFetch(url);
     if (!response.ok) return null;
-    return await response.json();
+    return withSanMoves(fen, await response.json());
   } catch {
     return null;
+  }
+}
+
+/** The engine names candidates in coordinates ("g1f3"); everything that shows or compares a move reads SAN (F18). */
+function withSanMoves(fen: string, response: ContinuationResponse): ContinuationResponse {
+  if (!Array.isArray(response?.candidates)) return response;
+  return { ...response, candidates: response.candidates.map((c) => ({ ...c, move: toSan(fen, c.move) })) };
+}
+
+function toSan(fen: string, move: string): string {
+  const coordinates = /^([a-h][1-8])([a-h][1-8])([qrbn])?$/.exec(move);
+  if (!coordinates) return move;
+  try {
+    const [, from, to, promotion] = coordinates;
+    return new Chess(fen).move({ from, to, promotion }).san;
+  } catch {
+    return move;
   }
 }
 
@@ -1095,23 +1123,26 @@ export async function triggerAnalysis(
   return await response.json();
 }
 
-export async function submitTrainingAttempt(payload: {
+/** One answer to a position: a stored row is named by `positionId`, any other by `fen` plus `playerColor`. */
+export interface TrainingAttemptPayload {
   attemptId: string;
   puzzleId: string;
+  /** `STOPWATCH`, `COUNTDOWN` or, with no timer, `OFF`. */
   mode: string;
-  elapsedMs: number;
+  elapsedMs?: number;
   allowedMs?: number;
+  /** `SUBMITTED`, `EXPIRED` or `CANCELLED`; a cancelled attempt counts as neither solved nor failed. */
   outcome: string;
+  solved: boolean;
+  positionId?: string;
+  fen?: string;
+  playerColor?: 'WHITE' | 'BLACK';
   accountId?: string;
-}): Promise<{
-  attemptId: string;
-  puzzleId: string;
-  mode: string;
-  elapsedMs: number;
-  allowedMs?: number;
-  outcome: string;
-  recordedAt: string;
-}> {
+}
+
+export async function submitTrainingAttempt(
+  payload: TrainingAttemptPayload
+): Promise<TrainingAttemptPayload & { recordedAt: string }> {
   const response = await apiFetch(`${API_BASE_URL}/puzzles/attempt`, {
     method: 'POST',
     credentials: 'include',
@@ -1120,7 +1151,7 @@ export async function submitTrainingAttempt(payload: {
   });
 
   if (!response.ok) {
-    throw new Error(`Failed to submit training attempt: ${response.statusText}`);
+    throw new PuzzleSubmissionError(`Failed to submit training attempt: ${response.statusText}`, response.status);
   }
 
   return await response.json();

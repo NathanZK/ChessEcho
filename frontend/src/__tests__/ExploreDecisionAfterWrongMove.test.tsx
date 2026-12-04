@@ -72,17 +72,6 @@ vi.mock('../components/PuzzleFeedbackPanel', async () => {
   };
 });
 
-/** Minimal required settings props for direct PuzzleFeedbackPanel renders. */
-const defaultSettingsProps = {
-  puzzleColorFilter: 'BOTH' as const,
-  onColorFilterChange: vi.fn(),
-  showPuzzleSettings: false,
-  onTogglePuzzleSettings: vi.fn(),
-  minMistakeCount: 3,
-  onMinMistakeCountChange: vi.fn(),
-  onApplySettings: vi.fn(),
-};
-
 const mockPuzzle: Puzzle = {
   puzzleId: 'test-puzzle-explore',
   fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
@@ -134,7 +123,6 @@ describe('Explore Decision After Wrong Puzzle Move', () => {
         feedback={{ status: 'INCORRECT', lastMove: 'e5' }}
         onNextPuzzle={vi.fn()}
         onEnterExploration={onEnterExploration}
-        {...defaultSettingsProps}
       />
     );
 
@@ -158,7 +146,6 @@ describe('Explore Decision After Wrong Puzzle Move', () => {
         }}
         onNextPuzzle={vi.fn()}
         onEnterExploration={onEnterExploration}
-        {...defaultSettingsProps}
       />
     );
 
@@ -179,7 +166,6 @@ describe('Explore Decision After Wrong Puzzle Move', () => {
         feedback={{ status: 'INCORRECT' }}
         onNextPuzzle={vi.fn()}
         onEnterExploration={vi.fn()}
-        {...defaultSettingsProps}
       />
     );
 
@@ -196,7 +182,6 @@ describe('Explore Decision After Wrong Puzzle Move', () => {
         isExplorationActive={true}
         onNextPuzzle={vi.fn()}
         onEnterExploration={vi.fn()}
-        {...defaultSettingsProps}
       />
     );
 
@@ -212,7 +197,6 @@ describe('Explore Decision After Wrong Puzzle Move', () => {
         feedback={{ status: 'CORRECT', lastMove: 'Nf6' }}
         onNextPuzzle={vi.fn()}
         onEnterExploration={vi.fn()}
-        {...defaultSettingsProps}
       />
     );
 
@@ -228,7 +212,6 @@ describe('Explore Decision After Wrong Puzzle Move', () => {
         feedback={{ status: 'IDLE' }}
         onNextPuzzle={vi.fn()}
         onEnterExploration={vi.fn()}
-        {...defaultSettingsProps}
       />
     );
 
@@ -246,7 +229,6 @@ describe('Explore Decision After Wrong Puzzle Move', () => {
         explorationDecisionMove="e5"
         onExitExploration={vi.fn()}
         onNextPuzzle={vi.fn()}
-        {...defaultSettingsProps}
       />
     );
 
@@ -261,7 +243,6 @@ describe('Explore Decision After Wrong Puzzle Move', () => {
         isExplorationActive={true}
         onExitExploration={vi.fn()}
         onNextPuzzle={vi.fn()}
-        {...defaultSettingsProps}
       />
     );
 
@@ -278,7 +259,6 @@ describe('Explore Decision After Wrong Puzzle Move', () => {
         feedback={{ status: 'CORRECT', lastMove: 'e4' }}
         onNextPuzzle={vi.fn()}
         onEnterExploration={onEnterExploration}
-        {...defaultSettingsProps}
       />
     );
 
@@ -304,7 +284,7 @@ describe('Explore Decision After Wrong Puzzle Move', () => {
       expect(screen.getByLabelText('Stored exploration decision move')).toHaveTextContent('h4');
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Exit Exploration' }));
 
     await waitFor(() => {
       expect(

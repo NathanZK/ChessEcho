@@ -114,6 +114,7 @@ describe('connected Chess.com account flow', () => {
       mode: 'STOPWATCH',
       elapsedMs: 1,
       outcome: 'SUBMITTED',
+      solved: true,
       recordedAt: '2026-01-01T00:00:00Z',
     });
     vi.mocked(api.logout).mockResolvedValue(undefined);
@@ -731,7 +732,7 @@ describe('connected Chess.com account flow', () => {
     fireEvent.click(screen.getByTitle('Previous Puzzle'));
     expect(api.recordPuzzleEvent).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: /Puzzle Settings Show/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
     fireEvent.click(screen.getByRole('button', { name: 'Stopwatch' }));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
@@ -747,10 +748,13 @@ describe('connected Chess.com account flow', () => {
         })
       )
     );
-    expect(vi.mocked(api.recordPuzzleEvent).mock.calls.map(([event]) => event.eventType)).toEqual(['SOLVED']);
+    // Scheduling hears of it once the attempt is stored
+    await waitFor(() =>
+      expect(vi.mocked(api.recordPuzzleEvent).mock.calls.map(([event]) => event.eventType)).toEqual(['SOLVED'])
+    );
   });
 
-  it('omits a persisted account ID from guest timed-training writes', async () => {
+  it('records no timed answer for a guest, persisted account ID or not', async () => {
     // The timed-training attempt starts on a 0 ms timer; drive it instead of waiting on the real clock.
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const timerStart = vi.spyOn(soundService, 'playSound');
@@ -762,7 +766,7 @@ describe('connected Chess.com account flow', () => {
     render(<Home />);
 
     expect(await screen.findByText('Account-scoped puzzle')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Puzzle Settings Show/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
     fireEvent.click(screen.getByRole('button', { name: 'Stopwatch' }));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
@@ -770,7 +774,10 @@ describe('connected Chess.com account flow', () => {
     expect(timerStart).toHaveBeenCalledWith('move');
     fireEvent.click(screen.getByRole('button', { name: 'Play correct move' }));
 
-    await waitFor(() => expect(api.submitTrainingAttempt).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.submitTrainingAttempt).mock.calls[0][0]).not.toHaveProperty('accountId');
+    // A guest's timed answer is not recorded against any account; the panel says what is needed
+    await waitFor(() =>
+      expect(screen.getByText('Select a connected Chess.com account before recording this attempt.')).toBeInTheDocument()
+    );
+    expect(api.submitTrainingAttempt).not.toHaveBeenCalled();
   });
 });

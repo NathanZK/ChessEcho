@@ -21,12 +21,7 @@
     "own card markup": 1
   },
   "components/PracticePuzzlesView.tsx": {
-    "own board import": 1,
-    "own card markup": 3,
-    "source branch": 16
-  },
-  "components/PuzzleFeedbackPanel.tsx": {
-    "source branch": 19
+    "own card markup": 2
   },
   "components/SimilarPositionCard.tsx": {
     "own board import": 1
@@ -34,8 +29,5 @@
   "components/SimilarPositionsView.tsx": {
     "own card markup": 2,
     "own position input": 1
-  },
-  "types/puzzle.ts": {
-    "source branch": 3
   }
 }

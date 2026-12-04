@@ -3,6 +3,7 @@ import {
   Sparkles,
   Trophy,
   AlertTriangle,
+  Eye,
   EyeOff,
   LogOut,
 } from 'lucide-react';
@@ -48,8 +49,11 @@ export function formatCalculationLine(line: { san: string; isWhite: boolean }[])
 export interface LineExplorationWorkbenchProps {
   explorationDecisionMove?: string | null;
   onExitExploration?: () => void;
-  onEnterBlindfold?: () => void;
+  isBlindfoldActive?: boolean;
+  onToggleBlindfold?: () => void;
   isBlindfoldEntryDisabled?: boolean;
+  /** Set while ChessProbe's reply has failed to load. */
+  onRetryContinuation?: () => void;
   explorationPlayMode?: ExplorationPlayMode;
   onExplorationPlayModeChange?: (mode: ExplorationPlayMode) => void;
   activeColorToMove: 'White' | 'Black';
@@ -87,8 +91,10 @@ export interface LineExplorationWorkbenchProps {
 export const LineExplorationWorkbench: React.FC<LineExplorationWorkbenchProps> = ({
   explorationDecisionMove,
   onExitExploration,
-  onEnterBlindfold,
+  isBlindfoldActive,
+  onToggleBlindfold,
   isBlindfoldEntryDisabled,
+  onRetryContinuation,
   explorationPlayMode,
   onExplorationPlayModeChange,
   activeColorToMove,
@@ -118,6 +124,11 @@ export const LineExplorationWorkbench: React.FC<LineExplorationWorkbenchProps> =
   lastContinuationCandidates,
   onAlternativeSelected,
 }) => {
+  // One box per candidate, kept as one line each in the single challenge input; Submit waits for N moves.
+  const targetCount = Math.min((challengeCandidates || []).length, 3);
+  const boxes = challengeInput.split('\n');
+  const entered = challengeInput.split(/[\s,]+/).filter(Boolean).length;
+
   return (
     <div className="bg-slate-950 p-4 rounded-2xl border border-emerald-500/30 space-y-3.5 text-caption shadow-lg shadow-slate-950/80 animate-in fade-in duration-200">
       <div className="flex flex-col space-y-2.5">
@@ -135,16 +146,16 @@ export const LineExplorationWorkbench: React.FC<LineExplorationWorkbenchProps> =
           </div>
 
           <div data-testid="exploration-actions" className="flex items-center gap-1.5">
-            {onEnterBlindfold && (
+            {onToggleBlindfold && (
               <button
                 type="button"
-                onClick={onEnterBlindfold}
-                disabled={isBlindfoldEntryDisabled}
+                onClick={onToggleBlindfold}
+                disabled={!isBlindfoldActive && isBlindfoldEntryDisabled}
                 title={isBlindfoldEntryDisabled ? 'Available once the board settles' : 'Continue this position blindfolded'}
                 className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 font-bold text-caption rounded-lg transition border border-slate-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <EyeOff className="w-3 h-3 text-slate-400" />
-                <span>Train Blindfold</span>
+                {isBlindfoldActive ? <Eye className="w-3 h-3 text-slate-400" /> : <EyeOff className="w-3 h-3 text-slate-400" />}
+                <span>{isBlindfoldActive ? 'Reveal board' : 'Train Blindfold'}</span>
               </button>
             )}
             {/* Exit Exploration Button */}
@@ -156,7 +167,7 @@ export const LineExplorationWorkbench: React.FC<LineExplorationWorkbenchProps> =
                 className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 font-bold text-caption rounded-lg transition border border-slate-800 cursor-pointer"
               >
                 <LogOut className="w-3 h-3 text-slate-400" />
-                <span>Exit</span>
+                <span>Exit Exploration</span>
               </button>
             )}
           </div>
@@ -287,6 +298,13 @@ export const LineExplorationWorkbench: React.FC<LineExplorationWorkbenchProps> =
                   <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
                   <span className="font-semibold text-caption">{unacceptableMoveMessage}</span>
                 </div>
+              ) : onRetryContinuation && explorationPlayMode === 'CHESSPROBE' ? (
+                <div className="flex items-center justify-between gap-2 text-rose-300 py-2 px-3 bg-rose-500/10 rounded-xl border border-rose-500/30">
+                  <span className="font-semibold text-caption">ChessProbe couldn&apos;t respond.</span>
+                  <button type="button" onClick={onRetryContinuation} className="text-caption font-bold underline cursor-pointer">
+                    Retry
+                  </button>
+                </div>
               ) : isContinuationLoading && explorationPlayMode === 'CHESSPROBE' ? (
                 <div className="flex flex-col space-y-2">
                   {explorationFeedback && (
@@ -340,8 +358,12 @@ export const LineExplorationWorkbench: React.FC<LineExplorationWorkbenchProps> =
                                  challengeSubmission.isComplete
                                    ? `Excellent. You found all ${challengeSubmission.targetCount} strong candidates.`
                                    : `You found ${challengeSubmission.foundCount} / ${challengeSubmission.targetCount}. Keep looking.`
+                               ) : isChallengeLoading || challengeCandidates === undefined ? (
+                                 !challengeFeedback && 'Loading candidates...'
+                               ) : targetCount === 0 ? (
+                                 'No strong candidates found for this position.'
                                ) : (
-                                 `Find up to ${Math.min((challengeCandidates || []).length, 3)} strong candidate moves.`
+                                 `Find ${targetCount} strong candidate ${targetCount === 1 ? 'move' : 'moves'}.`
                                )}
                             </span>
                           </div>
@@ -380,7 +402,7 @@ export const LineExplorationWorkbench: React.FC<LineExplorationWorkbenchProps> =
                             </div>
                           )}
 
-                          {challengeSubmission && (
+                          {(challengeSubmission || (challengeCandidates && targetCount === 0)) && (
                             <div className="pt-2">
                               <button
                                 onClick={onFinishChallenge}
@@ -403,18 +425,31 @@ export const LineExplorationWorkbench: React.FC<LineExplorationWorkbenchProps> =
 
                           {!(challengeSubmission?.isComplete) && (challengeCandidates || []).length > 0 && (
                             <form onSubmit={onChallengeSubmit} className="flex flex-col space-y-2 mt-3 pt-3 border-t border-purple-500/20">
-                              <textarea
-                                value={challengeInput}
-                                onChange={(e) => onChallengeInputChange?.(e.target.value)}
-                                placeholder="Enter candidate moves (e.g. Bc4, Nf3, O-O)"
-                                rows={3}
-                                disabled={isChallengeLoading}
-                                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-caption text-slate-200 focus:outline-none focus:border-purple-500 placeholder:text-slate-600"
-                                autoComplete="off"
-                              />
+                              {boxes.map((box, index) => (
+                                <input
+                                  key={index}
+                                  type="text"
+                                  value={box}
+                                  onChange={(e) => onChallengeInputChange?.(boxes.map((old, i) => (i === index ? e.target.value : old)).join('\n'))}
+                                  aria-label={`Candidate move ${index + 1}`}
+                                  placeholder="e.g. Nf3"
+                                  disabled={isChallengeLoading}
+                                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-caption text-slate-200 focus:outline-none focus:border-purple-500 placeholder:text-slate-600"
+                                  autoComplete="off"
+                                />
+                              ))}
+                              {boxes.length < targetCount && (
+                                <button
+                                  type="button"
+                                  onClick={() => onChallengeInputChange?.([...boxes, ''].join('\n'))}
+                                  className="self-start text-caption font-bold text-purple-300 hover:text-purple-200 cursor-pointer"
+                                >
+                                  + Add candidate move
+                                </button>
+                              )}
                               <button
                                 type="submit"
-                                disabled={!challengeInput?.trim() || isChallengeLoading || (challengeCandidates || []).length === 0}
+                                disabled={entered < targetCount || isChallengeLoading || targetCount === 0}
                                 className="w-full bg-purple-600 hover:bg-purple-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-caption font-bold py-2 rounded-lg transition"
                               >
                                 {isChallengeLoading ? 'Submitting...' : 'Submit Candidates'}
@@ -505,11 +540,10 @@ export const LineExplorationWorkbench: React.FC<LineExplorationWorkbenchProps> =
 
                   {explorationPlayMode === 'CHESSPROBE' && lastContinuationCandidates && (
                     <div className="flex flex-col space-y-2 bg-slate-950/50 p-2.5 rounded-xl border border-slate-800">
-                      <div className="text-caption font-semibold text-slate-400 uppercase tracking-wider">ChessProbe played</div>
                       <div className="flex items-center justify-between bg-emerald-900/20 px-3 py-2 rounded-lg border border-emerald-500/30">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span data-mono className="text-emerald-300 font-bold text-body">
-                            {lastContinuationCandidates.selected.move}
+                          <span className="text-emerald-300 font-bold text-body">
+                            ChessProbe played <span data-mono>{lastContinuationCandidates.selected.move}</span>
                             {lastContinuationCandidates.selected.evalLoss != null && (
                               <span className="ml-1.5 text-caption text-emerald-400/80 font-sans font-normal">
                                 — {lastContinuationCandidates.selected.evalLoss.toFixed(2)} pawns
@@ -555,7 +589,8 @@ export const LineExplorationWorkbench: React.FC<LineExplorationWorkbenchProps> =
                           <div className="text-caption font-semibold text-slate-500 uppercase tracking-wider">Alternative responses</div>
                           <div className="flex flex-col space-y-1.5">
                             {lastContinuationCandidates.candidates.filter(c => c.move !== lastContinuationCandidates.selected.move).map(alt => (
-                              <div key={alt.move} className="flex items-center justify-between bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800 hover:border-slate-600 transition group">
+                              // The whole row picks the reply; the button inside keeps it reachable by keyboard.
+                              <div key={alt.move} onClick={() => onAlternativeSelected?.(alt)} className="flex items-center justify-between bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800 hover:border-slate-600 transition group cursor-pointer">
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <span data-mono className="text-slate-300 text-caption font-semibold">
                                     {alt.move}
@@ -581,7 +616,6 @@ export const LineExplorationWorkbench: React.FC<LineExplorationWorkbenchProps> =
                                 </div>
                                 <button
                                   type="button"
-                                  onClick={() => onAlternativeSelected?.(alt)}
                                   className="px-2.5 py-1 bg-slate-800 group-hover:bg-slate-700 text-slate-300 text-caption font-bold rounded transition cursor-pointer border border-slate-700 group-hover:border-slate-500"
                                 >
                                   Explore this line

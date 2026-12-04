@@ -101,7 +101,7 @@ describe('Practice Puzzles baseline regression tests', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders ordinary Practice Puzzles with all board controls, settings, and weakness statistics in IDLE', async () => {
+  it('renders ordinary Practice Puzzles with all board controls and weakness statistics in IDLE', async () => {
     render(<Home />);
     await screen.findByText("King's Pawn Opening");
 
@@ -113,7 +113,6 @@ describe('Practice Puzzles baseline regression tests', () => {
     expect(screen.getByRole('button', { name: 'Next Puzzle' })).toBeInTheDocument();
 
     // Feedback panel components
-    expect(screen.getByRole('button', { name: /Puzzle Settings/i })).toBeInTheDocument();
     expect(screen.getByText(/Target Opening Weakness/i)).toBeInTheDocument();
     expect(screen.getByText("King's Pawn Opening")).toBeInTheDocument();
     expect(screen.getByText("Find White's best move or an acceptable alternative to fix your opening habit.")).toBeInTheDocument();

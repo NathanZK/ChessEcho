@@ -365,29 +365,13 @@ describe('Issue 98 — board state derivation', () => {
     expect(keydownRegistrations()).toBe(1);
   });
 
-  it('T23 — a hint square supplied at mount paints, and clearing it clears the styles', async () => {
-    const props = boardProps({ hintSquare: 'e4' });
-
-    const { rerender } = render(<ChessBoardArea {...props} />);
-
-    expect(capturedOptions.squareStyles).toEqual({
-      e4: { backgroundColor: 'rgba(245, 158, 11, 0.5)', borderRadius: '50%' },
-    });
-
-    await act(async () => {
-      rerender(<ChessBoardArea {...props} hintSquare={undefined} />);
-    });
-
-    expect(capturedOptions.squareStyles).toEqual({});
-  });
-
   it('T24 — onSquareClick handles empty square, piece selection, deselection, legal move click, and illegal move reselection', async () => {
     const props = boardProps();
     render(<ChessBoardArea {...props} />);
 
     // 1. Clean board: click empty square when no piece is selected: leaves styles empty
     await act(async () => {
-      capturedOptions.onSquareClick?.({ piece: undefined, square: 'e4' });
+      capturedOptions.onSquareClick?.({ piece: undefined, square: 'e6' });
     });
     expect(capturedOptions.squareStyles).toEqual({});
 
@@ -397,7 +381,7 @@ describe('Issue 98 — board state derivation', () => {
     });
     expect(Object.keys(capturedOptions.squareStyles).length).toBeGreaterThan(0);
     await act(async () => {
-      capturedOptions.onSquareClick?.({ piece: undefined, square: 'e4' });
+      capturedOptions.onSquareClick?.({ piece: undefined, square: 'e6' });
     });
     expect(Object.keys(capturedOptions.squareStyles).length).toBeGreaterThan(0);
 
@@ -458,7 +442,7 @@ describe('Issue 98 — board state derivation', () => {
     cloneSpy.mockClear();
     // Clicking empty square e4 must not attempt a drop or call cloneChessGameWithHistory
     await act(async () => {
-      capturedOptions.onSquareClick?.({ piece: undefined, square: 'e4' });
+      capturedOptions.onSquareClick?.({ piece: undefined, square: 'e6' });
     });
     expect(cloneSpy).not.toHaveBeenCalled();
     expect(capturedOptions.squareStyles).toEqual({});
@@ -832,7 +816,7 @@ describe('Issue 98 — board state derivation', () => {
     expect(redoPassedGame.history()).toContain('Bb5');
   });
 
-  it('T34 — Exploration move drops: rejects in CHALLENGE mode, clears styles and returns true in CHESSPROBE mode', async () => {
+  it('T34 — Exploration move drops: records without judging in CHALLENGE mode, clears styles and returns true in CHESSPROBE mode', async () => {
     vi.mocked(moveEvaluationService.evaluateMove).mockResolvedValue(
       createMoveEvalResponse({
         acceptable: true,
@@ -842,7 +826,7 @@ describe('Issue 98 — board state derivation', () => {
       })
     );
 
-    // 1. In CHALLENGE mode: returns false immediately
+    // 1. In CHALLENGE mode: the move is stepped onto the board and nothing evaluates it
     const challengeProps = boardProps({
       isExplorationActive: true,
       explorationPlayMode: 'CHALLENGE',
@@ -852,7 +836,8 @@ describe('Issue 98 — board state derivation', () => {
     await act(async () => {
       dropResult = capturedOptions.onPieceDrop({ sourceSquare: 'f1', targetSquare: 'b5' });
     });
-    expect(dropResult).toBe(false);
+    expect(dropResult).toBe(true);
+    expect(moveEvaluationService.evaluateMove).not.toHaveBeenCalled();
 
     // 2. In CHESSPROBE mode: clears custom styles, returns true, notifies onFenChange
     const onFenChange = vi.fn();
@@ -863,6 +848,11 @@ describe('Issue 98 — board state derivation', () => {
     });
     await act(async () => {
       rerender(<ChessBoardArea {...chessEchoProps} />);
+    });
+
+    // Back to the start, undoing the stepped challenge move
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Reset/i }));
     });
 
     // Paint hint styles first
@@ -956,7 +946,6 @@ describe('Issue 98 — board state derivation', () => {
   });
 
   it('T36 — Exploration evaluation handles user vs opponent turns, strict threshold boundary (0.20), and inaccurate moves', async () => {
-    const cloneSpy = vi.spyOn(chessGame, 'cloneChessGameWithHistory');
     const onUnacceptableMove = vi.fn();
     const props = boardProps({
       isExplorationActive: true,
@@ -1009,7 +998,7 @@ describe('Issue 98 — board state derivation', () => {
     expect(capturedOptions.position).not.toBe(FEN_BB5);
     expect(onUnacceptableMove).toHaveBeenLastCalledWith(null);
 
-    // 3. Inaccurate move in CHESSPROBE mode: acceptable: false, evalLoss: 3.50.
+    // 3. Inaccurate move in CHESSPROBE mode is accepted: acceptable: false, evalLoss: 3.50.
     // Reset to FEN_A so board is clean and white bishop is on f1
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Reset/i }));
@@ -1039,7 +1028,6 @@ describe('Issue 98 — board state derivation', () => {
       })
     );
 
-    cloneSpy.mockClear();
     vi.mocked(playSound).mockClear();
 
     // In FEN_A, Be2 is a legal move but evaluated as inaccurate
@@ -1049,14 +1037,10 @@ describe('Issue 98 — board state derivation', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(capturedOptions.position).toBe(FEN_A); // rolled back
-    expect(playSound).toHaveBeenCalledWith('incorrect');
-    expect(onUnacceptableMove).toHaveBeenLastCalledWith(
-      'That move is too inaccurate. It loses 3.50 pawns compared with the best move.'
-    );
-    expect(cloneSpy).toHaveBeenCalled();
-    const rollbackGame = cloneSpy.mock.calls[cloneSpy.mock.calls.length - 1][0];
-    expect(rollbackGame.history()).toContain('e4');
+    // The user's own inaccurate move is played and shows its loss; nothing is rolled back.
+    expect(capturedOptions.position).not.toBe(FEN_A);
+    expect(playSound).toHaveBeenCalledWith('correct');
+    expect(onUnacceptableMove).toHaveBeenLastCalledWith(null);
 
     // 4. Mutant 31: playerColor is BLACK playing own turn in BOTH_SIDES mode (isOpponentTurn = false).
     // An acceptable move with evalLoss > 0.20 (e.g. 0.25) must NOT use strict threshold.
@@ -1261,7 +1245,7 @@ describe('Issue 98 — board state derivation', () => {
     });
     expect(capturedOptions.position).toBe(FEN_A);
 
-    // 3c. Unacceptable move: tests onUnacceptableMove?.() (Mutant 80)
+    // 3c. An unacceptable move on the user's own side is still played
     vi.mocked(playSound).mockClear();
     vi.mocked(moveEvaluationService.evaluateMove).mockResolvedValueOnce(
       createMoveEvalResponse({
@@ -1277,8 +1261,8 @@ describe('Issue 98 — board state derivation', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(capturedOptions.position).toBe(FEN_A);
-    expect(playSound).toHaveBeenLastCalledWith('incorrect');
+    expect(capturedOptions.position).not.toBe(FEN_A);
+    expect(playSound).toHaveBeenLastCalledWith('correct');
     expect(playSound).not.toHaveBeenCalledWith('move');
 
     // Reset to FEN_A
@@ -1577,7 +1561,7 @@ describe('Issue 98 — board state derivation', () => {
     expect(onUnacceptableMove).not.toHaveBeenCalled();
   });
 
-  it('T40 — canHint enables Hint button during Line Exploration when exploration candidate exists and disables when absent', async () => {
+  it('T40 — a hint move enables the Hint button during Line Exploration when exploration candidate exists and disables when absent', async () => {
     const propsWithCandidate = boardProps({
       isExplorationActive: true,
       pendingContinuationCandidate: {
@@ -1586,13 +1570,13 @@ describe('Issue 98 — board state derivation', () => {
         providerType: 'ENGINE',
         evalLoss: 0,
       },
-      canHint: true,
+      hintMove: 'Nf3',
     });
     const { rerender } = render(<ChessBoardArea {...propsWithCandidate} />);
     expect(screen.getByRole('button', { name: /Hint/i })).toBeEnabled();
 
     // When candidate is absent and canHint evaluates to false, Hint button is disabled
-    rerender(<ChessBoardArea {...propsWithCandidate} pendingContinuationCandidate={null} canHint={false} />);
+    rerender(<ChessBoardArea {...propsWithCandidate} pendingContinuationCandidate={null} hintMove={null} />);
     expect(screen.getByRole('button', { name: /Hint/i })).toBeDisabled();
   });
 

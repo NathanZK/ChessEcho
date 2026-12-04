@@ -33,7 +33,15 @@ export interface MoveBreakdown {
 
 export interface Puzzle {
   puzzleId: string;
+  /** Where the position came from. Kept as data only: the practice view never branches on it. */
   source?: PuzzleSource;
+  /** The stored position row, when there is one. Without it the position is identified by `fen` and `playerColor`. */
+  positionId?: string;
+  /** Typed in by the user: it has no timer and does not feed scheduling. */
+  typedIn?: boolean;
+  /** The small line above the heading, and the sentence shown before the first move. */
+  eyebrow?: string;
+  prompt?: string;
   fen: string;
   playerColor: 'WHITE' | 'BLACK';
   targetMove: string;
@@ -51,21 +59,10 @@ export interface Puzzle {
 }
 
 /**
- * Affirmative predicate that verifies whether a puzzle is backed by genuine
- * historical account evidence (e.g. times reached > 0 or mistake count > 0).
- *
- * A source tag alone (such as 'weakness') does NOT prove that valid historical recurrence data exists.
- * Non-weakness sources (long-decision, similar, supplied) and unbacked test fixtures
- * return false, preventing fabricated 0.0% / 0 games recurrence statistics.
+ * True when the position has genuine recurrence evidence from the account's games (times reached or mistakes made).
+ * Positions without it are built with zeros, so no 0.0% / 0 games statistics are ever fabricated for them.
  */
 export function isWeaknessBacked(puzzle: Puzzle | null | undefined): boolean {
   if (!puzzle) return false;
-  if (
-    puzzle.source === 'long-decision' ||
-    puzzle.source === 'similar' ||
-    puzzle.source === 'supplied'
-  ) {
-    return false;
-  }
   return (puzzle.timesReached ?? 0) > 0 || (puzzle.mistakeCount ?? 0) > 0;
 }

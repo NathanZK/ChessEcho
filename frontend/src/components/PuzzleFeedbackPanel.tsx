@@ -10,10 +10,9 @@ import {
   Trophy,
   ChevronLeft,
   ChevronRight,
-  Settings2,
   Sparkles,
-  LogOut,
   Timer,
+  Eye,
   EyeOff,
   Clock,
   RotateCcw,
@@ -34,6 +33,7 @@ import {
   formatDecimal,
   formatPawnLoss,
   formatTimerMs,
+  formatSolveTime,
 } from '@/utils/formatters';
 import { evaluateDecisionTimingComparison } from '@/utils/decisionTimingComparison';
 import { decisionSeverityLabel } from '@/utils/severityNames';
@@ -46,7 +46,7 @@ export {
 };
 
 export interface FeedbackState {
-  status: 'IDLE' | 'CORRECT' | 'HISTORICAL_MISTAKE' | 'INCORRECT' | 'EXPLORING' | 'EVALUATING' | 'EVALUATION_ERROR';
+  status: 'IDLE' | 'CORRECT' | 'HISTORICAL_MISTAKE' | 'INCORRECT' | 'EXPLORING' | 'EVALUATING' | 'EVALUATION_ERROR' | 'UNSCORED';
   lastMove?: string;
   historicalInfo?: { timesPlayed: number; averageLoss: number };
   evalLoss?: number;
@@ -64,15 +64,8 @@ interface PuzzleFeedbackPanelProps {
   puzzle: Puzzle;
   feedback: FeedbackState;
   onPreviousPuzzle?: () => void;
-  onNextPuzzle: () => void;
-  // Settings props
-  puzzleColorFilter: 'BOTH' | 'WHITE' | 'BLACK';
-  onColorFilterChange: (color: 'BOTH' | 'WHITE' | 'BLACK') => void;
-  showPuzzleSettings: boolean;
-  onTogglePuzzleSettings: () => void;
-  minMistakeCount: number;
-  onMinMistakeCountChange: (count: number) => void;
-  onApplySettings: () => void;
+  /** Absent unless there is a queue to step through. */
+  onNextPuzzle?: () => void;
   // Continuation & Exploration props
   isExplorationActive?: boolean;
   explorationDecisionMove?: string | null;
@@ -80,9 +73,9 @@ interface PuzzleFeedbackPanelProps {
   onExitExploration?: () => void;
   /** Returns a wrong attempt to the decision position; offered the same way for every source. */
   onRetryPuzzle?: () => void;
-  /** Where Exit leads for single-position practice (e.g. "Decision Timing"); null shows plain "Exit". */
-  returnDestinationLabel?: string | null;
-  onEnterBlindfold?: () => void;
+  isBlindfoldActive?: boolean;
+  /** "Train Blindfold" and, once pressed, "Reveal board". */
+  onToggleBlindfold?: () => void;
   isBlindfoldEntryDisabled?: boolean;
   explorationPlayMode?: ExplorationPlayMode;
   onExplorationPlayModeChange?: (mode: ExplorationPlayMode) => void;
@@ -117,7 +110,15 @@ interface PuzzleFeedbackPanelProps {
   onCalculationSubmit?: (e: React.FormEvent) => void;
   onCalculationBack?: () => void;
   onFinishChallenge?: () => void;
+  /** Set while ChessProbe's reply has failed to load. */
+  onRetryContinuation?: () => void;
+  /** How long the solve took; null when it was not a timed solve. */
+  solveMs?: number | null;
+  /** The recorded best, shown once the position has been solved more than once. */
+  bestSolvedMs?: number;
   // Timed training props
+  /** False for a typed-in position, which has no timer. */
+  hasTimer?: boolean;
   timerMode?: 'STOPWATCH' | 'COUNTDOWN' | null;
   timerElapsedMs?: number;
   timerAllowedMs?: number;
@@ -137,21 +138,18 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
   feedback,
   onPreviousPuzzle,
   onNextPuzzle,
-  puzzleColorFilter,
-  onColorFilterChange,
-  showPuzzleSettings,
-  onTogglePuzzleSettings,
-  minMistakeCount,
-  onMinMistakeCountChange,
-  onApplySettings,
   isExplorationActive = false,
   explorationDecisionMove,
   onEnterExploration,
   onExitExploration,
   onRetryPuzzle,
-  returnDestinationLabel = null,
-  onEnterBlindfold,
+  isBlindfoldActive = false,
+  onToggleBlindfold,
   isBlindfoldEntryDisabled = false,
+  onRetryContinuation,
+  solveMs = null,
+  bestSolvedMs,
+  hasTimer = true,
   explorationPlayMode,
   onExplorationPlayModeChange,
   sideToMove,
@@ -189,10 +187,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
 }) => {
   const [showGameModal, setShowGameModal] = React.useState<boolean>(false);
   const weaknessBacked = isWeaknessBacked(puzzle);
-  const isWeaknessPlaylist = puzzle.source === 'weakness' || (!puzzle.source && weaknessBacked);
-  const isLongDecision = puzzle.source === 'long-decision';
-  const isSimilarPosition = puzzle.source === 'similar';
-  const isSuppliedPosition = puzzle.source === 'supplied';
+  const decision = puzzle.longDecisionContext;
 
   const promptColor = puzzle.playerColor === 'BLACK' ? "Black's" : "White's";
   const activeColorToMove = sideToMove || (puzzle.playerColor === 'BLACK' ? 'Black' : 'White');
@@ -212,33 +207,78 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
       </button>
     );
 
-  const renderBlindfoldEntry = (className: string, iconClassName: string) => onEnterBlindfold && (
+  const renderBlindfoldEntry = (className: string, iconClassName: string) => onToggleBlindfold && (
     <button
       type="button"
-      onClick={onEnterBlindfold}
-      disabled={isBlindfoldEntryDisabled}
+      onClick={onToggleBlindfold}
+      disabled={!isBlindfoldActive && isBlindfoldEntryDisabled}
       title={isBlindfoldEntryDisabled ? 'Available once the board settles' : 'Continue this position blindfolded'}
       className={`${className} disabled:opacity-50 disabled:cursor-not-allowed`}
     >
-      <EyeOff className={iconClassName} />
-      <span>Train Blindfold</span>
+      {isBlindfoldActive ? <Eye className={iconClassName} /> : <EyeOff className={iconClassName} />}
+      <span>{isBlindfoldActive ? 'Reveal board' : 'Train Blindfold'}</span>
     </button>
   );
 
+  const renderComparison = (isCorrect: boolean) => {
+    if (!decision) return null;
+    const comparison = evaluateDecisionTimingComparison({
+      preMoveFen: puzzle.fen,
+      targetMove: puzzle.targetMove,
+      acceptableMoves: puzzle.acceptableMoves,
+      context: decision,
+      userMove: feedback.lastMove,
+      isCorrect,
+      attemptElapsedMs: feedback.attemptElapsedMs,
+    });
+    if (!comparison) return null;
+    return (
+      <div className="bg-slate-950/70 border border-amber-500/30 rounded-xl p-3 space-y-2 text-caption text-amber-300">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center space-x-2 font-bold text-amber-200">
+            <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>{comparison.title}</span>
+          </div>
+          {comparison.originalQuality && (
+            <span className="text-caption font-semibold bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/20">
+              Game: {decision.movePlayed} ({comparison.originalQuality.toLowerCase()})
+            </span>
+          )}
+        </div>
+        <p className="text-amber-200/90 leading-relaxed font-medium">
+          {comparison.message}
+        </p>
+        {comparison.durationComparison && (
+          <p data-mono className="text-slate-400 text-caption border-t border-slate-800/80 pt-1.5">
+            {comparison.durationComparison}
+          </p>
+        )}
+      </div>
+    );
+  };
+
+  const hasNextPuzzle = Boolean(onNextPuzzle);
+  const onNextPuzzleRef = React.useRef(onNextPuzzle);
+  React.useLayoutEffect(() => {
+    onNextPuzzleRef.current = onNextPuzzle;
+  });
+
   // Listen for Enter key when puzzle is solved to advance to next puzzle
   useEffect(() => {
-    if (feedback.status !== 'CORRECT') return;
+    if (feedback.status !== 'CORRECT' || !hasNextPuzzle) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Enter') {
+      // Enter in a field or on a button belongs to that control (the blindfold card, a candidate box).
+      const tag = (e.target as HTMLElement | null)?.tagName ?? '';
+      if (e.key === 'Enter' && !['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(tag)) {
         e.preventDefault();
-        onNextPuzzle();
+        onNextPuzzleRef.current?.();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [feedback.status, onNextPuzzle]);
+  }, [feedback.status, hasNextPuzzle]);
 
   return (
     <div
@@ -247,282 +287,146 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
       data-interactive={String(feedback.status !== 'EVALUATING')}
       className="flex flex-col space-y-3 bg-slate-900 p-4 rounded-2xl border border-slate-800 shadow-xl text-slate-200"
     >
-      {/* Collapsible Puzzle Settings Section (Universal across all position sources) */}
-      <div className="border-b border-slate-800 pb-3">
+      {/* Heading, with Timed Training directly below it */}
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <span className="text-caption font-bold text-emerald-400 uppercase tracking-wider">
+            {puzzle.eyebrow ?? 'Target Opening Weakness'}
+          </span>
+          <h2 className="text-emphasis font-bold text-white mt-0.5">{puzzle.openingTitle}</h2>
+        </div>
+        {puzzle.gameUrls && puzzle.gameUrls.length > 0 && (
           <button
             type="button"
-            onClick={onTogglePuzzleSettings}
-            className="w-full flex items-center justify-between text-caption font-bold text-slate-400 hover:text-emerald-400 transition cursor-pointer"
-            aria-expanded={showPuzzleSettings}
+            onClick={() => setShowGameModal(true)}
+            className="text-caption font-semibold text-slate-400 hover:text-emerald-400 flex items-center gap-1.5 transition cursor-pointer shrink-0"
           >
-            <div className="flex items-center gap-1.5">
-              <Settings2 className="w-3.5 h-3.5" />
-              <span>Puzzle Settings</span>
-            </div>
-            <span className="text-caption font-normal text-slate-500">
-              {showPuzzleSettings ? 'Hide ▲' : 'Show ▼'}
-            </span>
+            <span>View Games ({puzzle.gameUrls.length})</span>
+            <ExternalLink className="w-3.5 h-3.5" />
           </button>
+        )}
+        {decision?.gameUrl && (
+          <a
+            href={decision.gameUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="text-caption font-semibold text-slate-400 hover:text-emerald-400 flex items-center gap-1.5 transition cursor-pointer shrink-0"
+          >
+            <span>Open game</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        )}
+      </div>
 
-          {showPuzzleSettings && (
-            <div className="mt-3 space-y-3">
-              {/* Color Filter */}
-              <div className="flex items-center justify-between">
-                <span className="text-caption font-bold text-slate-400 uppercase tracking-wider">
-                  Color
-                </span>
-                <div className="flex bg-slate-950 p-0.5 rounded-xl border border-slate-800">
-                  {(['BOTH', 'WHITE', 'BLACK'] as const).map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      onClick={() => onColorFilterChange(color)}
-                      className={`px-2.5 py-0.5 text-caption font-bold rounded-lg transition cursor-pointer ${
-                        puzzleColorFilter === color
-                          ? 'bg-emerald-600 text-white shadow-sm'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {color === 'BOTH' ? 'Both' : color === 'WHITE' ? 'White' : 'Black'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Min Mistakes + Apply */}
-              <div className="flex items-center gap-2 bg-slate-950 px-3 py-2 rounded-xl border border-slate-800">
-                <label className="flex items-center gap-1.5 text-caption font-semibold text-slate-300 flex-1">
-                  <span>Min Mistakes:</span>
-                  <input
-                    type="number"
-                    step="1"
-                    min="1"
-                    value={minMistakeCount}
-                    onChange={(e) => onMinMistakeCountChange(Number(e.target.value))}
-                    aria-label="Min Mistakes"
-                    className="w-14 bg-slate-900 border border-slate-800 rounded px-1.5 py-0.5 text-emerald-400 text-caption outline-none focus:border-emerald-500"
-                  />
-                </label>
+      {hasTimer && (
+        <div className="flex flex-col gap-2 bg-slate-950 px-3 py-2 rounded-xl border border-slate-800">
+          <div className="flex items-center justify-between">
+            <span className="text-caption font-bold text-slate-400 uppercase tracking-wider">
+              Timed Training
+            </span>
+            <div className="flex bg-slate-900 p-0.5 rounded-xl border border-slate-800">
+              {(
+                [
+                  { key: null, label: 'Off' },
+                  { key: 'STOPWATCH', label: 'Stopwatch' },
+                  { key: 'COUNTDOWN', label: 'Countdown' },
+                ] as const
+              ).map((option) => (
                 <button
+                  key={option.label}
                   type="button"
-                  onClick={onApplySettings}
-                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-caption font-bold rounded-md transition cursor-pointer"
-                >
-                  Apply
-                </button>
-              </div>
-
-              {/* Timed Training */}
-              <div className="flex flex-col gap-2 bg-slate-950 px-3 py-2 rounded-xl border border-slate-800">
-                <div className="flex items-center justify-between">
-                  <span className="text-caption font-bold text-slate-400 uppercase tracking-wider">
-                    Timed Training
-                  </span>
-                  <div className="flex bg-slate-900 p-0.5 rounded-xl border border-slate-800">
-                    {(
-                      [
-                        { key: null, label: 'Off' },
-                        { key: 'STOPWATCH', label: 'Stopwatch' },
-                        { key: 'COUNTDOWN', label: 'Countdown' },
-                      ] as const
-                    ).map((option) => (
-                      <button
-                        key={option.label}
-                        type="button"
-                        onClick={() => onTimerModeChange?.(option.key)}
-                        className={`px-2 py-0.5 text-caption font-bold rounded-lg transition cursor-pointer ${
-                          timerMode === option.key
-                            ? 'bg-emerald-600 text-white shadow-sm'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                {timerMode === 'COUNTDOWN' && (
-                  <label className="flex items-center gap-1.5 text-caption font-semibold text-slate-300">
-                    <span>Allowed time:</span>
-                    <select
-                      value={timerAllowedMs}
-                      onChange={(e) => onTimerAllowedMsChange?.(Number(e.target.value))}
-                      aria-label="Countdown allowed time"
-                      className="bg-slate-900 border border-slate-800 rounded px-1.5 py-0.5 text-emerald-400 text-caption outline-none focus:border-emerald-500"
-                    >
-                      <option value={15000}>15s</option>
-                      <option value={30000}>30s</option>
-                      <option value={60000}>60s</option>
-                      <option value={120000}>120s</option>
-                    </select>
-                  </label>
-                )}
-                {timerSubmissionError && (
-                  <span className="text-caption font-semibold text-red-400">
-                    {timerSubmissionError}
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-      {/* Context-Aware Header */}
-      {isLongDecision ? (
-        <div className="border-b border-slate-800 pb-2.5 flex items-center justify-between gap-2">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-caption font-bold text-amber-400 uppercase tracking-wider">
-                Decision Timing
-              </span>
-              {puzzle.longDecisionContext?.timeControl && (
-                <span className="text-caption font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                  {puzzle.longDecisionContext.timeControl}
-                </span>
-              )}
-              {puzzle.longDecisionContext?.severity && (
-                <span
-                  className={`text-caption font-bold px-1.5 py-0.5 rounded border ${
-                    puzzle.longDecisionContext.severity === 'CRITICAL'
-                      ? 'bg-rose-950/70 border-rose-800 text-rose-300'
-                      : puzzle.longDecisionContext.severity === 'SIGNIFICANT'
-                      ? 'bg-amber-950/70 border-amber-800 text-amber-300'
-                      : 'bg-emerald-950/70 border-emerald-800 text-emerald-300'
+                  aria-pressed={timerMode === option.key}
+                  onClick={() => onTimerModeChange?.(option.key)}
+                  className={`px-2 py-0.5 text-caption font-bold rounded-lg transition cursor-pointer ${
+                    timerMode === option.key
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  {decisionSeverityLabel(puzzle.longDecisionContext.severity)}
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {timerMode === 'COUNTDOWN' && (
+            <label className="flex items-center gap-1.5 text-caption font-semibold text-slate-300">
+              <span>Allowed time:</span>
+              <select
+                value={timerAllowedMs}
+                onChange={(e) => onTimerAllowedMsChange?.(Number(e.target.value))}
+                aria-label="Countdown allowed time"
+                className="bg-slate-900 border border-slate-800 rounded px-1.5 py-0.5 text-emerald-400 text-caption outline-none focus:border-emerald-500"
+              >
+                <option value={15000}>15s</option>
+                <option value={30000}>30s</option>
+                <option value={60000}>60s</option>
+                <option value={120000}>120s</option>
+              </select>
+            </label>
+          )}
+          {timerMode && (
+            <div data-mono
+              className={`flex items-center justify-center gap-1.5 py-1 rounded-lg border text-body font-bold ${
+                timerExpired
+                  ? 'bg-red-950/60 border-red-800 text-red-400'
+                  : 'bg-slate-900 border-slate-800 text-emerald-400'
+              }`}
+            >
+              <Timer className="w-3.5 h-3.5" />
+              <span>{formatTimerMs(timerElapsedMs)}</span>
+              {timerMode === 'COUNTDOWN' && (
+                <span className="text-slate-500 font-sans font-normal text-caption">
+                  / {formatTimerMs(timerAllowedMs)}
                 </span>
               )}
+              {timerExpired && <span className="ml-1 text-caption">Time&apos;s up</span>}
             </div>
-            {isEvaluatedFeedback(feedback) && puzzle.longDecisionContext ? (
-              <div className="text-body font-semibold text-white flex items-center gap-2 flex-wrap">
-                <span>
-                  Played:{' '}
-                  <span data-mono className="font-bold text-emerald-300">
-                    {puzzle.longDecisionContext?.movePlayed || '—'}
-                  </span>
-                </span>
-                {puzzle.longDecisionContext?.decisionTimeMs != null && (
-                  <span className="text-caption text-slate-400 font-normal">
-                    ({formatTimerMs(puzzle.longDecisionContext.decisionTimeMs)})
-                  </span>
-                )}
-              </div>
-            ) : (
-              <p className="text-caption text-slate-400">
-                Key game moment — find the best continuation under clock pressure.
-              </p>
-            )}
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {puzzle.longDecisionContext?.gameUrl && (
-              <a
-                href={puzzle.longDecisionContext.gameUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="text-caption font-semibold text-slate-400 hover:text-emerald-400 flex items-center gap-1.5 transition cursor-pointer shrink-0"
-              >
-                <span>Open game</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            )}
-            {!isExplorationActive && onExitExploration && (
-              <button
-                type="button"
-                onClick={onExitExploration}
-                title="Exit Exploration"
-                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer shrink-0"
-              >
-                <LogOut className="w-3.5 h-3.5 text-slate-400" />
-                <span>Exit</span>
-              </button>
-            )}
-          </div>
-        </div>
-      ) : isSimilarPosition ? (
-        <div className="border-b border-slate-800 pb-2.5 flex items-center justify-between gap-2">
-          <div>
-            <span className="text-caption font-bold text-indigo-400 uppercase tracking-wider">
-              Similar Position Exploration
-            </span>
-            <h2 className="text-emphasis font-bold text-white mt-0.5">
-              Matching Structure Practice
-            </h2>
-          </div>
-          {!isExplorationActive && onExitExploration && (
-            <button
-              type="button"
-              onClick={onExitExploration}
-              title="Exit Exploration"
-              className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer shrink-0"
-            >
-              <LogOut className="w-3.5 h-3.5 text-slate-400" />
-              <span>Exit</span>
-            </button>
           )}
-        </div>
-      ) : isSuppliedPosition ? (
-        <div className="border-b border-slate-800 pb-2.5 flex items-center justify-between gap-2">
-          <div>
-            <span className="text-caption font-bold text-emerald-400 uppercase tracking-wider">
-              Supplied Position Exploration
-            </span>
-            <h2 className="text-emphasis font-bold text-white mt-0.5">
-              Custom Position
-            </h2>
-          </div>
-          {!isExplorationActive && onExitExploration && (
-            <button
-              type="button"
-              onClick={onExitExploration}
-              title="Exit Exploration"
-              className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer shrink-0"
-            >
-              <LogOut className="w-3.5 h-3.5 text-slate-400" />
-              <span>Exit</span>
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="border-b border-slate-800 pb-2.5 flex items-center justify-between gap-2">
-          <div>
-            <span className="text-caption font-bold text-emerald-400 uppercase tracking-wider">
-              Target Opening Weakness
-            </span>
-            <h2 className="text-emphasis font-bold text-white mt-0.5">
-              {puzzle.openingTitle}
-            </h2>
-          </div>
-          {puzzle.gameUrls && puzzle.gameUrls.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowGameModal(true)}
-              className="text-caption font-semibold text-slate-400 hover:text-emerald-400 flex items-center gap-1.5 transition cursor-pointer shrink-0"
-            >
-              <span>View Games ({puzzle.gameUrls.length})</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </button>
+          {timerSubmissionError && (
+            <span className="text-caption font-semibold text-red-400">{timerSubmissionError}</span>
           )}
         </div>
       )}
 
-      {/* Timed Training live badge */}
-      {Boolean(timerMode) && (
-        <div data-mono
-          className={`flex items-center justify-center gap-1.5 py-1.5 rounded-xl border text-body font-bold ${
-            timerExpired
-              ? 'bg-red-950/60 border-red-800 text-red-400'
-              : 'bg-slate-950 border-slate-800 text-emerald-400'
-          }`}
-        >
-          <Timer className="w-3.5 h-3.5" />
-          <span>{formatTimerMs(timerElapsedMs)}</span>
-          {timerMode === 'COUNTDOWN' && (
-            <span className="text-slate-500 font-sans font-normal text-caption">
-              / {formatTimerMs(timerAllowedMs)}
-            </span>
+      {decision && (
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            {decision.timeControl && (
+              <span className="text-caption font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                {decision.timeControl}
+              </span>
+            )}
+            {decision.severity && (
+              <span
+                className={`text-caption font-bold px-1.5 py-0.5 rounded border ${
+                  decision.severity === 'CRITICAL'
+                    ? 'bg-rose-950/70 border-rose-800 text-rose-300'
+                    : decision.severity === 'SIGNIFICANT'
+                    ? 'bg-amber-950/70 border-amber-800 text-amber-300'
+                    : 'bg-emerald-950/70 border-emerald-800 text-emerald-300'
+                }`}
+              >
+                {decisionSeverityLabel(decision.severity)}
+              </span>
+            )}
+          </div>
+          {isEvaluatedFeedback(feedback) ? (
+            <div className="text-body font-semibold text-white flex items-center gap-2 flex-wrap">
+              <span>
+                Played:{' '}
+                <span data-mono className="font-bold text-emerald-300">{decision.movePlayed || '—'}</span>
+              </span>
+              {decision.decisionTimeMs != null && (
+                <span className="text-caption text-slate-400 font-normal">
+                  ({formatTimerMs(decision.decisionTimeMs)})
+                </span>
+              )}
+            </div>
+          ) : (
+            <p className="text-caption text-slate-400">
+              Key game moment — find the best continuation under clock pressure.
+            </p>
           )}
-          {timerExpired && <span className="ml-1 text-caption">Time&apos;s up</span>}
         </div>
       )}
 
@@ -584,52 +488,26 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
             </div>
           </div>
 
+          {solveMs !== null && (
+            <p className="text-body font-bold text-white">{`Solved in ${formatSolveTime(solveMs)}`}</p>
+          )}
+          {bestSolvedMs !== undefined && attemptCountState.status === 'loaded' && (
+            <p className="text-caption font-semibold text-emerald-300">
+              {`Best ${formatSolveTime(bestSolvedMs)} · solved ${attemptCountState.solvedCount} times`}
+            </p>
+          )}
+
           <p
             data-testid="puzzle-locked-notice"
             className="text-caption text-emerald-200/80 bg-slate-950/50 border border-emerald-500/20 rounded-xl px-3 py-2"
           >
-            Decision complete. This puzzle is a single move, so the board is locked.
+            Puzzle complete, so the board is locked.
             {onEnterExploration
               ? ' Choose Continue Exploration to play out the line from here.'
               : ''}
           </p>
 
-          {/* Decision Timing Post-Attempt Evaluation and Comparison */}
-          {isLongDecision && puzzle.longDecisionContext && (() => {
-            const comparison = evaluateDecisionTimingComparison({
-              preMoveFen: puzzle.fen,
-              targetMove: puzzle.targetMove,
-              acceptableMoves: puzzle.acceptableMoves,
-              context: puzzle.longDecisionContext,
-              userMove: feedback.lastMove,
-              isCorrect: true,
-              attemptElapsedMs: feedback.attemptElapsedMs ?? timerElapsedMs,
-            });
-            if (!comparison) return null;
-            return (
-              <div className="bg-slate-950/70 border border-amber-500/30 rounded-xl p-3 space-y-2 text-caption text-amber-300">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2 font-bold text-amber-200">
-                    <Clock className="w-4 h-4 text-amber-400 shrink-0" />
-                    <span>{comparison.title}</span>
-                  </div>
-                  {comparison.originalQuality && (
-                    <span className="text-caption font-semibold bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/20">
-                      Game: {puzzle.longDecisionContext.movePlayed} ({comparison.originalQuality.toLowerCase()})
-                    </span>
-                  )}
-                </div>
-                <p className="text-amber-200/90 leading-relaxed font-medium">
-                  {comparison.message}
-                </p>
-                {comparison.durationComparison && (
-                  <p data-mono className="text-slate-400 text-caption border-t border-slate-800/80 pt-1.5">
-                    {comparison.durationComparison}
-                  </p>
-                )}
-              </div>
-            );
-          })()}
+          {renderComparison(true)}
 
           {/* Historical Mistakes List Displayed Even on Correct Move */}
           {puzzle.movesPlayed && puzzle.movesPlayed.length > 0 && (
@@ -671,7 +549,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
             </div>
           )}
 
-          {!isExplorationActive && (onEnterExploration || onEnterBlindfold) && (
+          {(onEnterExploration || onToggleBlindfold) && (
             <div data-testid="exploration-actions" className="flex items-center space-x-2 pt-1">
               {onEnterExploration && (
                 <button
@@ -689,7 +567,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
               )}
             </div>
           )}
-          {isWeaknessPlaylist ? (
+          {onNextPuzzle && (
             <div className="flex items-center space-x-2">
               {onPreviousPuzzle && (
                 <button
@@ -711,20 +589,6 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
                 <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition" />
               </button>
             </div>
-          ) : (
-            onExitExploration && (
-              <div className="flex items-center space-x-2">
-                <button
-                  type="button"
-                  onClick={onExitExploration}
-                  title="Exit Exploration"
-                  className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5 text-slate-400" />
-                  <span>{returnDestinationLabel ? `Return to ${returnDestinationLabel}` : 'Exit'}</span>
-                </button>
-              </div>
-            )
           )}
         </div>
       ) : feedback.status === 'HISTORICAL_MISTAKE' ? (
@@ -748,8 +612,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
               </p>
             </div>
           </div>
-          {!isExplorationActive &&
-            ((onEnterExploration && feedback.lastMove) || onEnterBlindfold || onRetryPuzzle) && (
+          {((onEnterExploration && feedback.lastMove) || onToggleBlindfold || onRetryPuzzle) && (
             <div data-testid="exploration-actions" className="flex items-center space-x-2 mt-2">
               {renderRetryButton()}
               {onEnterExploration && feedback.lastMove && (
@@ -784,93 +647,40 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
             </div>
           </div>
 
-          {/* Decision Timing Post-Attempt Evaluation and Comparison */}
-          {isLongDecision && puzzle.longDecisionContext && (() => {
-            const comparison = evaluateDecisionTimingComparison({
-              preMoveFen: puzzle.fen,
-              targetMove: puzzle.targetMove,
-              acceptableMoves: puzzle.acceptableMoves,
-              context: puzzle.longDecisionContext,
-              userMove: feedback.lastMove,
-              isCorrect: false,
-              attemptElapsedMs: feedback.attemptElapsedMs ?? timerElapsedMs,
-            });
-            if (!comparison) return null;
-            return (
-              <div className="bg-slate-950/70 border border-amber-500/30 rounded-xl p-3 space-y-2 text-caption text-amber-300 mt-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2 font-bold text-amber-200">
-                    <Clock className="w-4 h-4 text-amber-400 shrink-0" />
-                    <span>{comparison.title}</span>
-                  </div>
-                  {comparison.originalQuality && (
-                    <span className="text-caption font-semibold bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/20">
-                      Game: {puzzle.longDecisionContext.movePlayed} ({comparison.originalQuality.toLowerCase()})
-                    </span>
-                  )}
-                </div>
-                <p className="text-amber-200/90 leading-relaxed font-medium">
-                  {comparison.message}
-                </p>
-                {comparison.durationComparison && (
-                  <p data-mono className="text-slate-400 text-caption border-t border-slate-800/80 pt-1.5">
-                    {comparison.durationComparison}
-                  </p>
-                )}
-              </div>
-            );
-          })()}
+          {renderComparison(false)}
 
-          {!isExplorationActive &&
-            ((onEnterExploration && feedback.lastMove) ||
-              onEnterBlindfold ||
-              onRetryPuzzle ||
-              (!isWeaknessPlaylist && onExitExploration)) && (
-              <div data-testid="exploration-actions" className="flex items-center space-x-2 mt-2">
-                {renderRetryButton()}
-                {onEnterExploration && feedback.lastMove && (
-                  <button
-                    type="button"
-                    onClick={() => onEnterExploration(undefined, feedback.lastMove)}
-                    className="flex-1 py-2 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold text-caption rounded-xl transition border border-rose-500/30 flex items-center justify-center space-x-1.5 cursor-pointer"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-rose-400" />
-                    <span>Explore this decision</span>
-                  </button>
-                )}
-                {!isWeaknessPlaylist && onExitExploration && (
-                  <button
-                    type="button"
-                    onClick={onExitExploration}
-                    title="Exit Exploration"
-                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer"
-                  >
-                    <LogOut className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Exit</span>
-                  </button>
-                )}
-                {renderBlindfoldEntry(
-                  'flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer',
-                  'w-3.5 h-3.5 text-slate-300'
-                )}
-              </div>
-            )}
+          {((onEnterExploration && feedback.lastMove) || onToggleBlindfold || onRetryPuzzle) && (
+            <div data-testid="exploration-actions" className="flex items-center space-x-2 mt-2">
+              {renderRetryButton()}
+              {onEnterExploration && feedback.lastMove && (
+                <button
+                  type="button"
+                  onClick={() => onEnterExploration(undefined, feedback.lastMove)}
+                  className="flex-1 py-2 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold text-caption rounded-xl transition border border-rose-500/30 flex items-center justify-center space-x-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-rose-400" />
+                  <span>Explore this decision</span>
+                </button>
+              )}
+              {renderBlindfoldEntry(
+                'flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-caption rounded-xl transition border border-slate-700/60 flex items-center justify-center space-x-1.5 cursor-pointer',
+                'w-3.5 h-3.5 text-slate-300'
+              )}
+            </div>
+          )}
         </>
+      ) : feedback.status === 'UNSCORED' ? (
+        <div className="p-3.5 bg-slate-950/80 border border-slate-700 rounded-2xl text-caption text-slate-200">
+          The engine can&apos;t compare moves here. A forced mate is on the board.
+        </div>
       ) : (
         /* IDLE State: Unified Puzzle-Solving Prompt across all five entry points */
         <div className="flex items-center space-x-3 p-3 bg-slate-950/60 border border-slate-800/80 rounded-xl text-slate-400">
           <HelpCircle className="w-4 h-4 text-slate-400 shrink-0" />
           <div>
             <p className="text-caption">
-              {isLongDecision
-                ? `Find ${promptColor} best move. Can you improve upon your game decision under timing pressure?`
-                : isSimilarPosition
-                ? `Find ${promptColor} best move or an acceptable alternative from this matching pawn structure.`
-                : isSuppliedPosition
-                ? `Find ${promptColor} best move in this position.`
-                : `Find ${promptColor} best move or an acceptable alternative to fix your opening habit.`}
+              {`Find ${promptColor} ${puzzle.prompt ?? 'best move or an acceptable alternative to fix your opening habit.'}`}
             </p>
-            <p className="text-caption text-slate-500 mt-0.5">One move completes this puzzle.</p>
           </div>
         </div>
       ))}
@@ -880,8 +690,10 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
         <LineExplorationWorkbench
           explorationDecisionMove={explorationDecisionMove}
           onExitExploration={onExitExploration}
-          onEnterBlindfold={onEnterBlindfold}
+          isBlindfoldActive={isBlindfoldActive}
+          onToggleBlindfold={onToggleBlindfold}
           isBlindfoldEntryDisabled={isBlindfoldEntryDisabled}
+          onRetryContinuation={onRetryContinuation}
           explorationPlayMode={explorationPlayMode}
           onExplorationPlayModeChange={onExplorationPlayModeChange}
           activeColorToMove={activeColorToMove}
@@ -913,7 +725,7 @@ export const PuzzleFeedbackPanel: React.FC<PuzzleFeedbackPanelProps> = ({
         />
       )}
 
-      {attemptCountState.status !== 'hidden' && weaknessBacked && (
+      {attemptCountState.status !== 'hidden' && (
         <section aria-label="Your puzzle attempts" aria-live="polite" className="rounded-xl border border-slate-700 bg-slate-950 p-3 text-body">
           {attemptCountState.status === 'loaded' ? (
             <div className="flex flex-wrap gap-x-6 gap-y-1 font-semibold">

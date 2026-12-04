@@ -9,17 +9,6 @@ import * as api from '../services/api';
 import { Puzzle } from '@/types/puzzle';
 import { activeTabStore } from '../utils/browserStores';
 
-/** Minimal required settings props for direct PuzzleFeedbackPanel renders in tests. */
-const defaultSettingsProps = {
-  puzzleColorFilter: 'BOTH' as const,
-  onColorFilterChange: vi.fn(),
-  showPuzzleSettings: false,
-  onTogglePuzzleSettings: vi.fn(),
-  minMistakeCount: 3,
-  onMinMistakeCountChange: vi.fn(),
-  onApplySettings: vi.fn(),
-};
-
 // Mock react-chessboard
 vi.mock('react-chessboard', () => ({
   Chessboard: () => <div data-testid="mock-chessboard" />,
@@ -208,7 +197,6 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
 
     render(
       <PuzzleFeedbackPanel
-        {...defaultSettingsProps}
         puzzle={testPuzzle}
         feedback={feedbackState}
         onNextPuzzle={vi.fn()}
@@ -254,7 +242,6 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
 
     render(
       <PuzzleFeedbackPanel
-        {...defaultSettingsProps}
         puzzle={puzzleWithQh4Best}
         feedback={feedbackState}
         onNextPuzzle={vi.fn()}
@@ -338,24 +325,24 @@ describe('Issues 1 to 8 Frontend Regression Tests', () => {
     });
 
     // 1. Click Prev Puzzle on Puzzle 1 -> should wrap around to Puzzle 7
-    const prevBtn = screen.getByTitle('Previous Puzzle');
+    const prevBtn = () => screen.getByTitle('Previous Puzzle');
     await act(async () => {
-      fireEvent.click(prevBtn);
+      fireEvent.click(prevBtn());
     });
 
     expect(screen.getByText('Puzzle 7')).toBeInTheDocument();
 
     // 2. Click Prev Puzzle on Puzzle 7 -> should move backwards to Puzzle 6
     await act(async () => {
-      fireEvent.click(prevBtn);
+      fireEvent.click(prevBtn());
     });
 
     expect(screen.getByText('Puzzle 6')).toBeInTheDocument();
 
     // 3. Click Next Puzzle on Puzzle 6 -> should move forward to Puzzle 7
-    const nextBtn = screen.getByTitle('Next Puzzle');
+    const nextBtn = () => screen.getByTitle('Next Puzzle');
     await act(async () => {
-      fireEvent.click(nextBtn);
+      fireEvent.click(nextBtn());
     });
 
     expect(screen.getByText('Puzzle 7')).toBeInTheDocument();

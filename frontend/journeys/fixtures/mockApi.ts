@@ -453,9 +453,9 @@ export async function setupJourneyApiMocks(
     return true;
   };
 
-  const attemptCounts: Record<string, { solvedCount: number; failedCount: number }> = Object.fromEntries(
-    Object.entries(attemptCountsByPuzzle).map(([id, c]) => [id, { ...c }])
-  );
+  const attemptCounts: Record<string, { solvedCount: number; failedCount: number; bestSolvedMs?: number | null; lastSolvedMs?: number | null }> =
+    Object.fromEntries(Object.entries(attemptCountsByPuzzle).map(([id, c]) => [id, { ...c }]));
+  const storedAttempts = new Set<string>();
   const countsFor = (id: string) => (attemptCounts[id] ??= { solvedCount: 0, failedCount: 0 });
 
   await page.route('**/api/me', async (route) => {
@@ -777,21 +777,42 @@ export async function setupJourneyApiMocks(
     });
   });
 
-  await page.route('**/api/puzzles/*/attempt-count*', async (route) => {
+  // By position id, or by FEN for a position with no stored row. Counts come from the attempts alone.
+  await page.route(/\/api\/puzzles\/([^/?]+\/)?attempt-count(\?.*)?$/, async (route) => {
     if (await applyRouteFault(route, currentRouteFaults.attemptCount)) return;
-    const puzzleId = decodeURIComponent(new URL(route.request().url()).pathname.split('/').slice(-2)[0]);
+    const url = new URL(route.request().url());
+    const segments = url.pathname.split('/');
+    const id = url.searchParams.get('fen') ?? decodeURIComponent(segments[segments.length - 2]);
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(countsFor(puzzleId)),
+      body: JSON.stringify({ bestSolvedMs: null, lastSolvedMs: null, ...countsFor(id) }),
     });
   });
 
   await page.route('**/api/puzzles/attempt', async (route) => {
+    const data = route.request().postDataJSON() as {
+      attemptId: string; positionId?: string; fen?: string; solved: boolean; outcome: string; elapsedMs?: number;
+    };
+    const solved = data.solved && data.outcome === 'SUBMITTED';
+    // An attempt id is stored once, however often it is sent.
+    if (!storedAttempts.has(data.attemptId)) {
+      storedAttempts.add(data.attemptId);
+      const counts = countsFor(data.positionId ?? data.fen ?? '');
+      if (solved) {
+        counts.solvedCount += 1;
+        if (data.elapsedMs !== undefined) {
+          counts.lastSolvedMs = data.elapsedMs;
+          counts.bestSolvedMs = Math.min(counts.bestSolvedMs ?? data.elapsedMs, data.elapsedMs);
+        }
+      } else if (data.outcome !== 'CANCELLED') {
+        counts.failedCount += 1;
+      }
+    }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ success: true }),
+      body: JSON.stringify({ ...data, solved, recordedAt: '2026-12-04T00:00:00Z' }),
     });
   });
 
@@ -799,14 +820,7 @@ export async function setupJourneyApiMocks(
     if (await applyRouteFault(route, currentRouteFaults.puzzleEvents)) return;
     let submissionId: string | undefined;
     try {
-      const data = route.request().postDataJSON() as { submissionId?: string; eventType?: string; positionId?: string };
-      submissionId = data?.submissionId;
-      const counts = countsFor(data?.positionId ?? '');
-      if (data?.eventType === 'SOLVED') {
-        counts.solvedCount += 1;
-      } else if (data?.eventType === 'FAILED') {
-        counts.failedCount += 1;
-      }
+      submissionId = (route.request().postDataJSON() as { submissionId?: string })?.submissionId;
     } catch {
       // ignore
     }

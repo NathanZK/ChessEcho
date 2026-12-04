@@ -6,11 +6,6 @@ import type { BlindfoldGameState } from '@/utils/blindfoldGameState';
 interface NotationExchangeUIProps {
   state: BlindfoldGameState;
   onPlayerMove: (notation: string) => void;
-  onReveal: () => void;
-  onHide?: () => void;
-  onToggleVisibility?: () => void;
-  onReset: () => void;
-  onExit?: () => void;
 }
 
 function getTerminalMessage(state: BlindfoldGameState): string | null {
@@ -25,11 +20,6 @@ function getTerminalMessage(state: BlindfoldGameState): string | null {
 export const NotationExchangeUI: React.FC<NotationExchangeUIProps> = ({
   state,
   onPlayerMove,
-  onReveal,
-  onHide,
-  onToggleVisibility,
-  onReset,
-  onExit,
 }) => {
   const [value, setValue] = useState('');
   const isInputDisabled = state.currentTurn !== 'PLAYER' || state.isLoading || Boolean(state.isTerminal);
@@ -39,17 +29,6 @@ export const NotationExchangeUI: React.FC<NotationExchangeUIProps> = ({
     if (isInputDisabled) return;
     onPlayerMove(value);
     setValue('');
-  };
-
-  const handleToggleVisibility = () => {
-    if (state.isVisible) {
-      if (onHide) onHide();
-      else if (onToggleVisibility) onToggleVisibility();
-      else onReveal();
-    } else {
-      if (onReveal) onReveal();
-      else if (onToggleVisibility) onToggleVisibility();
-    }
   };
 
   const terminalMessage = getTerminalMessage(state);
@@ -88,7 +67,11 @@ export const NotationExchangeUI: React.FC<NotationExchangeUIProps> = ({
           Send
         </button>
       </form>
-      {state.notationError && <p className="mt-2 text-caption text-rose-400">{state.notationError}</p>}
+      {state.notationError && (
+        <p className="mt-2 text-caption text-rose-400">
+          {state.notationError.startsWith('Illegal move') ? 'Illegal move. Check your visualization.' : state.notationError}
+        </p>
+      )}
       {state.lastChessEchoMove?.san && (
         <div
           data-testid="blindfold-computer-reply-text"
@@ -122,18 +105,6 @@ export const NotationExchangeUI: React.FC<NotationExchangeUIProps> = ({
         {state.moveHistory.length === 0 ? 'No moves entered yet.' : state.moveHistory.map((move, index) => (
           <span key={`${move.timestamp}-${index}`} className="mr-2">{move.san}</span>
         ))}
-      </div>
-      <div className="mt-3 flex gap-2">
-        <button
-          type="button"
-          onClick={handleToggleVisibility}
-          aria-label={state.isVisible ? 'Hide board' : 'Reveal board'}
-          className="rounded-lg border border-amber-700/60 px-3 py-2 text-caption font-bold text-amber-300"
-        >
-          {state.isVisible ? 'Hide board' : 'Reveal board'}
-        </button>
-        <button type="button" onClick={onReset} className="rounded-lg border border-slate-700 px-3 py-2 text-caption font-bold text-slate-300">Reset</button>
-        {onExit && <button type="button" onClick={onExit} className="ml-auto rounded-lg border border-slate-700 px-3 py-2 text-caption font-bold text-slate-400">Exit</button>}
       </div>
     </section>
   );

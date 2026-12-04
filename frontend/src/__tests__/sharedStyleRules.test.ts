@@ -43,7 +43,7 @@ const TS_RULES = new Set(['severity name', 'source branch']);
 // Where the page width may be set: the one shared container.
 const WIDTH_ALLOWED_IN = new Set(['app/page.tsx', 'components/PageContainer.tsx']);
 // Where the board and the card markup may be written: the shared board card and the practice board.
-const CARD_ALLOWED_IN = new Set(['components/BoardCard.tsx', 'components/ChessBoardArea.tsx', 'components/BlindfoldBoardWrapper.tsx', 'components/ChessBoardView.tsx', 'components/PositionInput.tsx']);
+const CARD_ALLOWED_IN = new Set(['components/BoardCard.tsx', 'components/ChessBoardArea.tsx', 'components/ChessBoardView.tsx', 'components/PositionInput.tsx']);
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

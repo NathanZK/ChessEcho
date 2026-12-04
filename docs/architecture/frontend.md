@@ -73,7 +73,7 @@ Browser storage is display and recovery context, not proof of identity:
 | Active tab and URL hash | Restore and navigate among the home views. | Client display state. |
 | Username and selected account summary | Reopen a guest selection or show a previously selected connected account. | The server session and `GET /api/accounts` determine authenticated identity and valid account selection. |
 | Active import job snapshot | Restore job progress after a page/tab revisit. | `GET /api/jobs/{id}` supplies current status and is rechecked by the server. |
-| Puzzle ID and puzzle filters | Restore the selected practice item and user-facing search preferences. | The puzzle response and current in-memory interaction determine the rendered board; persisted values do not grant access. |
+| Puzzle ID | Restore the selected practice item. | The puzzle response and current in-memory interaction determine the rendered board; persisted values do not grant access. |
 | Session user marker | Detect a changed authenticated owner and clear account-scoped browser context. | The user ID from `GET /api/me`; the marker itself is not authentication. |
 
 When bootstrap identifies a different authenticated user, or returns
@@ -173,8 +173,8 @@ under the filters gives each speed's cut-offs from `utils/severityNames.ts`.
 Decisions are shown in the server's order as shared `BoardCard`s with the clock
 time, band, opponent, date, "View game", "Find similar positions" and
 "Practice this decision". Long decision time is not presented as move quality.
-"Practice this decision" opens a timed (Stopwatch) practice from the returned
-pre-move FEN; the historical move is not used as an answer. Returning from
+"Practice this decision" opens practice from the returned pre-move FEN; the
+historical move is not used as an answer. Returning from
 practice or Similar Positions keeps the filters, rows and `<main>` scroll
 offset, because the view stays mounted (`useKeptList`).
 
@@ -261,158 +261,109 @@ its SAN history and PGN starting FEN into the board, including for PGNs that
 start from a custom setup. Multiple games and variations are rejected rather
 than silently choosing a different line.
 
-`Home` uses context-aware position records with `source: 'puzzle' | 'weakness' | 'long-decision' | 'similar' | 'supplied'` to enter the shared Practice Puzzles and Line Exploration board shell without parallel workspace components. During non-puzzle exploration sessions, the feedback panel renders context-tailored headers and metadata:
-- **Weakness Library (`weakness`):** Target Opening Weakness title, mistake rate, times reached, and attempt counters.
-- **Decision Timing (`long-decision`):** Time control badge, played move, duration, critical/significant severity pill, and continuation preview card (orientation, played move, duration, baseline evaluation, with `Continue Exploration →` and `Exit` actions).
-- **Similar Positions (`similar`):** Similarity score percentage and match rank badge with orientation.
-- **Supplied Position (`supplied`):** Supplied Position badge, side-to-move orientation, and baseline evaluation.
+### One practice view
 
-Truthful statistics gating (`isWeaknessBacked`) guarantees that historical mistake rate and times reached badges are rendered exclusively when backed by actual account evidence (`weakness` or `puzzle`). They are omitted for Decision Timing occurrences, Similar Positions results, and supplied positions (preventing synthetic `0.0%` rates or `0 games`).
+Every entry (Practice Puzzles, Exact-Position Analysis, the Weakness Library,
+Decision Timing, Similar Positions, Explore a position and My Games) opens the
+same view with the same actions. `PracticePuzzlesView` owns the queue and which
+position is open; each open position is its own `PracticeSession`, keyed anew
+every time it is opened. A session that is off screen renders nothing but keeps
+its state (board history, exploration, blindfold, clock), so there is no
+snapshot to capture or restore.
 
-Return navigation captures any originating `TabType` (`weaknesses`, `long-decisions`, `similar-positions`, `import`, or `puzzles`). When exiting practice or exploration, the user is restored to the exact originating tab with search queries, filters, scroll positions, and selected occurrences preserved without redundant API refetches. If no return snapshot is active, exit safely transitions to the idle Practice Puzzles view.
+The view never branches on where a position came from. It reads data on the
+position: `positionId` when there is a stored row (otherwise the position is
+identified by FEN and colour), `typedIn` (no timer, no scheduling), and the
+extras to show beside the common actions (`longDecisionContext`, `gameUrls`,
+`movesPlayed`, `eyebrow`, `prompt`). Recurrence statistics appear only when the
+position has recurrence evidence (`isWeaknessBacked`).
+
+Practice another page started has one way back, "Back to" plus that page's
+header name (`utils/tabNames.ts`). Starting it adds one history entry, and the
+button is the browser's own Back. "Find similar positions" sets the session
+aside; going back to its history entry brings it back. Choosing a header tab
+ends the practice. A dialog owns one history entry, so Back closes it: Explore a
+position through `useDialogHistory`, the Library's variations dialog through its
+own entry.
 
 ```mermaid
 %%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false, "diagramPadding": 120}}}%%
 flowchart TB
   load["GET /api/puzzles"] --> board["ChessBoardArea"]
-  board -->|"first puzzle move"| local["Local validation<br/>+ feedback"]
-  board -->|"authenticated solved/failed result"| events["POST /api/puzzles/events<br/>(user/account history)"]
-  timer["Local stopwatch/<br/>countdown"] --> attempt["POST /api/puzzles/<br/>attempt"]
-  account["Authenticated<br/>accountId"] --> events
-  account --> attempt
-  guest["Guest"] -->|"no accountId"| attempt
+  board -->|"answer"| attempt["POST /api/puzzles/<br/>attempt"]
+  attempt -->|"then, stored position"| events["POST /api/puzzles/<br/>events"]
+  attempt --> counts["GET .../attempt-count<br/>(by id or FEN)"]
+  board -->|"after an acceptable move"| line["GET /api/puzzles/<br/>continuation"]
 ```
 
-Once filters and session state are ready, `Home` loads the first ten puzzles
-with `GET /api/puzzles`, using the connected account UUID or guest username.
-Filter changes start a new request generation. The selected puzzle ID and
-filters are browser preferences; puzzle pages are fetched from the API. Near
-the end of the current list, a next-page prefetch appends only unseen puzzle
-IDs. A stale response cannot change the current board or loading state.
+The first ten puzzles come from `GET /api/puzzles`, using the connected account
+UUID or guest username; near the end of the list the next page is appended. A
+stale response cannot change the current board or loading state. The view shows
+loading, retryable load failure and an empty result separately.
 
-The practice view shows loading, retryable load failure, or an empty result
-separately. `ChessBoardArea` validates the initial practice move locally from
-the returned FEN, target move, acceptable moves, and historical moves; the
-first submitted move does not require remote evaluation. `Home` derives feedback and
-evaluation display from that response data. Undo, redo, reset, sound, and
-blindfold board state are frontend interactions.
+A move at the starting position is judged from the stored target and acceptable
+moves; later moves of a forcing line, and positions with no target, are judged
+by `GET /api/puzzles/evaluate-move`. After each acceptable move the continuation
+for the new position is read: while the line still forces the user to move, only
+the reply is played and a counter shows the moves left. An evaluation with no
+score for the move (a forced mate on the board) is not scored or recorded. Once
+solved the board is locked until Line Exploration or blindfold.
 
-Blindfold training continues from the puzzle being studied.
-`PuzzleFeedbackPanel` offers "Train Blindfold" next to the exploration
-actions on the solved, wrong-move, and historical-mistake cards, and in the
-Line Exploration header. A fresh puzzle shows no entry. Entry is disabled while
-a move evaluation or ChessProbe continuation is pending. The session
-(`useBlindfoldSession`) starts from the current board FEN, and the side to move
-plays first. ChessProbe replies come from `GET /api/puzzles/continuation` in
-`ENGINE` mode. The puzzle layout stays in place: `ChessBoardArea` stays mounted
-but hidden, and `BlindfoldBoardWrapper` occupies the same board column. It uses
-the shared presentation from `boardPresentation.ts` and the puzzle board's
-orientation. `NotationExchangeUI` replaces the feedback panel until Exit, which
-restores the previous puzzle and exploration state.
+Blindfold ("Train Blindfold" / "Reveal board") empties the board of pieces and
+nothing else. `NotationExchangeUI` is a card beside the panel; its moves and
+ChessProbe's replies (`useBlindfoldSession`) are written into the board's
+history, which Previous / Next Move step through.
 
-For authenticated users with a resolved selected account, `usePuzzleAttemptCount`
-records `SOLVED` and `FAILED` initial answers through `POST /api/puzzles/events`.
-Each answer carries its original account/position/color, canonical SAN, and a
-fresh submission UUID independent of timing IDs. `PuzzleFeedbackPanel` displays
-"Failed" and "Solved" counts before and after answers, separately from source-game statistics.
-The hook reads the authoritative `{ solvedCount, failedCount }` pair through
-`GET /api/puzzles/{positionId}/attempt-count`; it never fabricates zero on failure.
-Activating a puzzle, timers, hints, reset/undo/redo alone, and continuation moves
-do not create an answer. A new initial answer after reset/undo does.
+### Attempts and counts
 
-Identified writes return a `202` receipt; manual retries reuse the immutable
-payload and UUID. Network/5xx failures show uncertainty and offer retry; terminal
-4xx rejection does not. Multiple pending answers remain separate across puzzle
-and account navigation, hidden outside their original context, and are cleared
-on logout/user change. They are not persisted across browser reload. Read
-generations suppress stale responses; replacement-account puzzle loads gate
-initial answers until provenance matches. Guests and unresolved identities omit
-the personal counts without changing guest practice. See
-[`PuzzleAttemptCountFlow.test.tsx`](../../frontend/src/__tests__/PuzzleAttemptCountFlow.test.tsx)
-and [`PuzzleAttemptCount.test.tsx`](../../frontend/src/__tests__/PuzzleAttemptCount.test.tsx).
-The endpoint is described in
-[`API_CONTRACT.md`](../../API_CONTRACT.md), with implementation in the
-[controller route](../../backend/src/main/kotlin/com/chessprobe/controller/PuzzleEventController.kt)
-and [request DTO](../../backend/src/main/kotlin/com/chessprobe/dto/PuzzleEventRequest.kt).
+`usePuzzleAttemptCount` sends every answer (a solve, a miss, a countdown
+expiry) as one `POST /api/puzzles/attempt` with a fresh attempt UUID, whether it
+was solved, and the timer mode and elapsed time. A solve after Hint or after
+"Time's up" is not solved; a move after "Time's up" is sent as `CANCELLED`, so
+Failed rises once. For a stored, weakness-backed position the scheduling event
+(`POST /api/puzzles/events`) follows. A retry resends only what was not stored;
+network and 5xx failures are retryable, 4xx are not. "Failed", "Solved" and the
+best time come from the recorded attempts: read once when the position opens,
+advanced by each stored attempt, then re-read and merged so nothing is counted
+twice. Guests and signed-in users with no connected account record nothing
+(typed-in positions need no account).
 
-Timed practice uses local stopwatch/countdown state and submits
-`POST /api/puzzles/attempt` with attempt/puzzle IDs, mode, elapsed time,
-outcome, optional allowed time, and optional account ID. The backend responds
-with a receipt; the page does not render the receipt, only a separate failure
-notice when the request fails. Authenticated attempts include the selected
-account ID; guest attempts omit it. This route is documented in
-[`API_CONTRACT.md`](../../API_CONTRACT.md); its
-[route](../../backend/src/main/kotlin/com/chessprobe/controller/PuzzleController.kt)
-and [request/response DTO](../../backend/src/main/kotlin/com/chessprobe/dto/TrainingAttemptRequest.kt)
-define the boundary.
+### Timed training
 
-`StopwatchTimer` and `CountdownTimer` generate UUIDs with
-`crypto.randomUUID()` (HTTPS or localhost). The production API client sends the
-current attempt ID unchanged, matching the backend's UUID request field.
-The routed UI shows its generic timing-submission error on a rejected request;
-it does not use the response ID for correlation.
+The stopwatch is on by default except for a typed-in position; Countdown allows
+15 to 120 seconds. `usePracticeTimer` pauses the clock while a move is
+evaluated or a reply loads, while the browser tab is hidden and while the
+position is off screen, and stops it at the solve. The panel shows "Solved in …"
+and, once solved more than once, the best time. `move.wav` plays when a clock
+starts and `completion.wav` at Countdown expiry, subject to the global mute.
 
-Timed Training uses the existing sound service: `move.wav` plays once when
-Stopwatch or Countdown starts, and `completion.wav` plays once at Countdown
-expiry. Enabling/switching mode, activating a new puzzle, or changing Countdown
-duration starts an attempt. Canceled pending starts are silent; routine ticks,
-rerenders, and repeated expiry observations do not replay cues. The existing
-persisted global mute preference applies at each transition; unmuting does not
-replay suppressed cues. Browser playback failure does not interrupt timing or
-telemetry. Audio supplements the unchanged timer badge and "Time's up" text.
-[`TimerSoundIntegration.test.tsx`](../../frontend/src/__tests__/TimerSoundIntegration.test.tsx)
-exercises these transitions through the production page and real sound service.
+### Line exploration
 
-Line exploration has three frontend modes:
+Line exploration has three modes:
 
 ```mermaid
 %%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false}}}%%
 flowchart TB
   explore["Exploration position"] -->|"ChessProbe or Challenge"| continuation["GET /api/puzzles/<br/>continuation"]
-  continuation --> candidates["Candidate list<br/>+ provider"]
+  continuation --> candidates["Candidate list<br/>(moves in SAN)"]
   candidates --> board["Local candidate selection<br/>and board update"]
-  explore -->|"exploration move<br/>(all modes)"| evaluate["GET /api/puzzles/<br/>evaluate-move"]
-  evaluate --> outcome["Acceptable move, feedback,<br/>or evaluation error"]
-  bothSides["Both Sides"] -->|"no automatic<br/>continuation"| explore
+  explore -->|"user moves"| evaluate["GET /api/puzzles/<br/>evaluate-move"]
+  evaluate --> outcome["Best, or good with<br/>pawn loss"]
 ```
 
-- **ChessProbe** is the mode exploration starts in when the entry point names
-  none (e.g. "Continue Exploration" / "Explore this decision"). It requests
-  candidates from `GET /api/puzzles/continuation` only when the opponent is to
-  move, on entry and after each user move; the frontend selects a candidate and
-  applies the move to its board state. User exploration moves are evaluated
-  through `GET /api/puzzles/evaluate-move`. A reply that lands after a switch to
-  another mode is discarded.
-- **Both Sides** keeps both players' moves local and does not request an
-  automatic continuation, but evaluates moves through the same evaluation
-  endpoint.
-- **Challenge** requests engine candidates from the same continuation endpoint
-  and evaluates submitted legal moves through `GET /api/puzzles/evaluate-move`.
+- **vs ChessProbe** is the mode exploration starts in. ChessProbe replies when
+  the opponent is to move (after "Explore this decision" the reply is played a
+  moment later, so the move explored is seen first); alternatives can be picked,
+  and only that move is played. A failed reply offers Retry. Previous / Next Move step over the reply
+  together with the user's move.
+- **Play Both Sides** requests no reply. The opponent's side must still find a
+  strong move.
+- **Challenge Mode** asks for up to three strong candidates, one box each, and
+  evaluates them; moves stepped on the board are not judged.
 
-The page selects from the returned candidates. The continuation service
-caches responses, and
-`usePuzzleContinuation` ignores a completion for an older FEN. Successful move
-evaluations are cached by FEN and move; `ChessBoardArea` ignores a completion
-after the board has moved or reset.
-If its evaluation returns no result, it reverts the move and shows an
-evaluation-failed message. In user move evaluation across all exploration modes,
-the best move is classified by `moveSan === res.bestMove` independently from centipawn loss,
-and acceptable alternative moves display calculated pawn loss while naming the engine's best move.
-When user-supplied positions are explored, initial moves evaluate dynamically against Stockfish:
-acceptable moves set `targetMove` and acceptable candidates on the active puzzle, while inaccurate moves
-(loss > 0.80 pawns) or errors roll back the board. During active Line Exploration, the root dynamic feedback
-card is unmounted so continuation feedback does not compete with puzzle-level feedback.
-Challenge move legality and branch visualization are
-local; evaluation is server-backed. Challenge candidate submission reports a
-failed per-move evaluation when no result is returned. In the separate
-calculation-input branch, a null result currently falls through to the
-"Not strong enough (loses 0.00)" message rather than a distinct request-failure
-message.
-
-All training attempts use `services/api.ts` for the active
-`POST /api/puzzles/attempt` flow. The home
-route does not fetch historical games from ChessProbe; weakness cards use
-returned game URLs for external links.
+Every legal move on the user's own side is played and shows its loss. The
+engine's coordinate moves are converted to SAN in `fetchPuzzleContinuation`.
+`usePuzzleContinuation` and `useForcingLine` ignore answers for an older FEN.
 
 Representative tests:
 [`SessionBootstrap.test.tsx`](../../frontend/src/__tests__/SessionBootstrap.test.tsx),

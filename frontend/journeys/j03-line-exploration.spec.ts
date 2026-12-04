@@ -95,7 +95,6 @@ async function solveAndExplore(page: Page, mode: 'vs ChessProbe' | 'Play Both Si
 
 test.describe('Journey J03: line exploration and the shared practice view', () => {
   test('step 1: a one-move puzzle shows "1 move left" before the first move', async ({ page }) => {
-    test.fail(true, 'Not built: moves-left counter (F23)');
     await openPuzzle(page, exploreMocks());
     await expect(page.getByText(/^1 move left$/)).toBeVisible();
     await playSanMove(page, F0, 'd4');
@@ -103,7 +102,6 @@ test.describe('Journey J03: line exploration and the shared practice view', () =
   });
 
   test('step 1: a three-move forcing puzzle counts down as the user plays every move', async ({ page }) => {
-    test.fail(true, 'Not built: moves-left counter (F23)');
     await openPuzzle(page, exploreMocks({ continuationByFen: THREE_MOVE_SCRIPTS }));
 
     await expect(page.getByText(/^3 moves left$/)).toBeVisible();
@@ -122,7 +120,6 @@ test.describe('Journey J03: line exploration and the shared practice view', () =
   });
 
   test('step 1: after a different acceptable move the counter is recomputed from a fresh continuation', async ({ page }) => {
-    test.fail(true, 'Not built: moves-left counter (F23)');
     await openPuzzle(page, exploreMocks({ continuationByFen: THREE_MOVE_SCRIPTS, extraBestMoves: ['Bc4', 'c3'] }));
     await expect(page.getByText(/^3 moves left$/)).toBeVisible();
 
@@ -145,7 +142,6 @@ test.describe('Journey J03: line exploration and the shared practice view', () =
   });
 
   test('step 2: playing the game move offers "Try again" and "Explore this decision"', async ({ page }) => {
-    test.fail(true, 'Not built: agreed J03 line exploration changes (flowchart 2.3)');
     await openPuzzle(page, exploreMocks({ continuationByFen: THREE_MOVE_SCRIPTS }));
 
     await playSanMove(page, F0, 'h4');
@@ -162,7 +158,6 @@ test.describe('Journey J03: line exploration and the shared practice view', () =
   });
 
   test('steps 3–6: vs ChessProbe shows replies and alternatives in SAN, and the user plays forcing lines', async ({ page }) => {
-    test.fail(true, 'Not built: agreed J03 line exploration changes (flowchart 2.3)');
     await openPuzzle(page, exploreMocks());
     await solveAndExplore(page, 'vs ChessProbe');
 
@@ -193,7 +188,6 @@ test.describe('Journey J03: line exploration and the shared practice view', () =
   });
 
   test('step 5: move feedback names the best move, or the loss for any other move, and the bar follows', async ({ page }) => {
-    test.fail(true, 'Not built: agreed J03 line exploration changes (flowchart 2.3)');
     await openPuzzle(page, exploreMocks());
     await solveAndExplore(page, 'Play Both Sides');
     await expect(board(page)).toHaveAttribute('data-board-fen', F2);
@@ -220,7 +214,6 @@ test.describe('Journey J03: line exploration and the shared practice view', () =
   });
 
   test("step 7: Hint is enabled on the user's turn in exploration and highlights the best move's piece", async ({ page }) => {
-    test.fail(true, 'Not built: Hint on the user\'s turn in exploration (F21)');
     await openPuzzle(page, exploreMocks());
     await solveAndExplore(page, 'vs ChessProbe');
     await expect(board(page)).toHaveAttribute('data-board-fen', F2);
@@ -235,7 +228,10 @@ test.describe('Journey J03: line exploration and the shared practice view', () =
   });
 
   test('step 8: Challenge Mode asks for N candidates, one input at a time, and Finish returns to the solved puzzle', async ({ page }) => {
-    test.fail(true, 'Not built: Challenge Mode one input at a time (F19)');
+    // ChessProbe picks among close replies at random; the script below assumes its best one.
+    await page.addInitScript(() => {
+      Math.random = () => 0;
+    });
     await openPuzzle(
       page,
       exploreMocks({
@@ -288,7 +284,6 @@ test.describe('Journey J03: line exploration and the shared practice view', () =
   });
 
   test('steps 9–10: switching modes keeps the position; Previous / Next Move step over the reply pair', async ({ page }) => {
-    test.fail(true, 'Not built: paired Previous / Next Move in vs ChessProbe (F17)');
     await openPuzzle(page, exploreMocks());
     await solveAndExplore(page, 'vs ChessProbe');
     await expect(board(page)).toHaveAttribute('data-board-fen', F2);
@@ -319,7 +314,6 @@ test.describe('Journey J03: line exploration and the shared practice view', () =
   });
 
   test('step 11: no Puzzle Settings; Timed Training sits directly below the opening heading', async ({ page }) => {
-    test.fail(true, 'Not built: practice panel layout without Puzzle Settings (F22)');
     await openPuzzle(page, exploreMocks());
 
     await expect(page.getByText('Puzzle Settings')).toHaveCount(0);
@@ -339,7 +333,6 @@ test.describe('Journey J03: line exploration and the shared practice view', () =
   });
 
   test('step 11: Stopwatch counts up, freezes at the solve time, records it, and stays frozen in exploration', async ({ page }) => {
-    test.fail(true, 'Not built: Timed Training stopwatch and recording (flowchart 2.3)');
     await page.clock.install();
     await openPuzzle(page, exploreMocks());
     const attempts: Array<Record<string, unknown>> = [];
@@ -367,7 +360,6 @@ test.describe('Journey J03: line exploration and the shared practice view', () =
   });
 
   test('step 11: Countdown shows "Time\'s up" at zero, records an expired attempt, and a later solve is untimed', async ({ page }) => {
-    test.fail(true, 'Not built: Timed Training countdown and recording (flowchart 2.3)');
     await page.clock.install();
     await openPuzzle(page, exploreMocks());
     const outcomes: unknown[] = [];
@@ -391,7 +383,6 @@ test.describe('Journey J03: line exploration and the shared practice view', () =
   });
 
   test('step 12: blindfold hides only the pieces, and "Reveal board" leaves it', async ({ page }) => {
-    test.fail(true, 'Not built: blindfold hides only the pieces, with "Reveal board" (F20)');
     await openPuzzle(page, exploreMocks());
     await playSanMove(page, F0, 'd4');
     await expect(board(page)).toHaveAttribute('data-feedback-status', 'CORRECT');
@@ -436,7 +427,7 @@ test.describe('Journey J03: line exploration and the shared practice view', () =
     await openPuzzle(page, exploreMocks());
     await solveAndExplore(page, 'vs ChessProbe');
 
-    await page.getByRole('button', { name: /^Exit$/ }).first().click();
+    await page.getByRole('button', { name: /^Exit Exploration$/ }).first().click();
     await expect(board(page)).toHaveAttribute('data-feedback-status', 'CORRECT');
     await expect(page.getByRole('button', { name: /Continue Exploration →/i })).toBeVisible();
 
@@ -484,7 +475,6 @@ const GUEST_USERNAME = 'guestplayer';
 
 test.describe('Journey J03: counter in Play Both Sides', () => {
   test('the counter counts both colours\' moves in Play Both Sides', async ({ page }) => {
-    test.fail(true, 'Not built: moves-left counter (F23)');
     const afterNxd4 = fenAfter('d4', 'exd4', 'Nxd4');
     await openPuzzle(
       page,
@@ -654,7 +644,6 @@ test.describe('Journey J03: loading, empty, and error states', () => {
 
   // AGREED, NOT BUILT YET: today a failed ChessProbe reply shows nothing; the agreed behavior is a message with Retry.
   test('vs ChessProbe: a failed reply says so and offers Retry', async ({ page }) => {
-    test.fail(true, 'Not built: vs ChessProbe reply error with Retry (F25)');
     await openPuzzle(page, exploreMocks());
     await playSanMove(page, F0, 'd4');
     await expect(board(page)).toHaveAttribute('data-feedback-status', 'CORRECT');
@@ -676,7 +665,6 @@ test.describe('Journey J03: loading, empty, and error states', () => {
   // AGREED, NOT BUILT YET: today the panel reads "Find up to 0 strong candidate moves." (finding F24); the agreed behavior is the
   // existing "No strong candidates found for this position." message.
   test('Challenge Mode: no strong candidates says so', async ({ page }) => {
-    test.fail(true, 'Not built: Challenge Mode empty message (F24)');
     await openPuzzle(
       page,
       exploreMocks({
@@ -701,7 +689,6 @@ test.describe('Journey J03: loading, empty, and error states', () => {
   // AGREED, NOT BUILT YET: today a failed candidate request is swallowed (fetchPuzzleContinuation returns null), so nothing
   // is shown; the agreed behavior is to show the existing "Failed to load candidates." message.
   test('Challenge Mode: candidates that fail to load say so', async ({ page }) => {
-    test.fail(true, 'Not built: Challenge Mode load error (F25)');
     await openPuzzle(page, exploreMocks({ continuationFault: { fault: 'server_error_500' } }));
     await solveAndExplore(page, 'Challenge Mode');
     await expect(page.getByText('Failed to load candidates.')).toBeVisible();
@@ -727,7 +714,6 @@ test.describe('Journey J03: guest', () => {
   });
 
   test('a guest\'s timed solve is not recorded and says an account is needed', async ({ page }) => {
-    test.fail(true, 'Not built: Timed Training recording for guests (flowchart 2.3)');
     await setupJourneyApiMocks(page, exploreMocks({ authenticated: false }));
     await page.goto('/#puzzles', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Stopwatch', exact: true }).click();

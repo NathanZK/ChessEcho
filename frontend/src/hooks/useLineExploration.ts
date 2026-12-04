@@ -17,11 +17,13 @@ import { errorMessageOf } from '@/utils/errorMessage';
 import { Puzzle } from '@/types/puzzle';
 import type { ChallengeSubmissionResult } from '@/components/PuzzleFeedbackPanel';
 
+const REPLY_HOLD_MS = 600;
+
 const chessEchoSelectionPolicy = createStochasticSelectionPolicy();
 const deterministicSelectionPolicy = createDeterministicSelectionPolicy();
 
 export type PuzzleFeedbackState = {
-  status: 'IDLE' | 'CORRECT' | 'HISTORICAL_MISTAKE' | 'INCORRECT' | 'EXPLORING' | 'EVALUATING' | 'EVALUATION_ERROR';
+  status: 'IDLE' | 'CORRECT' | 'HISTORICAL_MISTAKE' | 'INCORRECT' | 'EXPLORING' | 'EVALUATING' | 'EVALUATION_ERROR' | 'UNSCORED';
   lastMove?: string;
   historicalInfo?: { timesPlayed: number; averageLoss: number };
   evalLoss?: number;
@@ -77,6 +79,13 @@ export function useLineExploration({
   const [isChallengeLoading, setIsChallengeLoading] = useState<boolean>(false);
   const [pendingContinuationCandidate, setPendingContinuationCandidate] = useState<ContinuationCandidate | null>(null);
   const [requestedContinuationFen, setRequestedContinuationFen] = useState<string | undefined>(undefined);
+  // After "Explore this decision" the reply is asked for at once but played a moment later, so the move is seen first.
+  const [isReplyHeld, setIsReplyHeld] = useState<boolean>(false);
+  useEffect(() => {
+    if (!isReplyHeld) return;
+    const release = setTimeout(() => setIsReplyHeld(false), REPLY_HOLD_MS);
+    return () => clearTimeout(release);
+  }, [isReplyHeld]);
 
   const [explorationFeedbackByFen, setExplorationFeedbackByFen] = useState<Record<string, { message: string; type: 'best' | 'good' } | null>>({});
   const [lastContinuationCandidates, setLastContinuationCandidates] = useState<{
@@ -132,6 +141,7 @@ export function useLineExploration({
     requestedContinuationFen,
     currentBoardFen,
     currentEvalCp,
+    isReplyHeld,
   });
 
   if (
@@ -142,7 +152,8 @@ export function useLineExploration({
     trackedStaging.response !== continuation.response ||
     trackedStaging.requestedContinuationFen !== requestedContinuationFen ||
     trackedStaging.currentBoardFen !== currentBoardFen ||
-    trackedStaging.currentEvalCp !== currentEvalCp
+    trackedStaging.currentEvalCp !== currentEvalCp ||
+    trackedStaging.isReplyHeld !== isReplyHeld
   ) {
     setTrackedStaging({
       isExplorationActive,
@@ -153,9 +164,10 @@ export function useLineExploration({
       requestedContinuationFen,
       currentBoardFen,
       currentEvalCp,
+      isReplyHeld,
     });
 
-    if (isExplorationActive && explorationPlayMode === 'CHESSPROBE' && !continuation.loading) {
+    if (isExplorationActive && explorationPlayMode === 'CHESSPROBE' && !continuation.loading && !isReplyHeld) {
       if (
         continuation.response?.fen === requestedContinuationFen &&
         currentBoardFen === requestedContinuationFen &&
@@ -241,7 +253,10 @@ export function useLineExploration({
   };
 
   const handleExplorationPlayModeChange = (mode: ExplorationPlayMode) => {
+    // Choosing the mode already in use is not a switch: the reply and its alternatives stay.
+    if (mode === explorationPlayMode) return;
     setExplorationPlayMode(mode);
+    setIsReplyHeld(false);
     setPendingContinuationCandidate(null);
     setLastContinuationCandidates(null);
     setAlternativeContinuationToApply(null);
@@ -355,6 +370,7 @@ export function useLineExploration({
     setExplorationDecisionMove(decisionMove ?? null);
     setIsExplorationActive(true);
     setExplorationPlayMode(initialMode);
+    setIsReplyHeld(Boolean(decisionMove));
     const baselineFen = baselineFenOverride || currentBoardFen || activePuzzle?.fen || '';
     const baselineEval = baselineEvalOverride ?? currentEvalCp;
     const baselineUnknown = baselineUnknownOverride ?? isEvalUnknown;
@@ -384,6 +400,7 @@ export function useLineExploration({
   };
 
   const handleExitExploration = () => {
+    setIsReplyHeld(false);
     const decisionMove = explorationDecisionMove;
     setIsExplorationActive(false);
     setExplorationPlayMode(undefined);
@@ -411,6 +428,7 @@ export function useLineExploration({
   };
 
   const resetExploration = () => {
+    setIsReplyHeld(false);
     setPendingContinuationCandidate(null);
     setRequestedContinuationFen(undefined);
     setIsExplorationActive(false);
@@ -508,6 +526,8 @@ export function useLineExploration({
       setIsChallengeLoading(true);
       try {
         const result = await fetchPuzzleContinuation(currentBoardFen, 'ENGINE');
+        // The client answers null, rather than throwing, when the request fails.
+        if (isMounted && !result) throw new Error('Failed to load candidates.');
         if (isMounted && result && result.fen === currentBoardFen) {
           const strongCandidates = result.candidates.filter(
             (c) => (c.evalLoss ?? 0) <= STRICT_OPPONENT_EVAL_LOSS_THRESHOLD
@@ -583,6 +603,12 @@ export function useLineExploration({
     let strongCount = 0;
 
     for (const canonicalSan of uniqueMoves.keys()) {
+      // One of the engine's own strong candidates is strong; any other move is evaluated.
+      if (currentCandidates.some((candidate) => candidate.move === canonicalSan)) {
+        strongCount++;
+        moveResults.push({ san: canonicalSan, status: 'strong' });
+        continue;
+      }
       try {
         const res = await evaluateMove(currentBoardFen, canonicalSan);
         if (res && res.evalLoss !== undefined && res.evalLoss !== null) {
@@ -738,7 +764,8 @@ export function useLineExploration({
     handleUndo,
     handleRedo,
     // Challenge state & actions
-    challengeCandidates: challengeCandidatesByFen[currentBoardFen] || [],
+    // Undefined until they have loaded, so "none" and "not yet" read differently.
+    challengeCandidates: challengeCandidatesByFen[currentBoardFen],
     challengeSubmission,
     challengeInput: challengeInputByFen[currentBoardFen] || '',
     onChallengeInputChange: (v: string) =>

@@ -196,10 +196,21 @@ async function playFrom(page: Page, pool: string[]) {
   await area.locator(`[data-square="${move.to}"]`).click();
 }
 
-/** Every way back is a single "Back to ..." button; nothing else leaves the practice view. */
-function expectOneWayBack(ways: string[], stage: string, opensFromAnotherPage: boolean) {
-  expect.soft(ways.filter((name) => name.startsWith('Back to')), `${stage}: "Back to ..." only when another page opened practice`).toHaveLength(opensFromAnotherPage ? 1 : 0);
-  expect.soft(ways.filter((name) => !name.startsWith('Back to')), `${stage}: no other way back`).toEqual([]);
+// The header name of the page each entry opens practice from (PO-DEC-21). Practice Puzzles has no way back.
+const OPENED_FROM: Record<string, string | undefined> = {
+  'J01 Weakness Library Practice': 'Weakness Library',
+  'J06 Decision Timing': 'Decision Timing',
+  'J07 Similar Positions': 'Similar Positions',
+  'J08 Explore a position': 'Weakness Library',
+  'Weakness Analysis': 'Exact-Position Analysis',
+  'J04 Practice this mistake': 'My Games',
+  'J04 similar position': 'My Games',
+};
+
+/** Every way back is a single button naming the page that opened practice; nothing else leaves the practice view. */
+function expectOneWayBack(ways: string[], stage: string, entry: string) {
+  const opener = OPENED_FROM[entry];
+  expect.soft(ways, `${stage}: the one way back`).toEqual(opener ? [`Back to ${opener}`] : []);
 }
 
 const ACTION_ENTRIES: Entry[] = [
@@ -209,19 +220,10 @@ const ACTION_ENTRIES: Entry[] = [
 
 
 // What each entry still lacks, so its tests are marked test.fail() with the reason until it is built.
-const LACKS_SETTINGS_REMOVAL = 'Not built: practice without Puzzle Settings or Browse Puzzles, with Find similar positions (F22, F132)';
-const LACKS_COMMON_ACTIONS = 'Not built: Hint, Find similar positions, Train Blindfold, answer counts, no Puzzle Settings or Browse Puzzles, and one way back (F22, F122, F132)';
-const NOT_BUILT = 'Not built: "Practice" on a J01 card opening the J02 queue (#851, flowchart 2.1)';
-const LEAVES_PRACTICE = 'Not built: exiting exploration returns to the solved position, not to the opening page (F123)';
-const GAPS: Record<string, { actions: string; exploration?: string }> = {
-  'J01 Weakness Library Practice': { actions: NOT_BUILT, exploration: NOT_BUILT },
-  'J02 Practice Puzzles': { actions: LACKS_SETTINGS_REMOVAL },
-  'J06 Decision Timing': { actions: LACKS_COMMON_ACTIONS, exploration: LEAVES_PRACTICE },
-  'J07 Similar Positions': { actions: LACKS_COMMON_ACTIONS, exploration: LEAVES_PRACTICE },
-  'J08 Explore a position': { actions: LACKS_COMMON_ACTIONS, exploration: LEAVES_PRACTICE },
-  'Weakness Analysis': { actions: LACKS_SETTINGS_REMOVAL },
-  'J04 Practice this mistake': { actions: LACKS_SETTINGS_REMOVAL },
-  'J04 similar position': { actions: LACKS_SETTINGS_REMOVAL },
+// J01 "Practice" already opens the shared view, but the solving tests play the J02 queue's move, so they wait on it.
+const NOT_BUILT = 'Not built: "Practice" on a J01 card opening the J02 queue (#919, flowchart 2.1)';
+const GAPS: Record<string, { solving: string; exploration: string }> = {
+  'J01 Weakness Library Practice': { solving: NOT_BUILT, exploration: NOT_BUILT },
 };
 
 test.describe('Practice is the same from every entry point', () => {
@@ -229,7 +231,7 @@ test.describe('Practice is the same from every entry point', () => {
 
   for (const entry of ACTION_ENTRIES) {
     test(`${entry.name}: before and after solving`, async ({ page }) => {
-      test.fail(Boolean(GAPS[entry.name]?.actions), GAPS[entry.name]?.actions);
+      test.fail(Boolean(GAPS[entry.name]?.solving), GAPS[entry.name]?.solving);
       await setupJourneyApiMocks(page, ACTION_MOCKS);
       await entry.open(page);
       await waitForBoard(page);
@@ -249,11 +251,10 @@ test.describe('Practice is the same from every entry point', () => {
       for (const gone of ['Puzzle Settings', 'Browse Puzzles']) {
         expect.soft(after.filter((name) => name.startsWith(gone)), `no ${gone}`).toEqual([]);
       }
-      expectOneWayBack(after.filter((name) => WAYS_BACK.test(name)), 'after solving', entry !== ACTION_ENTRIES[0]);
+      expectOneWayBack(after.filter((name) => WAYS_BACK.test(name)), 'after solving', entry.name);
     });
 
     test(`${entry.name}: after a wrong move`, async ({ page }) => {
-      test.fail(Boolean(GAPS[entry.name]?.actions), GAPS[entry.name]?.actions);
       await setupJourneyApiMocks(page, ACTION_MOCKS);
       await entry.open(page);
       await playFrom(page, WRONG_MOVES);
@@ -265,7 +266,7 @@ test.describe('Practice is the same from every entry point', () => {
       expect.soft(names, 'Hint').toContain('Hint');
       expect.soft(names, 'Find similar positions after a miss').toContain('Find similar positions');
       expect.soft(names.filter((name) => name.startsWith('Puzzle Settings')), 'no Puzzle Settings').toEqual([]);
-      expectOneWayBack(names.filter((name) => WAYS_BACK.test(name)), 'after a wrong move', entry !== ACTION_ENTRIES[0]);
+      expectOneWayBack(names.filter((name) => WAYS_BACK.test(name)), 'after a wrong move', entry.name);
     });
 
     test(`${entry.name}: exploring and exiting returns to the solved position`, async ({ page }) => {
@@ -294,19 +295,13 @@ test.describe('Practice is the same from every entry point', () => {
 /*
  * The stopwatch runs from every entry except Explore a position, its time is recorded with each attempt, and the
  * panel shows "Solved in 20 s" and, once solved more than once, "Best 12 s" (flowchart 2.3, "One practice view for
- * every entry"). The time format is one decimal under 10 s, whole seconds to a minute, then m:ss. The recorded
- * `elapsedMs` and the best time are PROVISIONAL until backend #906 defines them. A typed-in position has no timer.
+ * every entry"). The time format is one decimal under 10 s, whole seconds to a minute, then m:ss. A typed-in
+ * position has no timer.
  */
 const TYPED_IN = 'J08 Explore a position';
-// Which entries already pass each timer test today; every other entry is marked test.fail().
-const TIMER_PASSES_TODAY: Record<string, string[]> = {
-  'runs by default': [TYPED_IN, 'J06 Decision Timing'],
-  'solved time': [TYPED_IN],
-  'recorded with the attempt': [],
-  'faster becomes best': [TYPED_IN],
-  'slower keeps best': [TYPED_IN],
-};
-const TIMER_REASON = (what: string) => `Not built: ${what} from every entry except Explore a position (F126; backend #906)`;
+// J01's queue is #919's; until then the timer tests that solve its position are marked test.fail().
+const NOT_YET_BUILT = ['J01 Weakness Library Practice'];
+const TIMER_REASON = 'Not built: the "Practice" entry on a J01 card (#919, FE-8)';
 const timerText = (page: Page) => page.locator('[data-testid="practice-sidebar-panel"]').innerText();
 
 test.describe('The practice timer is the same from every entry point', () => {
@@ -314,11 +309,9 @@ test.describe('The practice timer is the same from every entry point', () => {
 
   for (const entry of ACTION_ENTRIES) {
     const typedIn = entry.name === TYPED_IN;
-    const gap = (test_: string, what: string) => (TIMER_PASSES_TODAY[test_].includes(entry.name) ? undefined : TIMER_REASON(what));
+    const gap = () => (NOT_YET_BUILT.includes(entry.name) ? TIMER_REASON : undefined);
 
     test(`${entry.name}: the stopwatch ${typedIn ? 'is not shown' : 'runs by default'}`, async ({ page }) => {
-      const reason = gap('runs by default', 'the stopwatch on by default');
-      test.fail(Boolean(reason), reason);
       await setupJourneyApiMocks(page, ACTION_MOCKS);
       await entry.open(page);
       await waitForBoard(page);
@@ -331,7 +324,7 @@ test.describe('The practice timer is the same from every entry point', () => {
     });
 
     test(`${entry.name}: solving shows how long it took`, async ({ page }) => {
-      const reason = gap('solved time', 'a "Solved in 20 s" line');
+      const reason = gap();
       test.fail(Boolean(reason), reason);
       await setupJourneyApiMocks(page, ACTION_MOCKS);
       await entry.open(page);
@@ -343,7 +336,7 @@ test.describe('The practice timer is the same from every entry point', () => {
     });
 
     test(`${entry.name}: the time is recorded with the attempt`, async ({ page }) => {
-      const reason = typedIn ? undefined : gap('recorded with the attempt', 'the time recorded with each attempt');
+      const reason = gap();
       test.fail(Boolean(reason), reason);
       const bodies: Array<Record<string, unknown>> = [];
       page.on('request', (request) => {
@@ -359,24 +352,29 @@ test.describe('The practice timer is the same from every entry point', () => {
       await entry.open(page);
       await playFrom(page, BEST_MOVE[entry.name]);
       await expect(page.getByText(/Puzzle Solved/)).toBeVisible();
-      const timed = bodies.filter((body) => typeof body.elapsedMs === 'number');
-      if (typedIn) expect(timed, 'a typed-in position records no time').toHaveLength(0);
-      else expect(timed.length, 'an attempt with elapsedMs').toBeGreaterThan(0);
+      const timed = () => bodies.filter((body) => typeof body.elapsedMs === 'number');
+      if (typedIn) expect(timed(), 'a typed-in position records no time').toHaveLength(0);
+      // The attempt is sent after the panel shows the solve, so wait for it.
+      else await expect.poll(() => timed().length, { message: 'an attempt with elapsedMs' }).toBeGreaterThan(0);
     });
 
+    // The counts as they stood before this solve (PuzzleAttemptCountResponse).
     const counts = (best: number) => (route: import('@playwright/test').Route) =>
-      // PROVISIONAL (#906): the counts also carry solveCount, bestSolvedMs and lastSolvedMs from before this solve.
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ solvedCount: 3, failedCount: 1, solveCount: 3, bestSolvedMs: best, lastSolvedMs: 20_000 }) });
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ solvedCount: 3, failedCount: 1, bestSolvedMs: best, lastSolvedMs: 20_000 }) });
+    // A stored position is read by its id, any other by its FEN.
+    const COUNTS_ROUTE = /\/api\/puzzles\/([^/?]+\/)?attempt-count/;
     const seconds = (text: string, label: RegExp) => Number(label.exec(text)?.[1]);
 
     test(`${entry.name}: a faster solve becomes the best time`, async ({ page }) => {
-      const reason = gap('faster becomes best', 'the best time, a faster solve replacing it');
+      const reason = gap();
       test.fail(Boolean(reason), reason);
       await setupJourneyApiMocks(page, ACTION_MOCKS);
-      await page.route('**/api/puzzles/*/attempt-count*', counts(60_000)); // solved before, best a minute
+      await page.route(COUNTS_ROUTE, counts(60_000)); // solved before, best a minute
       await entry.open(page);
       await playFrom(page, BEST_MOVE[entry.name]);
       await expect(page.getByText(/Puzzle Solved/)).toBeVisible();
+      // The best time appears only once this solve is stored.
+      if (!typedIn) await expect(page.getByText(/^Best .* solved/)).toBeVisible();
       const text = await page.locator('main').innerText();
       if (typedIn) {
         expect(text).not.toMatch(/Best \d/);
@@ -390,13 +388,15 @@ test.describe('The practice timer is the same from every entry point', () => {
     });
 
     test(`${entry.name}: a slower solve keeps the earlier best time`, async ({ page }) => {
-      const reason = gap('slower keeps best', 'the best time kept when a solve is slower');
+      const reason = gap();
       test.fail(Boolean(reason), reason);
       await setupJourneyApiMocks(page, ACTION_MOCKS);
-      await page.route('**/api/puzzles/*/attempt-count*', counts(100)); // solved before, best 0.1 s
+      await page.route(COUNTS_ROUTE, counts(100)); // solved before, best 0.1 s
       await entry.open(page);
       await playFrom(page, BEST_MOVE[entry.name]);
       await expect(page.getByText(/Puzzle Solved/)).toBeVisible();
+      // The best time appears only once this solve is stored.
+      if (!typedIn) await expect(page.getByText(/^Best .* solved/)).toBeVisible();
       const text = await page.locator('main').innerText();
       if (typedIn) {
         expect(text).not.toMatch(/Best \d/);

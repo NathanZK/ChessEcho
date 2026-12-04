@@ -31,10 +31,11 @@ describe('timed training timers', () => {
     await submitApiTrainingAttempt({
       attemptId,
       puzzleId: 'puzzle-1',
-      mode,
+      mode: mode as 'STOPWATCH' | 'COUNTDOWN',
       elapsedMs: 1_250,
       allowedMs,
       outcome: 'SUBMITTED',
+      solved: true,
     });
 
     const [url, request] = fetchMock.mock.calls[0];
@@ -128,6 +129,7 @@ describe('timed training timers', () => {
         mode: response.mode,
         elapsedMs: response.elapsedMs,
         outcome: response.outcome,
+        solved: true,
       }),
     ).resolves.toEqual(response);
 
@@ -153,6 +155,7 @@ describe('timed training timers', () => {
         mode: 'STOPWATCH',
         elapsedMs: 1_000,
         outcome: 'SUBMITTED',
+      solved: true,
       }),
     ).rejects.toThrow('Failed to submit training attempt: Internal Server Error');
   });

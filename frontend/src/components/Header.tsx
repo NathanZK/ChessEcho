@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Compass, Swords, Target, Crosshair, Download, TrendingUp, Clock3, ChevronDown, Menu, Search } from 'lucide-react';
 import type { AccountSummary } from '../services/api';
 import { ExplorePositionModal, type PositionExplorationStart } from './ExplorePositionModal';
+import { useDialogHistory } from '@/hooks/useDialogHistory';
 import { AccountMenu } from './AccountMenu';
 import { HeaderAccountStatus } from './HeaderAccountStatus';
 
@@ -31,7 +32,6 @@ interface HeaderProps {
   sessionStatus?: HeaderSessionStatus;
   accountStatus: HeaderAccountStatus;
   onExplorePosition?: (position: PositionExplorationStart) => void;
-  isSourceNeutralExploration?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -45,13 +45,13 @@ export const Header: React.FC<HeaderProps> = ({
   sessionStatus,
   accountStatus,
   onExplorePosition,
-  isSourceNeutralExploration = false,
 }) => {
   const [isExplorePositionOpen, setIsExplorePositionOpen] = useState(false);
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
   const [isMobileToolsOpen, setIsMobileToolsOpen] = useState(false);
   const toolsDropdownRef = useRef<HTMLDivElement | null>(null);
   const mobileToolsDropdownRef = useRef<HTMLDivElement | null>(null);
+  const closeExplorePosition = useDialogHistory(isExplorePositionOpen, () => setIsExplorePositionOpen(false));
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -132,7 +132,7 @@ export const Header: React.FC<HeaderProps> = ({
               }`}
             >
               <Swords className="w-3.5 h-3.5 shrink-0" />
-              <span>{isSourceNeutralExploration ? 'Line Exploration' : 'Practice Puzzles'}</span>
+              <span>Practice Puzzles</span>
             </button>
 
             {/* Primary Tab 3: My Games */}
@@ -328,7 +328,7 @@ export const Header: React.FC<HeaderProps> = ({
                   }`}
                 >
                   <Swords className="w-3.5 h-3.5 shrink-0 text-primary" />
-                  <span>{isSourceNeutralExploration ? 'Line Exploration' : 'Practice Puzzles'}</span>
+                  <span>Practice Puzzles</span>
                 </button>
                 <button
                   type="button"
@@ -471,7 +471,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       {isExplorePositionOpen && (
         <ExplorePositionModal
-          onClose={() => setIsExplorePositionOpen(false)}
+          onClose={closeExplorePosition}
           onSubmit={(position) => {
             onExplorePosition?.(position);
             setIsExplorePositionOpen(false);
