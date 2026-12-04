@@ -15,18 +15,18 @@ type HeaderState =
 const STATES: Record<HeaderState, { setup: (page: Page) => Promise<unknown>; controls: (page: Page) => Locator[] }> = {
   'signed-out': {
     setup: (page) => setupJourneyApiMocks(page, { authenticated: false }),
-    controls: (page) => [page.getByRole('link', { name: 'Sign In' }), page.getByRole('link', { name: 'Register' })],
+    controls: (page) => [page.getByRole('banner').getByRole('link', { name: 'Sign In' }), page.getByRole('link', { name: 'Register' })],
   },
   'signed-out-with-guest-username': {
     setup: async (page) => {
       await page.addInitScript(() => localStorage.setItem('chessecho_username', 'abcdefghijklmnopqrstuvwxy'));
       return setupJourneyApiMocks(page, { authenticated: false });
     },
-    controls: (page) => [page.getByRole('link', { name: 'Sign In' }), page.getByRole('link', { name: 'Register' })],
+    controls: (page) => [page.getByRole('banner').getByRole('link', { name: 'Sign In' }), page.getByRole('link', { name: 'Register' })],
   },
   'backend-unreachable': {
     setup: (page) => page.route('**/api/**', (route) => route.abort('connectionrefused')),
-    controls: (page) => [page.getByRole('link', { name: 'Sign In' }), page.getByRole('link', { name: 'Register' })],
+    controls: (page) => [page.getByRole('banner').getByRole('link', { name: 'Sign In' }), page.getByRole('link', { name: 'Register' })],
   },
   'signed-in': {
     setup: (page) => setupJourneyApiMocks(page, { authenticated: true }),

@@ -10,7 +10,7 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
     await page.goto('/');
 
     // 3. Verify unauthenticated header links are present
-    const signInLink = page.getByRole('link', { name: /Sign In/i });
+    const signInLink = page.getByRole('banner').getByRole('link', { name: /Sign In/i });
     const registerLink = page.getByRole('link', { name: /Register/i });
     await expect(signInLink).toBeVisible();
     await expect(registerLink).toBeVisible();
@@ -31,7 +31,7 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
 
     await page.goto('/');
 
-    await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('banner').getByRole('link', { name: /Sign In/i })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('link', { name: /Register/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /Sign out/i })).toHaveCount(0);
   });
@@ -51,7 +51,7 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
       expect(box && box.x + box.width).toBeLessThanOrEqual(viewportWidth);
     }
 
-    await page.getByRole('link', { name: /Sign In/i }).click();
+    await page.getByRole('banner').getByRole('link', { name: /Sign In/i }).click();
     await expect(page).toHaveURL(/\/login$/);
     // /login bootstraps CSRF on load, so the outage is reported before the user submits anything.
     await expect(page.locator('main [role="alert"]')).toContainText(/Unable to initialize secure session/i);
@@ -117,7 +117,7 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
     await signOutButton.click();
 
     // 6. Verify session cleared and guest controls restored
-    await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('link', { name: /Sign In/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Register/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /Sign out/i })).toHaveCount(0);
   });
@@ -136,7 +136,7 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
     await page.reload();
 
     // 4. Verify clean transition to unauthenticated guest mode
-    await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('link', { name: /Sign In/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Register/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /Sign out/i })).toHaveCount(0);
   });
@@ -251,13 +251,13 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
   test('F164: a first visit as a guest and a deliberate Sign out show no signed-out notice', async ({ page }) => {
     await setupJourneyApiMocks(page, { authenticated: false });
     await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('link', { name: /Sign In/i })).toBeVisible();
     await expect(page.getByText('You were signed out. Sign in to continue.')).toHaveCount(0);
 
     await setupJourneyApiMocks(page, { authenticated: true });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /Sign out/i }).click();
-    await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('link', { name: /Sign In/i })).toBeVisible();
     await page.getByRole('button', { name: 'My Games' }).click();
     await expect(page.getByText('You were signed out. Sign in to continue.')).toHaveCount(0);
   });
@@ -274,7 +274,7 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
     await expect(page.getByRole('button', { name: /Sign out/i })).toBeVisible();
     await page.evaluate(() => window.history.replaceState(null, '', '/?position=8%2F8%2F8%2F8%2F8%2F8%2F8%2F8#weaknesses'));
     await page.getByRole('button', { name: /Sign out/i }).click();
-    await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('link', { name: /Sign In/i })).toBeVisible();
     expect(new URL(page.url()).search).toBe('');
   });
 
@@ -307,7 +307,7 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
     await page.route('**/api/**', (route) => route.abort('connectionrefused'));
     await page.goto('/');
     await expect(page.getByText("Can't reach ChessProbe right now.")).toBeVisible();
-    await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('link', { name: /Sign In/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Register/i })).toBeVisible();
   });
 
@@ -333,7 +333,7 @@ test.describe('Journeys J10-J12: Authentication and Session Lifecycle', () => {
       localStorage.setItem('chessprobe_active_tab', 'puzzles');
     });
     await page.getByRole('button', { name: /Sign out/i }).click();
-    await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('link', { name: /Sign In/i })).toBeVisible();
 
     expect(await personalKeysLeft(page), 'personal keys left after sign-out').toEqual([]);
     // Only a preference that is not personal stays (F181): sound. Filters and the last tab are not kept at all.

@@ -97,6 +97,26 @@ const ACCOUNT_KEY = 'chessecho_active_account';
 const JOB_KEY = 'chessecho_active_job';
 const SESSION_USER_KEY = 'chessecho_session_user';
 const PUZZLE_ID_KEY = 'chessecho_puzzle_id';
+/** `{username, token}` of a guest's running discovery job, kept for the tab so a reload can follow it. */
+const DISCOVERY_JOB_KEY = 'chessecho_discovery_job';
+
+export function readDiscoveryToken(username?: string): string | null {
+  try {
+    const stored = JSON.parse(window.sessionStorage.getItem(DISCOVERY_JOB_KEY) ?? 'null') as { username?: string; token?: string } | null;
+    return stored && stored.username === username ? stored.token ?? null : null;
+  } catch {
+    return null;
+  }
+}
+
+export function storeDiscoveryToken(username: string | undefined, token: string | null): void {
+  try {
+    if (username && token) window.sessionStorage.setItem(DISCOVERY_JOB_KEY, JSON.stringify({ username, token }));
+    else window.sessionStorage.removeItem(DISCOVERY_JOB_KEY);
+  } catch {
+    // Storage unavailable: the job is followed until the page is left.
+  }
+}
 /**
  * Keys earlier versions wrote for filters, thresholds and the last tab. Nothing writes them any more; they are
  * removed with the personal data so an old browser profile does not carry them across a sign-out.
@@ -256,6 +276,7 @@ const clearAccountScopedState = (clearUsername: boolean) => {
   gameAnalysisReturnStore.set(null);
   try {
     [PUZZLE_ID_KEY, ...RETIRED_KEYS].forEach((key) => window.localStorage.removeItem(key));
+    window.sessionStorage.removeItem(DISCOVERY_JOB_KEY);
   } catch {
     // Storage unavailable: nothing was written either.
   }

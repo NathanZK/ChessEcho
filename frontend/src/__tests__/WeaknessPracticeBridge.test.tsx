@@ -29,41 +29,32 @@ describe('Thematic Weakness Clusters & Practice Bridge (#735)', () => {
   const mockCluster: api.RecurringWeaknessResponse = {
     clusterId: 'cluster-uuid-1',
     clusterType: 'STRUCTURAL',
-    recommendationPriority: 0.3,
     representativeFen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
     memberPositionCount: 4,
     totalOccurrences: 18,
     distinctGamesCount: 14,
     mistakeCount: 10,
-    mistakeFrequency: 55,
-    blunderRate: 30,
+    rates: { inaccuracy: 10, mistake: 20, blunder: 25 },
+    meanMistakeLoss: 1.1,
+    criticality: 'MISTAKE',
+    playablePositionCount: 1,
+    results: { wins: 2, draws: 1, losses: 1, scoreRate: 62.5 },
     evaluatedOccurrences: 18,
     unevaluatedOccurrences: 0,
     evalLossDistribution: { '0.8-1.5': 6, '1.5-3.0': 4 },
     evalLossPercentages: { '0.8-1.5': 60, '1.5-3.0': 40 },
-    timingProfile: { FAST: 2, NORMAL: 9, SLOW: 7 },
+    timeControlDecisionStats: [],
     formatBreakdown: { RAPID: 10, BLITZ: 8 },
   };
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(api, 'fetchClusterFreshness').mockResolvedValue({ built: true, completedAt: null, newAnalyzedGames: 0 });
+    vi.spyOn(api, 'fetchActiveDiscoveryJob').mockResolvedValue(null);
+    vi.spyOn(api, 'fetchSimilarityPreparation').mockResolvedValue({ state: 'READY', preparedPositions: 0, totalPositions: 0 });
   });
 
-  it('renders thematic cluster cards with community stats and badges', async () => {
-    vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValueOnce([mockCluster]);
-
-    render(<WeaknessesList {...defaultProps} />);
-    fireEvent.click(screen.getByRole('button', { name: /Structural Weakness Clusters/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Structural Weakness Clusters/i)).toBeInTheDocument();
-      expect(screen.getByText(/Mistake Freq: 55%/i)).toBeInTheDocument();
-      expect(screen.getByText(/Blunder Rate: 30% of 18 evaluated/i)).toBeInTheDocument();
-      expect(screen.getByText(/4 variations/i)).toBeInTheDocument();
-    });
-  });
-
-  it('triggers onSelectPractice with playable playlist when "Practice This Weakness" is clicked on a cluster card', async () => {
+  it('triggers onSelectPractice with playable playlist when "Practice" is clicked on a cluster card', async () => {
     vi.mocked(api.fetchRecurringWeaknesses).mockResolvedValueOnce([mockCluster]);
     vi.mocked(api.getClusterPositions).mockResolvedValueOnce({
       page: 0,
@@ -93,9 +84,8 @@ describe('Thematic Weakness Clusters & Practice Bridge (#735)', () => {
     });
 
     render(<WeaknessesList {...defaultProps} />);
-    fireEvent.click(screen.getByRole('button', { name: /Structural Weakness Clusters/i }));
 
-    const practiceBtn = await screen.findByRole('button', { name: /Practice This Weakness/i });
+    const practiceBtn = await screen.findByRole('button', { name: /^Practice$/ });
     expect(practiceBtn).toBeInTheDocument();
 
     fireEvent.click(practiceBtn);
@@ -119,7 +109,7 @@ describe('Thematic Weakness Clusters & Practice Bridge (#735)', () => {
           }),
         ]),
         expect.objectContaining({
-          clusterType: 'STRUCTURAL',
+          practisedClusterId: 'cluster-uuid-1',
         })
       );
     });
@@ -183,9 +173,8 @@ describe('Thematic Weakness Clusters & Practice Bridge (#735)', () => {
       });
 
     render(<WeaknessesList {...defaultProps} />);
-    fireEvent.click(screen.getByRole('button', { name: /Structural Weakness Clusters/i }));
 
-    const practiceBtn = await screen.findByRole('button', { name: /Practice This Weakness/i });
+    const practiceBtn = await screen.findByRole('button', { name: /^Practice$/ });
     fireEvent.click(practiceBtn);
 
     await waitFor(() => {
@@ -205,7 +194,7 @@ describe('Thematic Weakness Clusters & Practice Bridge (#735)', () => {
         expect.objectContaining({ puzzleId: 'pos-p0-0' }),
         expect.any(Array),
         expect.objectContaining({
-          clusterType: 'STRUCTURAL',
+          practisedClusterId: 'cluster-uuid-1',
         })
       );
     });
@@ -225,9 +214,8 @@ describe('Thematic Weakness Clusters & Practice Bridge (#735)', () => {
     });
 
     render(<WeaknessesList {...defaultProps} />);
-    fireEvent.click(screen.getByRole('button', { name: /Structural Weakness Clusters/i }));
 
-    const practiceBtn = await screen.findByRole('button', { name: /Practice This Weakness/i });
+    const practiceBtn = await screen.findByRole('button', { name: /^Practice$/ });
     fireEvent.click(practiceBtn);
 
     await waitFor(() => {
@@ -241,60 +229,13 @@ describe('Thematic Weakness Clusters & Practice Bridge (#735)', () => {
     vi.mocked(api.getClusterPositions).mockRejectedValueOnce(new Error('Network error on practice'));
 
     render(<WeaknessesList {...defaultProps} />);
-    fireEvent.click(screen.getByRole('button', { name: /Structural Weakness Clusters/i }));
 
-    const practiceBtn = await screen.findByRole('button', { name: /Practice This Weakness/i });
+    const practiceBtn = await screen.findByRole('button', { name: /^Practice$/ });
     fireEvent.click(practiceBtn);
 
     await waitFor(() => {
       expect(screen.getByText(/Network error on practice/i)).toBeInTheDocument();
       expect(onSelectPractice).not.toHaveBeenCalled();
-    });
-  });
-
-  it('allows toggling between Structural and Dynamic cluster views', async () => {
-    const mockDynamicCluster: api.RecurringWeaknessResponse = {
-      ...mockCluster,
-      clusterId: 'dynamic-cluster-1',
-      clusterType: 'DYNAMIC',
-    };
-    vi.mocked(api.fetchRecurringWeaknesses)
-      .mockResolvedValueOnce([mockCluster])
-      .mockResolvedValueOnce([mockDynamicCluster]);
-
-    render(<WeaknessesList {...defaultProps} />);
-
-    const structuralBtn = screen.getByRole('button', { name: /Structural Weakness Clusters/i });
-    fireEvent.click(structuralBtn);
-
-    await waitFor(() => {
-      expect(api.fetchRecurringWeaknesses).toHaveBeenCalledWith(
-        'test-account-uuid',
-        undefined,
-        'STRUCTURAL'
-      );
-    });
-
-    const dynamicBtn = screen.getByRole('button', { name: /Dynamic Weakness Clusters/i });
-    fireEvent.click(dynamicBtn);
-
-    await waitFor(() => {
-      expect(api.fetchRecurringWeaknesses).toHaveBeenCalledWith(
-        'test-account-uuid',
-        undefined,
-        'DYNAMIC'
-      );
-    });
-  });
-
-  it('renders retryable StatusBanner when fetching clusters fails', async () => {
-    vi.mocked(api.fetchRecurringWeaknesses).mockRejectedValueOnce(new Error('Network disconnected'));
-
-    render(<WeaknessesList {...defaultProps} />);
-    fireEvent.click(screen.getByRole('button', { name: /Structural Weakness Clusters/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Network disconnected/i)).toBeInTheDocument();
     });
   });
 
@@ -310,9 +251,8 @@ describe('Thematic Weakness Clusters & Practice Bridge (#735)', () => {
     });
 
     render(<WeaknessesList {...defaultProps} />);
-    fireEvent.click(screen.getByRole('button', { name: /Structural Weakness Clusters/i }));
 
-    const practiceBtn = await screen.findByRole('button', { name: /Practice This Weakness/i });
+    const practiceBtn = await screen.findByRole('button', { name: /^Practice$/ });
     fireEvent.click(practiceBtn);
 
     await waitFor(() => {
@@ -353,9 +293,8 @@ describe('Thematic Weakness Clusters & Practice Bridge (#735)', () => {
       .mockRejectedValueOnce(new Error('Network failure on page 1'));
 
     render(<WeaknessesList {...defaultProps} />);
-    fireEvent.click(screen.getByRole('button', { name: /Structural Weakness Clusters/i }));
 
-    const practiceBtn = await screen.findByRole('button', { name: /Practice This Weakness/i });
+    const practiceBtn = await screen.findByRole('button', { name: /^Practice$/ });
     fireEvent.click(practiceBtn);
 
     await waitFor(() => {
@@ -394,9 +333,8 @@ describe('Thematic Weakness Clusters & Practice Bridge (#735)', () => {
     });
 
     render(<WeaknessesList {...defaultProps} />);
-    fireEvent.click(screen.getByRole('button', { name: /Structural Weakness Clusters/i }));
 
-    const practiceBtn = await screen.findByRole('button', { name: /Practice This Weakness/i });
+    const practiceBtn = await screen.findByRole('button', { name: /^Practice$/ });
     fireEvent.click(practiceBtn);
 
     await waitFor(() => {

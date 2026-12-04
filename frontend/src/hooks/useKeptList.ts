@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { activeTabStore, type TabValue } from '@/utils/browserStores';
 
-export type ListTab = 'weakness-analysis' | 'long-decisions';
+export type ListTab = 'weaknesses' | 'weakness-analysis' | 'long-decisions';
 
 export const LIST_TAB_NAMES: Record<ListTab, string> = {
+  weaknesses: 'Weakness Library',
   'weakness-analysis': 'Exact-Position Analysis',
   'long-decisions': 'Decision Timing',
 };

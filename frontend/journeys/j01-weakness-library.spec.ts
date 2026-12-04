@@ -87,7 +87,7 @@ const STRUCTURAL_CLUSTER = {
   // PROVISIONAL (#886, #898): the shares of every occurrence for the bar, adding up to 100.
   evalLossPercentages: { NO_CONCERN: 20, INACCURACY: 20, MISTAKE: 40, BLUNDER: 20 },
   // PROVISIONAL (#886): results in your actual games where the cluster's positions occurred.
-  results: { wins: 4, draws: 1, losses: 5 },
+  results: { wins: 4, draws: 1, losses: 5, scoreRate: 45 },
   // Severities follow DecisionTimingPolicy: Rapid >= 120 s is CRITICAL.
   timeControlDecisionStats: [{ timeControl: 'RAPID', occurrences: 5, averageDecisionTimeMs: 125_000, decisionSeverity: 'CRITICAL' }],
 };
@@ -157,7 +157,6 @@ test.describe('Journey J01: Weakness Library', () => {
   });
 
   test('step 3: a card shows the results of your games in the same words as Exact-Position Analysis', async ({ page }) => {
-    test.fail(true, 'Not built: results in actual games on a weakness card (backend #886)');
     // 1. One cluster has 10 games on record: 4 won, 1 drawn, 5 lost.
     await setupJourneyApiMocks(page, libraryMocks());
     await openLibrary(page);
@@ -169,7 +168,6 @@ test.describe('Journey J01: Weakness Library', () => {
   });
 
   test('step 3: one list ranks Structural and Dynamic weaknesses together by cost, with no type picker or filters', async ({ page }) => {
-    test.fail(true, 'Not built: one list of both types ranked by cost (backend #886)');
     await setupJourneyApiMocks(page, libraryMocks());
     const listRequest = page.waitForRequest((r) => LIST_REQUEST.test(r.url()));
     await openLibrary(page);
@@ -192,7 +190,6 @@ test.describe('Journey J01: Weakness Library', () => {
   });
 
   test('step 4: a card shows the representative, criticality, the bar of shares, and per-speed decision time', async ({ page }) => {
-    test.fail(true, 'Not built: weakness card with criticality and the four-share bar (F114; backend #886)');
     await setupJourneyApiMocks(page, libraryMocks());
     await openLibrary(page);
     const card = structuralCard(page);
@@ -213,7 +210,6 @@ test.describe('Journey J01: Weakness Library', () => {
   });
 
   test('step 5: the variations modal centres the representative and lists occurrences and per-occurrence game links', async ({ page }) => {
-    test.fail(true, 'Not built: variations modal (F3–F7; backend #886)');
     await setupJourneyApiMocks(page, libraryMocks());
     await openLibrary(page);
     await structuralCard(page).getByRole('button', { name: /See variations/i }).click();
@@ -243,7 +239,6 @@ test.describe('Journey J01: Weakness Library', () => {
   });
 
   test('step 5: each variation is coloured by its worst band, and so is each time you played it', async ({ page }) => {
-    test.fail(true, 'Not built: band colours on variations and on each time played (F114, F157; backend #886)');
     // 1. PROVISIONAL (#886): each variation carries its headlineBand, the most severe band among its occurrences.
     const bands = { 'pos-rec-1': 'NO_CONCERN', 'pos-rec-2': 'BLUNDER', 'pos-rec-3': 'MISTAKE', 'pos-rec-4': 'INACCURACY' };
     const INACCURATE = { ...VARIATION_C, positionId: 'pos-rec-4' };
@@ -278,7 +273,6 @@ test.describe('Journey J01: Weakness Library', () => {
   });
 
   test('step 5: each variation has "Find similar positions"', async ({ page }) => {
-    test.fail(true, 'Not built: Find similar positions on a variation (F132; variations modal)');
     await setupJourneyApiMocks(page, libraryMocks());
     await openLibrary(page);
     await structuralCard(page).getByRole('button', { name: /See variations/i }).click();
@@ -286,7 +280,6 @@ test.describe('Journey J01: Weakness Library', () => {
   });
 
   test('step 5: a variation you always played well says so', async ({ page }) => {
-    test.fail(true, 'Not built: "Played well" summary on a variation (F97; backend #886)');
     // 1. A variation whose one occurrence was a good move.
     const wellPlayed = {
       ...VARIATION_A,
@@ -303,7 +296,6 @@ test.describe('Journey J01: Weakness Library', () => {
   });
 
   test('step 5: clicking the card board opens the same variations modal', async ({ page }) => {
-    test.fail(true, 'Not built: variations modal (F3–F7; backend #886)');
     await setupJourneyApiMocks(page, libraryMocks());
     await openLibrary(page);
     await structuralCard(page).getByText('Representative position').locator('..').locator('[data-square]').first().click();
@@ -332,7 +324,6 @@ test.describe('Journey J01: Weakness Library', () => {
   });
 
   test('step 6: Practice position on a variation opens the queue at that position, and Exit returns to the modal', async ({ page }) => {
-    test.fail(true, 'Not built: J01 practice through the J02 queue (flowchart 2.1; backend #888)');
     await setupJourneyApiMocks(page, libraryMocks());
     await openLibrary(page);
     await structuralCard(page).getByRole('button', { name: /See variations/i }).click();
@@ -350,7 +341,6 @@ test.describe('Journey J01: Weakness Library', () => {
 
 test.describe('Journey J01: a weakness with nothing to practise', () => {
   test('step 6: a weakness with no playable position says "Nothing to practise yet" instead of Practice', async ({ page }) => {
-    test.fail(true, 'Not built: "Nothing to practise yet" on weakness cards (flowchart 2.1; backend #886)');
     // PROVISIONAL (#886): how many member positions have an engine best move.
     const unplayable = { ...STRUCTURAL_CLUSTER, playablePositionCount: 0 };
     await setupJourneyApiMocks(page, libraryMocks({ recurringWeaknessResolver: () => [DYNAMIC_CLUSTER, unplayable] }));
@@ -363,7 +353,6 @@ test.describe('Journey J01: a weakness with nothing to practise', () => {
 
 test.describe('Journey J01: loading and errors', () => {
   test('the list: a loading message, then the cards', async ({ page }) => {
-    test.fail(true, 'Not built: one list of both types, with no type picker (flowchart 2.1)');
     const hold = holdResponse();
     await setupJourneyApiMocks(page, libraryMocks({ routeFaults: { recurringWeaknesses: { gate: hold.gate } } }));
     await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
@@ -373,7 +362,6 @@ test.describe('Journey J01: loading and errors', () => {
   });
 
   test('the list: a load error offers Retry', async ({ page }) => {
-    test.fail(true, 'Not built: one list of both types, with no type picker (flowchart 2.1)');
     await setupJourneyApiMocks(page, libraryMocks({ routeFaults: { recurringWeaknesses: { fault: 'server_error_500', failureCount: 1 } } }));
     await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText(/Failed to load recurring weaknesses/)).toBeVisible();
@@ -382,7 +370,6 @@ test.describe('Journey J01: loading and errors', () => {
   });
 
   test('variations modal: loading, then an error with Retry', async ({ page }) => {
-    test.fail(true, 'Not built: variations modal (F3–F7; backend #886)');
     const hold = holdResponse();
     await setupJourneyApiMocks(
       page,
@@ -523,7 +510,6 @@ async function startBuild(page: Page) {
 
 test.describe('Journey J01: building and rebuilding', () => {
   test('step 2: with nothing built, the library offers Build clusters and builds nothing until it is pressed', async ({ page }) => {
-    test.fail(true, 'Not built: "Build clusters" replacing "Find Recurring Weaknesses" (F35)');
     const backend = await scriptDiscovery(page, {});
     await openLibrary(page);
     await expect(buildButton(page)).toBeVisible();
@@ -533,7 +519,6 @@ test.describe('Journey J01: building and rebuilding', () => {
   });
 
   test('step 2: Build clusters builds both types in one job with progress, then shows the ranked list', async ({ page }) => {
-    test.fail(true, 'Not built: explicit "Build clusters" for both types (flowchart 2.1; backend #887)');
     const backend = await scriptDiscovery(page, {});
     await startBuild(page);
     await expect(page.getByText(/\(Stage: (INGESTION|EVALUATION|CLUSTERING|PROFILING)\)/)).toBeVisible();
@@ -546,7 +531,6 @@ test.describe('Journey J01: building and rebuilding', () => {
   });
 
   test('step 2: while a build runs, Build clusters and Rebuild clusters are disabled and no second job starts', async ({ page }) => {
-    test.fail(true, 'Not built: build buttons disabled during a build (F38)');
     const backend = await scriptDiscovery(page, { outcomes: ['RUNNING'] });
     await startBuild(page);
     // F38: today "Run Discovery Now" stays enabled under the banner and every press sends another start request.
@@ -557,7 +541,6 @@ test.describe('Journey J01: building and rebuilding', () => {
   });
 
   test('step 2: Cancel Discovery leaves the clusters unbuilt, and Build clusters starts again', async ({ page }) => {
-    test.fail(true, 'Not built: explicit "Build clusters" for both types (flowchart 2.1; backend #887)');
     const backend = await scriptDiscovery(page, { outcomes: ['RUNNING'] });
     await startBuild(page);
     await page.getByRole('button', { name: /Cancel Discovery/i }).click();
@@ -569,7 +552,6 @@ test.describe('Journey J01: building and rebuilding', () => {
   });
 
   test('step 2: a failed build shows "Discovery Failed"; Retry Discovery builds again and shows the list', async ({ page }) => {
-    test.fail(true, 'Not built: explicit "Build clusters" for both types (flowchart 2.1; backend #887)');
     const backend = await scriptDiscovery(page, { outcomes: ['FAILED', 'COMPLETED'] });
     await startBuild(page);
     const failure = page.locator('[role="alert"]').filter({ hasText: 'Discovery Failed' });
@@ -581,7 +563,6 @@ test.describe('Journey J01: building and rebuilding', () => {
   });
 
   test('step 2: a dismissed failed build leaves the clusters unbuilt with Build clusters', async ({ page }) => {
-    test.fail(true, 'Not built: explicit "Build clusters" for both types (flowchart 2.1; backend #887)');
     await scriptDiscovery(page, { outcomes: ['FAILED'] });
     await startBuild(page);
     const failure = page.locator('[role="alert"]').filter({ hasText: 'Discovery Failed' });
@@ -592,7 +573,6 @@ test.describe('Journey J01: building and rebuilding', () => {
   });
 
   test('step 2: a build already running for the account is reported, not swallowed', async ({ page }) => {
-    test.fail(true, 'Not built: the "already running" error shown instead of swallowed');
     await scriptDiscovery(page, { conflict: true });
     await openLibrary(page);
     await buildButton(page).click();
@@ -600,7 +580,6 @@ test.describe('Journey J01: building and rebuilding', () => {
   });
 
   test('step 2: a build that finds no recurring pattern says so and is not built again', async ({ page }) => {
-    test.fail(true, 'Not built: "no recurring patterns yet" for a build with no clusters (F39; backend #887)');
     const backend = await scriptDiscovery(page, { state: 'empty' });
     await openLibrary(page);
     // F39: today an empty list looks like "never built".
@@ -613,7 +592,6 @@ test.describe('Journey J01: building and rebuilding', () => {
   });
 
   test('step 7: new analyzed games offer "Rebuild clusters", which rebuilds both types while the list stays usable', async ({ page }) => {
-    test.fail(true, 'Not built: rebuild notice and rebuild of both types (F36; backend #887)');
     const backend = await scriptDiscovery(page, { state: 'built', newGames: 3 });
     await openLibrary(page);
     await expect(weaknessCards(page)).toHaveCount(2);
@@ -631,7 +609,6 @@ test.describe('Journey J01: building and rebuilding', () => {
   });
 
   test('step 7: clusters that include every analyzed game show no rebuild notice', async ({ page }) => {
-    test.fail(true, 'Not built: rebuild notice and rebuild of both types (F36; backend #887)');
     await scriptDiscovery(page, { state: 'built', newGames: 0 });
     await openLibrary(page);
     await expect(weaknessCards(page)).toHaveCount(2);
@@ -639,7 +616,6 @@ test.describe('Journey J01: building and rebuilding', () => {
   });
 
   test('step 7: cancelling a rebuild keeps the current clusters', async ({ page }) => {
-    test.fail(true, 'Not built: rebuild notice and rebuild of both types (F36; backend #887)');
     const backend = await scriptDiscovery(page, { state: 'built', newGames: 2, outcomes: ['RUNNING'] });
     await openLibrary(page);
     await page.getByRole('button', { name: /Rebuild clusters/i }).click();
@@ -652,7 +628,6 @@ test.describe('Journey J01: building and rebuilding', () => {
   });
 
   test('step 7: Exit after a rebuild replaced the practised weakness lands on the rebuilt list with a note', async ({ page }) => {
-    test.fail(true, 'Not built: rebuild that keeps practice usable, with a note on Exit (backend #887)');
     const backend = await scriptDiscovery(page, { state: 'built', newGames: 3, outcomes: ['RUNNING'] });
     await openLibrary(page);
     await page.getByRole('button', { name: /Rebuild clusters/i }).click();
@@ -668,7 +643,6 @@ test.describe('Journey J01: building and rebuilding', () => {
   });
 
   test('step 8: returning from another tab shows the stored list and starts no job', async ({ page }) => {
-    test.fail(true, 'Not built: stored clusters reused after a tab switch (F34)');
     const backend = await scriptDiscovery(page, { state: 'built' });
     await openLibrary(page);
     await expect(weaknessCards(page)).toHaveCount(2);
@@ -680,7 +654,6 @@ test.describe('Journey J01: building and rebuilding', () => {
   });
 
   test('step 8: leaving the tab during a build keeps its progress bar when you return', async ({ page }) => {
-    test.fail(true, 'Not built: a running build kept across tab switches (F40; backend #887)');
     const backend = await scriptDiscovery(page, { outcomes: ['RUNNING'] });
     await startBuild(page);
     await page.getByRole('button', { name: /My Games/i }).first().click();
@@ -693,7 +666,6 @@ test.describe('Journey J01: building and rebuilding', () => {
   });
 
   test('step 8: reloading the page during a build shows its progress bar again', async ({ page }) => {
-    test.fail(true, 'Not built: a running build kept across reloads (F40; backend #887)');
     const backend = await scriptDiscovery(page, { outcomes: ['RUNNING'] });
     await startBuild(page);
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -704,22 +676,73 @@ test.describe('Journey J01: building and rebuilding', () => {
 
 test.describe('Journey J01: no account and guests', () => {
   test('without an account or username, the library asks to connect an account and builds nothing', async ({ page }) => {
-    test.fail(true, 'Not built: Connect Account shown on opening the library without an account');
     const backend = await scriptDiscovery(page, {}, { authenticated: false });
     await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText(/Connect your Chess.com account in the Import Games tab/)).toBeVisible();
+    await expect(page.getByText('Sign in to see your positions.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Sign in' }).last()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Go to Import' })).toBeVisible();
     await expect(buildButton(page)).toHaveCount(0);
     expect(backend.discoverBodies).toHaveLength(0);
   });
 
   test('a guest who imported games builds and sees clusters by username', async ({ page }) => {
-    test.fail(true, 'Not built: agreed J01 Weakness Library changes (flowchart 2.1)');
     await page.addInitScript(() => window.localStorage.setItem('chessecho_username', 'guestplayer'));
     const backend = await scriptDiscovery(page, {}, libraryMocks({ authenticated: false }));
     await startBuild(page);
     await expect(weaknessCards(page)).toHaveCount(2, JOB);
     expect(backend.discoverBodies[0].username).toBe('guestplayer');
     expect(backend.discoverBodies[0].accountId ?? null).toBeNull();
+  });
+});
+
+test.describe('Journey J01: preparation, guests and accounts (#917 AC13)', () => {
+  for (const state of ['PARTLY_FAILED', 'NOT_STARTED']) {
+    test(`preparation ${state} leaves "Build clusters" enabled`, async ({ page }) => {
+      await scriptDiscovery(page, {});
+      await page.route('**/api/similarity/preparation*', (route) => route.fulfill({ json: { state, preparedPositions: 0, totalPositions: 300 } }));
+      const read = page.waitForResponse(/\/api\/similarity\/preparation/);
+      await openLibrary(page);
+      await read;
+      await expect(buildButton(page)).toBeEnabled();
+    });
+  }
+
+  test("a guest's running build shows its progress after a reload", async ({ page }) => {
+    await page.addInitScript(() => window.localStorage.setItem('chessecho_username', 'guestplayer'));
+    const backend = await scriptDiscovery(page, { outcomes: ['RUNNING'] }, libraryMocks({ authenticated: false }));
+    await startBuild(page);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(progressBanner(page)).toBeVisible();
+    await expect(buildButton(page)).toBeDisabled();
+    expect(backend.discoverBodies).toHaveLength(1);
+  });
+
+  test('a signed-in user with no connected account is pointed to Import', async ({ page }) => {
+    const backend = await scriptDiscovery(page, {}, libraryMocks({ accounts: [] }));
+    await page.goto('/#weaknesses', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('Connect your Chess.com account on the Import page to see your positions.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Go to Import' })).toBeVisible();
+    await expect(buildButton(page)).toHaveCount(0);
+    expect(backend.discoverBodies).toHaveLength(0);
+  });
+});
+
+test.describe('Journey J01: Find similar positions from a variation (#918 AC9)', () => {
+  test('searches that position, "Back to Weakness Library" reopens the dialog, and browser Back closes it', async ({ page }) => {
+    await setupJourneyApiMocks(page, libraryMocks());
+    await openLibrary(page);
+    await structuralCard(page).getByRole('button', { name: /See variations/i }).click();
+    const search = page.waitForRequest((r) => /\/api\/positions\/similar\?/.test(r.url()));
+    await page.getByRole('dialog').locator(`[data-variation-id="${VARIATION_B.positionId}"]`).getByRole('button', { name: 'Find similar positions' }).click();
+    expect(new URL((await search).url()).searchParams.get('fen')).toBe(VARIATION_B.fen);
+    await expect(page).toHaveURL(/#similar-positions/);
+
+    await page.getByRole('button', { name: 'Back to Weakness Library' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: /Practice position/i })).toHaveCount(3);
+    await page.goBack();
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(/#weaknesses/);
   });
 });
 
@@ -735,7 +758,6 @@ test.describe('J01 happy path @real', () => {
 // Added by the delivery audit (G12): an agreed state that had no test.
 test.describe('Library: agreed states without a test (G12)', () => {
   test('browser Back closes the variations dialog and stays on the Library', async ({ page }) => {
-    test.fail(true, 'Not built: a history entry for the variations dialog (F171; G12)');
     await setupJourneyApiMocks(page, libraryMocks());
     await openLibrary(page);
     await structuralCard(page).getByRole('button', { name: /See variations/i }).click();
@@ -759,7 +781,6 @@ test.describe('Library: unanalysed occurrences and preparation (F178, F179)', ()
   };
 
   test('a card says how many occurrences are not analysed yet, and its shares are over the analysed ones', async ({ page }) => {
-    test.fail(true, 'Not built: "9 of 12 not analysed yet" and shares over the evaluated occurrences (PO-DEC-14, F178; backend #903 AC4)');
     await setupJourneyApiMocks(page, libraryMocks({ recurringWeaknesses: [partlyAnalysed], recurringWeaknessResolver: () => [partlyAnalysed] }));
     await openLibrary(page);
     const card = structuralCard(page);
@@ -768,17 +789,16 @@ test.describe('Library: unanalysed occurrences and preparation (F178, F179)', ()
   });
 
   test('a card with nothing analysed shows only that line, never a 0% bar', async ({ page }) => {
-    test.fail(true, 'Not built: only "12 of 12 not analysed yet" when nothing is evaluated (PO-DEC-14, F178; backend #903 AC4)');
     const none = { ...partlyAnalysed, evaluatedOccurrences: 0, unevaluatedOccurrences: 12, evalLossPercentages: {} };
     await setupJourneyApiMocks(page, libraryMocks({ recurringWeaknesses: [none], recurringWeaknessResolver: () => [none] }));
     await openLibrary(page);
     const card = structuralCard(page);
     await expect(card).toContainText('12 of 12 not analysed yet');
-    await expect(card).not.toContainText('0%');
+    await expect(card.getByTestId('loss-share-bar')).toHaveCount(0);
+    await expect(card.getByText(/Played well \d+%/)).toHaveCount(0);
   });
 
   test('"Build clusters" is disabled while the games are being prepared, and enabled when they are ready', async ({ page }) => {
-    test.fail(true, 'Not built: Build clusters waits for preparation, with the progress line (PO-DEC-15, F179; backend #908)');
     await setupJourneyApiMocks(page, libraryMocks({ recurringWeaknesses: [], recurringWeaknessResolver: () => [] }));
     // PROVISIONAL (#908): the preparation read of the Similar Positions journey, shared by the Library.
     let state: Record<string, unknown> = { state: 'RUNNING', preparedPositions: 120, totalPositions: 300 };

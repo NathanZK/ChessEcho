@@ -445,7 +445,7 @@ test.describe('Journey J05: Game Import (guest and signed in)', () => {
 
     // 1. Signing out drops the progress; nothing is carried over.
     await page.getByRole('button', { name: /Sign out/i }).click();
-    await expect(page.getByRole('link', { name: /Sign In/i })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('link', { name: /Sign In/i })).toBeVisible();
     await page.evaluate(() => { window.location.hash = 'import'; });
     await expect(page.getByRole('button', { name: /Import Job Active.../i })).toHaveCount(0);
 
