@@ -24,19 +24,22 @@ The goal is to change habits, not to memorize engine lines.
 
 ## Features
 
-### Primary Core Destinations
+### Header tabs
 
-- **1. Recurring Weaknesses**: Automated habit detection and on-demand Structural & Dynamic clustering via CWTS Leiden. Browse recurring mistake clusters, inspect member positions with played vs. target moves and Stockfish evaluation loss, and practice individual cluster positions.
-- **2. Practice Puzzles**: Personalized tactical drills generated from your actual games. Features interactive Stockfish move evaluation, continuation exploration, and blindfold training.
-- **3. Import Games**: Asynchronous game ingestion from the Chess.com public API with live progress polling, resilient archive checkpointing, and connected account management.
-- **4. My Games**: Move-by-move Stockfish game evaluation, mistake classification, retry practice, and exact-ply Chess.com review links.
+- **Weakness Library**: your recurring weaknesses as Structural and Dynamic clusters (CWTS Leiden), built on request with **Build clusters**. Inspect member positions with played vs. engine moves and evaluation loss, see each variation (signed in), and practise a weakness. **Analyze my games** starts engine analysis from here (and from Exact-Position Analysis).
+- **Practice Puzzles**: the practice queue. It holds the member positions of your active cluster snapshots, weakness by weakness, most costly weakness first; when signed in, your practice schedule orders the positions inside each. **Prev Weakness** / **Next Weakness** move between weaknesses, and a missed puzzle comes back at the end of its weakness. Continuation exploration and blindfold training are built in.
+- **My Games**: imported games with per-game analysis on request (**Analyze** / **View analysis**), mistake classification, **Practice this mistake**, similar positions for a move, and Chess.com links to the exact move.
+- **Import Games**: Chess.com import with live progress, archive checkpointing and connected-account management. Importing stores games and positions only; it never runs engine analysis.
+- **Progress** (signed in): every weakness and exact position you have practised, with your mistake rate in games before practice and since, its trend, and a **Practise** button per row.
 
-### Secondary Tools (`Explore / Tools`)
+Every practice entry (the tabs above and the tools below) opens one practice view with one judging rule: a move the position's stored data knows is judged at once; any other move goes to `GET /api/puzzles/evaluate-move`, which answers from stored engine analysis when it can and runs Stockfish otherwise. While it is asked, the board shows "Evaluating…".
 
-- **Exact-Position Analysis**: Granular position-level blunder analysis with scoped filtering by player color, game phase, mistake frequency, and evaluation loss threshold.
-- **Decision Timing**: Isolate positions where you spent significant clock time deciding, filtered by speed and minimum severity.
-- **Similar Positions**: Retrieve structurally and dynamically similar tactical positions across your games using dual-mode retrieval.
-- **Explore a Position**: Freeform interactive board exploration (`ExplorePositionModal`) from any FEN or move sequence with live Stockfish evaluations.
+### Explore / Tools
+
+- **Exact-Position Analysis**: positions you reached repeatedly and keep losing evaluation in, filtered by colour, game phase, time control, mistake count and evaluation loss.
+- **Decision Timing**: positions where you spent significant clock time, filtered by speed and minimum severity (signed in).
+- **Similar Positions**: structurally and dynamically similar positions across your games.
+- **Explore a position…**: a free board from any FEN or move sequence, with live Stockfish evaluation.
 
 ### Core Capabilities
 
@@ -55,7 +58,7 @@ The goal is to change habits, not to memorize engine lines.
 | **Database** | PostgreSQL 16, Flyway |
 | **Chess engine** | Stockfish (subprocess, depth 16) |
 | **Chess libraries** | chesslib 1.3.7 (PGN parsing & FEN generation), CWTS Leiden 1.3.0 (graph community clustering) |
-| **Frontend** | Next.js 16.4.1, React 19, TypeScript 5 |
+| **Frontend** | Next.js 16.4.5, React 19, TypeScript 5 |
 | **Board UI** | react-chessboard, chess.js |
 | **Styling** | Tailwind CSS 4 |
 | **Backend testing** | JUnit 5, Mockito, Testcontainers (PostgreSQL 16), PIT (mutation testing) |
@@ -78,8 +81,8 @@ The goal is to change habits, not to memorize engine lines.
 ### 1. Clone
 
 ```bash
-git clone https://github.com/<your-username>/ChessProbe.git
-cd ChessProbe
+git clone https://github.com/NathanZK/ChessEcho.git
+cd ChessEcho
 ```
 
 ### 2. Install Stockfish
@@ -113,7 +116,7 @@ This starts a PostgreSQL 16 container (`chessprobe-postgres`) on port `5432` wit
 - User: `chessprobe`
 - Password: `chessprobe_pass`
 
-Data is persisted in a named Docker volume (`postgres_data`).
+Data is persisted in a named Docker volume, `postgres_data` prefixed with the Compose project name (for a checkout in `ChessEcho/`, `chessecho_postgres_data`).
 
 ### 4. Start the Backend
 
@@ -145,7 +148,7 @@ Runs the backend inside Docker without requiring a local Java 21 JDK or Stockfis
 
 ```bash
 make up          # pulls the latest published image and starts database + application
-make app-up      # pulls the latest published image and starts only the application
+make app-up      # pulls the latest published image and starts the application (Compose starts PostgreSQL too)
 ```
 
 To run your local source instead (useful for verifying container parity), build and run the local image, tagged `chess-probe`:
@@ -158,7 +161,7 @@ make app-up-local   # starts the application from the already-built local image
 
 > **Note:** The published image is built for **`linux/arm64` (Apple Silicon)** only. On other architectures, use `make up-local`.
 
-The containerized backend calls the real Chess.com PubAPI and uses the Stockfish binary bundled in the image. Set `CHESS_PUBAPI_USERNAME` and `CHESS_PUBAPI_CONTACT` (see the PubAPI note above) in a `.env` file at the repository root; Docker Compose reads it automatically. The Chess.com test double (a generated 10-game archive) and the depth-capped Stockfish wrapper in `scripts/test-double/` are used only by the full-stack E2E job, through `docker-compose.e2e.yml`; `npm run test:e2e:docker` runs the same happy-path journeys as the mocked suite against that stack (`JOURNEY_BACKEND=real`).
+The containerized backend calls the real Chess.com PubAPI and uses the Stockfish binary bundled in the image. Set `CHESS_PUBAPI_USERNAME` and `CHESS_PUBAPI_CONTACT` (see the PubAPI note above) in a `.env` file at the repository root; Docker Compose reads it automatically. The Chess.com test double and the depth-capped Stockfish in `scripts/test-double/` are used only by the real-backend journeys (see [Running Tests](#running-tests)).
 
 To inspect container logs:
 
@@ -262,23 +265,25 @@ make down   # stops and removes both application and database containers
 ## How It Works
 
 ```
-Import Chess.com games
+Import Games: fetch Chess.com archives, replay each game (chesslib),
+store positions and occurrences (4-field FEN hash). No engine work.
+        ↓ (in the background, after the import completes)
+Similarity preparation: Stockfish lines for each position, used by
+Dynamic clusters and similar-position search
         ↓
-Replay each game move-by-move (chesslib)
+"Analyze my games": Stockfish (depth 16) evaluates each of your positions
+that has no stored analysis and has been reached 5+ times by one account
+with one colour, and every move played there
         ↓
-Identify unique board positions (4-field FEN hash)
+Exact-Position Analysis: positions where you repeatedly lose evaluation,
+computed on request from occurrences and stored analysis
         ↓
-Count occurrences per account and player color
+"Build clusters": Structural and Dynamic clusters (relaxed MNN graph +
+Leiden), saved as a new snapshot per build, ranked most costly first
         ↓
-Positions reached 5+ times → Stockfish analysis candidates
+Practice Puzzles: the active snapshots' members, weakness by weakness
         ↓
-Stockfish evaluates position baseline + each historically played move
-        ↓
-Compare historical moves against engine evaluation → compute eval loss
-        ↓
-Aggregate by account: mistakeCount, averageLoss, recency-weighted priority
-        ↓
-Rank recurring weaknesses and serve as personalized puzzles
+Progress: mistake rate in your games before and since practice
 ```
 
 ### Why Recurring Positions?
@@ -302,69 +307,59 @@ Move-order transpositions that produce legally identical positions are grouped t
 
 ## Architecture
 
-ChessProbe has no monolithic linear pipeline. It operates as **decoupled processing lifecycles** coordinating through shared PostgreSQL persistence and managed Stockfish engine subprocesses:
+Work runs in separate lifecycles that share PostgreSQL and start Stockfish as a subprocess:
 
 ```mermaid
-%%{init: {"htmlLabels": false, "flowchart": {"htmlLabels": false, "diagramPadding": 120}}}%%
-flowchart TB
-    subgraph External ["External Services & Subprocesses"]
-        PubAPI["Chess.com PubAPI"]
-        Stockfish["Stockfish Engine<br/>(Subprocess)"]
+flowchart LR
+    UI["Next.js frontend"]
+    PubAPI["Chess.com PubAPI"]
+    SF["Stockfish subprocess"]
+    DB[("PostgreSQL")]
+
+    subgraph Backend ["Spring Boot backend"]
+        Import["Import job<br/>GameImportService"]
+        Prep["Similarity preparation<br/>SimilarityPreparationService<br/>→ DynamicContinuationCoordinator"]
+        Queue["Engine analysis, one job at a time per account<br/>AccountAnalysisQueue"]
+        Clusters["Cluster builds<br/>RecurringWeaknessDiscoveryService"]
+        Live["Live engine queries<br/>evaluate-move, similar positions"]
+        Reads["Reads: weaknesses, puzzles,<br/>games, progress"]
     end
 
-    subgraph DataStore ["Shared PostgreSQL Persistence"]
-        DB_Core[("Accounts, Games, Positions,<br/>Occurrences, Engine Analysis")]
-        DB_Clusters[("Cluster Snapshots,<br/>Clusters, Assignments")]
-        DB_User[("Users, Sessions, Credentials,<br/>Training Attempts & Events")]
-    end
-
-    subgraph Workflows ["Decoupled Processing Lifecycles"]
-        W1["1. Game Ingestion Pipeline<br/>Async Job: Archives to Replay,<br/>Occurrences & Candidate Eval"]
-        W2["2. Weakness & Practice Derivation<br/>Read-Time Join: Occurrences,<br/>Evaluations, Recency Decay"]
-        W3["3. Thematic Clustering & Discovery<br/>Async Snapshot Job:<br/>Relaxed MNN + CWTS Leiden"]
-        W4["4. Dynamic Similarity Retrieval<br/>Online Query: DynamicInvertedIndex<br/>+ Stockfish MultiPV Rerank"]
-        W5["5. Individual Game Analysis<br/>On-Demand: Ply Evaluation,<br/>Mistake Review (429 Throttled)"]
-        W6["6. Interactive Move Evaluation<br/>Online Query: Live Stockfish<br/>via MoveEvaluationService"]
-    end
-
-    PubAPI -.-> W1
-    W1 --> DB_Core
-    W1 -.-> Stockfish
-    Stockfish -.-> DB_Core
-
-    DB_Core --> W2
-    DB_User --> W2
-
-    DB_Core --> W3
-    W3 --> DB_Clusters
-
-    DB_Core --> W4
-    W4 -.-> Stockfish
-
-    DB_Core --> W5
-    W5 -.-> Stockfish
-    W5 --> DB_Core
-
-    W6 -.-> Stockfish
+    UI -- "POST /api/games/import" --> Import
+    PubAPI --> Import
+    Import -- "after the job completes" --> Prep
+    UI -- "POST /api/analysis/start<br/>POST /api/games/{id}/analyze" --> Queue
+    UI -- "POST /api/weaknesses/recurring/discover" --> Clusters
+    UI --> Live
+    UI --> Reads
+    Prep -.-> SF
+    Queue -.-> SF
+    Live -.-> SF
+    Import --> DB
+    Prep --> DB
+    Queue --> DB
+    Clusters --> DB
+    Live -- "stored analysis first" --> DB
+    Reads --> DB
 ```
 
 ### Components
 
-**Next.js frontend** — `/` contains 4 primary core views (Recurring Weaknesses with on-demand Structural & Dynamic Leiden clustering, Practice Puzzles, Import Games, and My Games) and secondary tools under Explore / Tools (Exact-Position Analysis, Decision Timing, Similar Positions, and Explore a Position), plus separate `/login` and `/register` routes. Tab state is reflected in the URL hash and browser storage; session identity remains server-authoritative. See the [frontend architecture guide](docs/architecture/frontend.md) for route-to-API/UI traces, state ownership, and diagrams.
+**Next.js frontend** — `/` holds the five header tabs (Weakness Library, Practice Puzzles, My Games, Import Games, Progress) and the Explore / Tools menu (Exact-Position Analysis, Decision Timing, Similar Positions, Explore a position…), plus separate `/login` and `/register` routes. Every practice entry opens `PracticePuzzlesView`, laid out by `PracticeWorkspace` (board left, panel right), which the game analysis page also uses. Tab state is reflected in the URL hash and browser storage; session identity remains server-authoritative. See the [frontend architecture guide](docs/architecture/frontend.md).
 
-**Kotlin/Spring Boot backend** — handles game import (via Chess.com's public API), PGN parsing, position detection, engine analysis orchestration, weakness calculation, and puzzle serving. Runs on port 8080. See the [backend architecture guide](docs/architecture/backend-architecture.md) for request-to-service and persistence traces.
+**Kotlin/Spring Boot backend** — game import from Chess.com's public API, PGN parsing, position detection, engine analysis, weakness ranking, cluster builds and the practice queue. Runs on port 8080. See the [backend architecture guide](docs/architecture/backend-architecture.md).
 
-**PostgreSQL** — stores provider-neutral users/sessions, canonical chess accounts, imported games, board positions, position occurrences, engine analysis results, and import jobs with immutable initiating-user attribution. Schema is managed by one clean `V1__baseline.sql` migration; the unreleased V1/V2 history and any V3 upgrade/quarantine path are not used. See [`docs/engineering/repository-conventions.md`](docs/engineering/repository-conventions.md) for the pre-deployment default this reflects and when it no longer applies.
+**PostgreSQL** — stores users and sessions, chess accounts, imported games, positions and occurrences, engine analysis, import jobs, cluster snapshots, stored continuations and training attempts. Schema is managed by one clean `V1__baseline.sql` migration; see [`docs/engineering/repository-conventions.md`](docs/engineering/repository-conventions.md) for the pre-deployment default this reflects and when it no longer applies.
 
 Imported games and position occurrences belong to a `ChessAccount` and are shared account data, not data owned by the user who imported them. Engine analysis is shared by position, while weakness ranking is calculated for the selected account.
 
-**Asynchronous import job** — when a game import is started, the backend creates a job record and executes the pipeline asynchronously. Live game progress is checkpointed after each archive. Game ingestion and the subsequent Stockfish analysis have independent statuses on the same job, and the frontend polls both every two seconds. Authenticated imports require the caller's explicit current connection; guests import by username regardless of connection state. Any guest can poll a job by id; signed-in users can poll jobs they started or jobs of an account they are connected to. A second start request for an account with an active job adopts that job.
+**Import job** — `POST /api/games/import` creates a job and runs it asynchronously; the page polls `GET /api/jobs/{id}`. Progress is checkpointed after each archive. The job stores games, positions and occurrences and never starts engine analysis. Once it completes, `SimilarityPreparationService` queues the account's positions on `DynamicContinuationCoordinator`, which computes their Stockfish continuations in the background, only while no engine permit is held. Authenticated imports require the caller's explicit current connection; guests import by username. A second start for an account with an active import adopts that job.
 
-**Stockfish analysis** — qualifying positions are analyzed by spawning Stockfish as a subprocess. The baseline position evaluation and the evaluation of each historically played move are stored. Analysis runs at depth 16.
+**Engine analysis on request** — **Analyze my games** (`POST /api/analysis/start`) analyses the account's positions that have no stored analysis and have been reached at least 5 times by one account with one colour (yours or another account's: positions are shared); **Analyze** on a game (`POST /api/games/{id}/analyze`) analyses every half-move of that game. Both run on `AccountAnalysisQueue`: one job at a time per account, in submission order, held only in memory (a restart drops queued work). Stockfish runs at depth 16 and stores the baseline evaluation and the evaluation of each move played.
 
-**Global engine-analysis reuse** — engine analysis is stored at the position level, not the user level. If two different users have both reached the same position, Stockfish only runs once and results are shared.
+**Global engine-analysis reuse** — engine analysis is stored at the position level, not the user level. If two users have reached the same position, Stockfish runs once and the result is shared.
 
-**On-demand weakness calculation** — weakness ranking is computed per request by joining position occurrences, engine analysis, and per-move evaluations. There is no precomputed materialized view.
+**On-demand weakness calculation** — the exact-position weakness list is computed per request by joining position occurrences, engine analysis and per-move evaluations.
 
 ### Domain Model
 
@@ -390,7 +385,7 @@ UserPositionStats   (aggregated reach counts per account/position/color)
 
 3. **Occurrence counts are tracked per account and per color separately.** A position reached 4 times as White and 4 times as Black produces 4 White occurrences and 4 Black occurrences — not 8 combined.
 
-4. **Positions reaching the occurrence threshold become Stockfish analysis candidates.** The default threshold is 5. Stockfish evaluates the baseline position and every historical move played from it.
+4. **Positions reaching the occurrence threshold become Stockfish analysis candidates.** The default threshold is 5. When you start analysis (**Analyze my games**), Stockfish evaluates the baseline position and every historical move played from it.
 
 5. **Eval loss is computed per move.** For each historical move, the difference between the engine's best-move evaluation and the evaluation of the move actually played is stored in pawns.
 
@@ -405,9 +400,9 @@ UserPositionStats   (aggregated reach counts per account/position/color)
 
 ### Important Limitation: Exact Position Matching
 
-ChessProbe currently works with **exact recurring positions**. It identifies games where the identical board state was reached, not games that share a broader strategic theme.
+Weakness detection starts from **exact recurring positions**: games where the identical board state was reached. The Weakness Library then groups positions that share board-structure tokens (Structural) or engine-line tokens (Dynamic), but it does not name a strategic theme.
 
-It does not currently recognize abstract patterns such as:
+It does not recognize abstract patterns such as:
 - *"You frequently push pawns in front of your castled king"*
 - *"You tend to exchange your fianchettoed bishop too early"*
 
@@ -419,7 +414,7 @@ These are future research directions. The current system identifies concrete, fr
 
 ChessProbe is a **functional MVP**. The core pipeline works end-to-end:
 
-**Import → Engine Analysis → Weakness Detection → Personalized Puzzle Practice**
+**Import → Analyze my games → Weakness Library → Practice → Progress**
 
 ---
 
@@ -436,7 +431,7 @@ Practical evidence ranking adjusts `recommendationPriority` using historical gam
 - **SUCCESSFUL** ($p^- \ge 0.60$): Reduces recommendation priority by **-25%** ($\times 0.75$).
 - **Inconclusive** ($N < 5$ or interval spans threshold): Priority remains unchanged.
 
-Recommendation priority is reported with each weakness; no list is ordered by it. To turn practical ranking off without restarting the database, set `CHESS_WEAKNESS_PRACTICAL_RANKING_ENABLED=false` in the environment or `.env` file. For the full mathematical derivations, z-score calibration, and parameter specifications, see the [Practical Weakness Prioritization Specification](docs/architecture/practical-weakness-prioritization.md).
+Recommendation priority is reported with each weakness; no list is ordered by it. To turn practical ranking off, set `CHESS_WEAKNESS_PRACTICAL_RANKING_ENABLED=false` in the environment or `.env` file and restart the backend; stored data is unchanged. For the full mathematical derivations, z-score calibration, and parameter specifications, see the [Practical Weakness Prioritization Specification](docs/architecture/practical-weakness-prioritization.md).
 
 ---
 
@@ -444,9 +439,10 @@ Recommendation priority is reported with each weakness; no list is ordered by it
 
 - **Optional authentication.** Guests can import and read shared Chess.com data by username regardless of connection state. Multiple users may connect the same Chess.com account, while each user may have only one active connection. Authenticated imports and personal Progress require the caller's explicit current connection; personal training history survives disconnect and is available again after reconnect.
 - **Chess.com only.** Lichess is not currently implemented.
-- **Engine analysis can take several minutes for large histories.** A player with thousands of games may have many qualifying positions, each requiring individual analysis.
-- **Stockfish runs sequentially as a subprocess.** A new process is spawned per position analysis. There is no persistent engine connection or analysis pool. This is the primary performance bottleneck for large imports.
-- **Exact position matching only.** Weaknesses are identified from identical recurring board states, not from generalized chess concepts or strategic patterns.
+- **Engine analysis can take several minutes for large histories.** Each qualifying position needs its own search; a new Stockfish process is started per search, and engine work shares a small permit pool (`chess.similarity.dynamic.max-concurrent-sessions`, default 2).
+- **Analysis queue is in memory.** A backend restart drops queued and running analysis; start it again.
+- **Exact positions first.** Weaknesses are identified from identical recurring board states; clusters group them by shared tokens, not by named chess concepts.
+- **Desktop only.** The interface is built for windows 1280 px wide and wider.
 - **Intentional or unusual opening choices can produce false positives.** Evaluation loss does not always mean a recurring mistake by human standards.
 - **No opening name classification.** Weakness positions are not currently labeled with ECO codes or opening names.
 - **Position Progress requires authentication.** The header's **Progress** tab lists practised weaknesses and exact positions; guests must sign in to view personal progress.
@@ -459,25 +455,38 @@ Recommendation priority is reported with each weakness; no list is ordered by it
 
 ```bash
 cd backend
-./gradlew test          # run all tests
-./gradlew ktlintCheck   # lint
-./gradlew ktlintFormat  # auto-format
+./gradlew test                     # run all tests (needs Docker)
+./gradlew ktlintCheck              # lint
+./gradlew detektMain detektTest    # static analysis
+./gradlew ktlintFormat             # auto-format
 ```
 
-Backend tests use H2 in-memory and require neither PostgreSQL nor Stockfish. The suite includes:
-- Unit tests for position parsing, weakness calculation, engine analysis orchestration, and priority ranking
-- Integration tests covering the full game import pipeline with a mocked Chess.com HTTP client
+The integration tests (those extending `AbstractIntegrationTest` and the PostgreSQL-specific ones) start PostgreSQL 16 through Testcontainers, so Docker must be running; the remaining Spring tests use H2 in memory. Tests that need a real Stockfish binary are skipped when none is on `PATH`.
 
 ### Frontend
 
 ```bash
 cd frontend
-npm run test           # vitest run (unit and component suites)
-npm run test:journeys  # deterministic Playwright user journeys
-npm run test:e2e:docker  # real-backend journeys against the Docker stack
-npx tsc --noEmit       # type-check
-npm run lint           # eslint
-npm run build          # production build
+npm run test             # vitest run (unit and component suites)
+npx tsc --noEmit         # type-check
+npm run lint             # eslint
+npm run build            # production build
+npx playwright install chromium   # once, before the journeys
+CI=1 npm run test:journeys   # Playwright user journeys (mocked backend) on the build above, as CI runs them
+```
+
+### Real-backend journeys
+
+`npm run test:e2e:docker` runs the happy-path journeys (`@real`) against a real backend that imports synthetic games from a Chess.com test double and uses a depth-capped Stockfish. It needs ports 5432, 8080, 8085 and 3000 free (`make down` stops the development stack). From the repository root:
+
+```bash
+make app-build                       # local backend image, tagged chess-probe
+node scripts/test-double/server.js & # Chess.com test double on port 8085
+until curl -s http://localhost:8085/health > /dev/null; do sleep 0.5; done
+CHESSPROBE_IMAGE=chess-probe docker compose -p chessecho-e2e -f docker-compose.yml -f docker-compose.e2e.yml up -d postgres app
+until curl -s http://localhost:8080/api/me > /dev/null; do sleep 1; done
+cd frontend && npm run build && npm run test:e2e:docker
+cd .. && docker compose -p chessecho-e2e down -v   # then stop the test double (kill %1)
 ```
 
 ---
@@ -488,62 +497,23 @@ Backend responsibilities and implementation-level endpoint traces are documented
 
 A source-derived reference of endpoints, request/response types, error codes and the database schema is generated into [`docs/generated/`](docs/generated/README.md) by `node scripts/generate-docs.mjs`; that page also describes the CI drift check, the GitHub Pages publishing and the repository settings they need.
 
-**Start a game import**
-```http
-POST /api/games/import
-```
-```json
-{
-  "username": "YourChessComUsername",
-  "platform": "CHESS_COM",
-  "timeControls": ["BLITZ", "RAPID"],
-  "playerColor": "BOTH",
-  "fromDate": "2024-01",
-  "toDate": "2025-12"
-}
-```
-Returns `202 Accepted` with a `jobId`. If an import is already in progress for this account, that job is returned (adopted, `adopted: true`) with its own period and settings. A new guest account name is confirmed with Chess.com first (`404 PLAYER_NOT_FOUND`, `503 CHESS_COM_UNAVAILABLE`).
+The main flow, in order (signed-in callers name an `accountId` they are connected to; guests name a Chess.com `username`):
 
-**Poll import job status**
-```http
-GET /api/jobs/{jobId}
-```
-Returns the ingestion status (`QUEUED`, `PROCESSING`, `COMPLETED`, or `FAILED`), live processed/imported/skipped game counters, and a separate Stockfish analysis status. Ingestion becomes `COMPLETED` before analysis begins; analysis failures do not change the completed import status.
+| Step | Endpoint |
+|---|---|
+| Connect a Chess.com account (signed in) | `POST /api/accounts` |
+| Start an import (202 with a `jobId`; an active import for the account is adopted) | `POST /api/games/import` |
+| Poll the import | `GET /api/jobs/{jobId}` |
+| Start or join account analysis; read its progress | `POST /api/analysis/start`, `GET /api/analysis/status` |
+| Exact-position weaknesses and the times you reached one | `GET /api/positions/weaknesses`, `GET /api/positions/{positionId}/occurrences` |
+| Build clusters; list them | `POST /api/weaknesses/recurring/discover`, `GET /api/weaknesses/recurring` |
+| The practice queue | `GET /api/puzzles` |
+| Judge a move | `GET /api/puzzles/evaluate-move` |
+| Record an attempt | `POST /api/puzzles/attempt` |
+| Imported games; analyse one | `GET /api/games`, `POST /api/games/{id}/analyze`, `GET /api/games/{id}/analysis` |
+| Progress (signed in) | `GET /api/progress/weaknesses`, `GET /api/progress/positions` |
 
-
-
-
-
-
-**Get recurring weaknesses**
-```http
-GET /api/positions/weaknesses?platform=CHESS_COM&username=YourUsername&playerColor=BOTH&minEvalLoss=0.8&minMistakeCount=3&page=0&size=20
-```
-
-| Parameter | Default | Description |
-|---|---|---|
-| `platform` | required | `CHESS_COM` |
-| `username` | required | Chess.com username |
-| `playerColor` | required | `WHITE`, `BLACK`, or `BOTH` |
-| `minEvalLoss` | `0.8` | Minimum pawn loss to count a move as a mistake |
-| `minMistakeCount` | `3` | Minimum qualifying mistakes; can be set as low as 1 |
-| `phase` / `timeControl` | none | Count only that game phase and speed |
-| `page` / `size` | `0` / `20` | Pagination |
-
-Positions are listed most costly first (average loss). Each time you reached one:
-```http
-GET /api/positions/{positionId}/occurrences?platform=CHESS_COM&username=YourUsername&playerColor=WHITE
-```
-
-**Get personalized puzzles**
-```http
-GET /api/puzzles?platform=CHESS_COM&username=YourUsername&tag=LOSS&limit=10&page=0
-```
-
-**Get imported games**
-```http
-GET /api/games?platform=CHESS_COM&username=YourUsername&page=0&size=20
-```
+The `POST` endpoints above require the CSRF header.
 
 ---
 

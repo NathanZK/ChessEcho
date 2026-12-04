@@ -10,7 +10,7 @@ accounts. It does not select or integrate a production identity provider.
   display name, or Chess.com username.
 - Provider-neutral external identities, persisted and uniquely resolved by
   `(issuer, subject)`.
-- Opaque, server-side sessions with a full lifecycle (create, expiry, rotation,
+- Opaque, server-side sessions with a full lifecycle (create, expiry,
   revocation, logout, cleanup) where the raw secret is never persisted or exposed.
 - A secure cookie/CSRF/credentialed-CORS request boundary that fails closed.
 - An explicit development-only principal that cannot activate in production.
@@ -72,10 +72,9 @@ Lifecycle (all mutations are `@Transactional`):
 - **resolve** — hash the cookie secret, load by `token_hash`, reject if revoked or
   past idle/absolute expiry, otherwise slide the idle window (capped by the
   absolute expiry) and return the principal.
-- **rotate** — within one transaction, revoke the old row and insert a new one for
-  the same user (atomic swap: never two live or zero live sessions on commit).
 - **revoke** — set `revoked_at` (idempotent).
-- **cleanup** — a `@Scheduled` sweep deletes revoked/absolutely-expired rows.
+- **cleanup** — a `@Scheduled` sweep (`chessprobe.auth.session.cleanup-interval-ms`,
+  default hourly) deletes revoked/absolutely-expired rows.
 
 Idle and absolute lifetimes come from `chessprobe.auth.session.*` (defaults: idle
 30 minutes sliding, absolute 30 days).
@@ -97,8 +96,9 @@ concrete adapter and it exists only inside the development allowlist.
   never exposes the raw secret.
 - **`CsrfEnforcementInterceptor`** enforces double-submit CSRF on the
   state-changing endpoints (`POST /api/logout`, `POST /api/dev/session`,
-  `POST /api/accounts`, `POST /api/games/import`, `POST /api/games/{id}/analyze`,
-  `POST /api/puzzles/attempt`, `POST /api/puzzles/events`,
+  `POST /api/accounts`, `DELETE /api/accounts/{accountId}/connection`,
+  `POST /api/games/import`, `POST /api/games/{id}/analyze`,
+  `POST /api/analysis/start`, `POST /api/puzzles/attempt`, `POST /api/puzzles/events`,
   `POST /api/weaknesses/recurring/discover`,
   `POST /api/weaknesses/recurring/jobs/{jobId}/cancel`, `POST /api/register`, and
   `POST /api/login`), comparing the
@@ -149,6 +149,8 @@ can never restore a prior user's data.
 | Poll import jobs | Allowed for any job by id | Allowed for jobs the caller started, and for any job of an account the caller is connected to |
 | Read games, puzzles, and weakness analysis | Allowed by username, regardless of connection state | Allowed for any existing account ID |
 | Read personal Progress | Sign-in required | Requires explicit ID of the caller's current connection |
+| Read Decision Timing (long decisions) and a cluster's member positions | Sign-in required | Requires a connection to the account |
+| Start or read engine analysis (account or one game) | Allowed by username with CSRF on starts; a guest's run and game analysis are readable only with the account's `X-Analysis-Token`, and a guest without it gets 409 while a run is active | Account analysis requires a connection to the account; game analysis works for any existing account |
 | Continue puzzles, evaluate moves, and use analysis UI | Allowed | Allowed |
 | Connect or disconnect a Chess.com account | Not allowed | `POST /api/accounts` and `DELETE /api/accounts/{accountId}/connection`; one active connection per user |
 | Persist personal training history across devices | Not allowed | Training data is scoped to the authenticated user and selected account |

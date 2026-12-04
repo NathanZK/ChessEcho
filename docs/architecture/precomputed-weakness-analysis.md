@@ -11,7 +11,7 @@ The system should:
 * Store evaluations for historical moves and a range of alternative moves.
 * Keep puzzle and weakness retrieval fast and paginated.
 * Avoid recalculating hundreds of thousands of occurrences during API requests.
-* Replace the current scheduled Stockfish polling with an explicit analysis step in the import pipeline.
+* Run Stockfish analysis only when the user requests it (`AccountAnalysisQueue`); import runs no engine analysis.
 
 ---
 
@@ -55,7 +55,7 @@ shown above.
 
 A `Game` represents one imported chess game.
 
-It must retain enough information to identify the players and determine which side the Chess.com/Lichess account played.
+It must retain enough information to identify the players and determine which side the Chess.com account played (`CHESS_COM` is the only platform).
 
 Relevant fields include:
 
@@ -66,19 +66,23 @@ Relevant fields include:
 * nullable `timeControl`
 * nullable `playedAt`
 * nullable `result`
+* nullable `whiteOutcome` (`white_outcome`)
 * nullable `whiteUsername`
 * nullable `blackUsername`
 * `createdAt`
+* nullable `analysisRequestedAt` (set when analysis of the game is first requested)
 
 The associated `ChessAccount` identifies the imported user's account and owns
 the platform. Player ratings are not persisted. `whiteUsername` and
 `blackUsername` identify the players and allow the imported account's side to
 be determined.
 
-The current Chess.com import writes `white.result` directly into `Game.result`
-regardless of whether the imported account played White or Black. Therefore
-`result` is currently a white-side source value, not a normalized
-account-perspective outcome.
+The Chess.com import writes `white.result` directly into `Game.result`
+regardless of whether the imported account played White or Black, so `result`
+is a white-side source value. At import, `GameOutcomeNormalizer` also stores the
+normalized White outcome (win/draw/loss) in `white_outcome`; readers such as
+Progress reverse it for Black, and practical evidence re-derives the account's
+outcome with the same normalizer.
 
 ---
 
@@ -109,6 +113,7 @@ It contains:
 * `playerColor`
 * `plyNumber`
 * `movePlayed`
+* nullable `decisionTimeMs` and `remainingClockMs` (clock data for Decision Timing)
 
 For example:
 
@@ -140,9 +145,10 @@ It contains:
 * `id`
 * `position`
 * `depth`
-* nullable `baselineEvalCp`
+* nullable `baselineEvalCp` / `baselineEvalMate`
 * nullable `bestMove`
-* nullable `bestMoveEvalCp`
+* nullable `bestMoveEvalCp` / `bestMoveEvalMate`
+* nullable `multiPv`
 * child `moveEvaluations`
 * `analyzedAt`
 
@@ -164,7 +170,7 @@ Each record contains:
 
 * `engineAnalysis`
 * `move`
-* nullable `evalCp`
+* nullable `evalCp` / `evalMate`
 * nullable `evalLossFromBest`
 
 The `evalLossFromBest` represents how much worse the move is than Stockfish's best move from the player's perspective.
@@ -254,8 +260,10 @@ The aggregate contains:
 * `updatedAt`
 
 The moves and game URLs are serialized values. `UserPositionWeakness` exists in
-the schema/codebase as an inactive, reserved future materialized read model, but
-the active service does not read it.
+the schema/codebase as an inactive, reserved future materialized read model.
+Nothing writes it and the weakness read path does not read it; import's
+`PuzzleSchedulingEventDispatcher` looks it up to gate game-derived scheduling
+events, so those events are not emitted while it stays empty.
 
 ---
 
@@ -274,7 +282,8 @@ every occurrence of an analysed position, whether or not the move played was
 evaluated; `priority` alone rates mistakes over evaluated occurrences. A phase or
 speed filter recounts over the matching occurrences. Separately,
 `UserPositionStats.timesReached` is an import-maintained all-occurrence summary
-updated by `GameImportService.updateUserPositionStats`; it is not an input to
+updated by `UserPositionStatsBatchService.updateUserPositionStats` during import's
+derived processing; it is not an input to
 the active weakness read path.
 
 ## mistakeCount
@@ -395,7 +404,7 @@ Therefore, the dynamic query-time architecture is fully sufficient for the MVP.
 
 | Metric | Old Implementation Baseline | Optimized Dynamic (MVP) | Materialized Read Path (Future) |
 | :--- | ---: | ---: | ---: |
-| **Total `/api/puzzles` Latency** | ~46.2 s | **~171 ms** | ~24 ms |
+| **Total `/api/puzzles` Latency** (measured when puzzles were built from this weakness list) | ~46.2 s | **~171 ms** | ~24 ms |
 | **Occurrence Data Loaded** | 432,497 rows | **5,000 candidate rows** | 0 (read from view) |
 | **Position Processing** | 372,342 positions in JVM loop | **200 qualifying positions** | 200 precomputed rows |
 | **Database Query Pattern** | $O(N)$ secondary queries (up to 1,003) | **4 bounded queries** | 1 query |

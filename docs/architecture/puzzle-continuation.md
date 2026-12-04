@@ -33,7 +33,7 @@ Continuation moves come from engine calculation behind a `MoveProvider` interfac
 ## Candidate Collection Architecture
 
 A `MoveProvider` does **NOT** return a single move or force rank 1 selection. Instead, it returns a **collection of continuation candidates** (`List<ContinuationCandidate>`):
-- **`EngineMoveProvider`**: Uses Stockfish MultiPV search (`MultiPV > 1`, default 5) and filters candidates using a continuation quality threshold (`max-eval-loss: 0.50`). Only moves within `0.50` pawns of rank 1 are returned.
+- **`EngineMoveProvider`**: Uses a depth-16 Stockfish MultiPV search (at least 2 lines, default 5) and filters candidates using a continuation quality threshold (`max-eval-loss: 0.50`). Only moves within `0.50` pawns of rank 1 are returned. Each kept move carries its forcing-PV continuation (empty if that fails); when the MultiPV search yields nothing, the single best move of a baseline analysis is returned.
 - **`ContinuationService`**: Orchestrates provider invocation without collapsing or arbitrarily reducing the candidate list to a single move. Downstream consumers/puzzles choose how to use candidate collections.
 
 ---
@@ -73,11 +73,12 @@ engine:
 ### 2. User Move Evaluation (`exploration.max-eval-loss: 0.80`)
 > **Question Answered**: *"How much evaluation did the user's move lose, and is that loss acceptable?"*
 - Evaluates the **exact** move attempted by the user from an exploration position FEN via `GET /api/puzzles/evaluate-move`.
-- **Does NOT require the user's move to be present in MultiPV=5**. If the move is rank 6, 10, etc., Stockfish performs a targeted single-move evaluation for that exact move.
-- Calculates eval loss relative to the best engine move for that position:
-  $$\text{evalLoss} = \max\left(0.0, \frac{\text{bestEvalCp} - \text{userEvalCp}}{100.0}\right)$$
+- Stored analysis first: when the position (by canonical four-field FEN) has stored engine analysis with a best move and a stored loss for the move, that result is returned without starting Stockfish.
+- Otherwise Stockfish searches at depth 16. **The user's move does not need to be in MultiPV=5**: if it is rank 6, 10, etc., Stockfish performs a targeted single-move evaluation for that exact move.
+- Eval loss is computed by `EvaluationLossPolicy.calculateEvalLoss` from the best move's and the user's move's scores (centipawn and mate cases, clamped to 0..20 pawns) and rounded to two decimals.
+- When the move cannot be compared (for example an inconclusive defence against a forced mate), `evalCp` is `null`, the loss is reported as 0.0, and the practice view shows the move as unscored and records nothing.
 - If `evalLoss <= 0.80` (using `<=` comparison), the move is accepted.
-- If `evalLoss > 0.80`, the move is rejected, the board remains at the pre-move position, and feedback is displayed. No continuation is requested.
+- If `evalLoss > 0.80`, the move is rejected and feedback is displayed; in practice a rejected first move is a miss and the board returns to the starting position. No continuation is requested.
 
 ### Threshold Independence & Server Configuration
 - `continuation.max-eval-loss` (0.50) controls which candidate moves ChessProbe may play as an opponent.
@@ -90,7 +91,7 @@ engine:
 ## Component Responsibilities & Separation of Concerns
 
 - **`ContinuationService`**: Orchestrates continuation request handling, tracks `requestedMode` vs `effectiveProvider`, and preserves candidate collections.
-- **`MoveEvaluationService`**: Evaluates arbitrary user moves against position FENs, computes evaluation loss relative to the engine baseline, and determines user move acceptability against `exploration.max-eval-loss`.
+- **`MoveEvaluationService`**: Evaluates arbitrary user moves against position FENs, from stored analysis when it has the move and otherwise from Stockfish, computes evaluation loss relative to the best move, and determines user move acceptability against `exploration.max-eval-loss`.
 - **`EngineMoveProvider`**: Encapsulates engine-based MultiPV candidate discovery and applies continuation-specific quality filtering (`continuation.max-eval-loss`).
 - **`StockfishService`**: The single, unified Stockfish engine integration for both MultiPV candidate discovery and single-move analysis.
 - **Frontend & API (`ContinuationMode`)**: Exposes domain enum `ContinuationMode` (`ENGINE`), `requestedMode`, `effectiveProvider`, and candidate collections via REST endpoints (`GET /api/puzzles/continuation`).
@@ -98,5 +99,5 @@ engine:
 ---
 
 ## Explicitly Out of Scope
-- **Opponent-Response Mechanic**: Interactive opponent response features will be built on top of this architecture in a future feature.
+- **Opponent-Response Mechanic**: Built on top of this architecture in the frontend: in practice and Line Exploration ("vs ChessProbe") the reply is chosen from the returned candidates and their forcing continuations (see [Frontend architecture](frontend.md#line-exploration)); the backend still only returns candidates.
 - **PR #49 Acceptable-Move / MultiPV Behavior**: The existing engine weakness analysis pipeline and MultiPV candidate scoring remain untouched.

@@ -1,10 +1,12 @@
 # Frontend architecture
 
-ChessProbe's frontend is a Next.js client application. `/` owns 6 active views:
-Import Games, Tactical Weaknesses (with thematic Leiden cluster discovery),
-Practice Puzzles, Long Decisions, Similar Positions, and Game Analysis;
-`/login` and `/register` are separate routes. The views switch dynamically
-inside the home route via active tab state, URL hash, and browser store recovery.
+ChessProbe's frontend is a Next.js client application. `/` owns 8 views, named
+in the header as `utils/tabNames.ts` spells them. Five are primary tabs: Weakness
+Library, Practice Puzzles, My Games, Import Games and Progress. The "Explore /
+Tools" menu holds Explore a position…, Exact-Position Analysis, Decision Timing
+and Similar Positions; below 1280 px wide one navigation menu holds them all.
+`/login` and `/register` are separate routes. The views switch inside the home
+route via active tab state, URL hash, and browser store recovery.
 The [README architecture overview](../../README.md#architecture) links this
 guide; backend processing is covered by issue
 [#425](https://github.com/NathanZK/ChessEcho/issues/425).
@@ -18,7 +20,9 @@ The [API contract](../../API_CONTRACT.md) defines request and response details.
 
 This route map leads to the focused flows below: [import and jobs](#import-games-and-job-monitoring),
 [long decisions](#long-decisions),
-[weaknesses and progress](#exact-position-analysis-and-position-progress), and
+[weaknesses and progress](#exact-position-analysis-and-position-progress),
+[the Weakness Library](#weakness-library), [account analysis](#account-analysis),
+[My Games](#my-games), and
 [practice and exploration](#practice-puzzles-and-exploration).
 
 ```mermaid
@@ -54,7 +58,7 @@ guest-eligible reads use a username after bootstrap resolves.
 
 | Route or view | UI and state owner | Data boundary and rendered outcome |
 | --- | --- | --- |
-| `/` — shared shell | `app/page.tsx` composes `Header`, `ImportGamesView`, `LongDecisionsView`, `WeaknessesList`, `SimilarPositionsView`, `GameAnalysisView`, `ProgressView`, `PracticePuzzlesView`, and `ExplorePositionModal`. `Header` changes the selected tab. The tab is reflected in the URL hash and browser storage. | A single page switches among the 7 analytical views (Import Games, Tactical Weaknesses, Practice Puzzles, Long Decisions, Similar Positions, Game Analysis, and Progress); opening a tab does not navigate to another route. `ExplorePositionModal` opens an interactive Stockfish exploration overlay from any view. |
+| `/` — shared shell | `app/page.tsx` composes `Header`, `PracticePuzzlesView`, `WeaknessesList` (`WeaknessLibraryView` in library mode, `ExactPositionView` in analysis mode), `LongDecisionsView`, `SimilarPositionsView`, `GameAnalysisView`, `ProgressView` and `ImportGamesView`, and holds the one `useAccountAnalysis`. `Header` changes the selected tab and owns `ExplorePositionModal`. The tab is reflected in the URL hash and browser storage. | A single page switches among the 8 views; opening a tab does not navigate to another route. Each page opens with the shared `SectionHeader` (title and one-line description). |
 | `/` — session and account context | `useAccountSession` bootstraps session state in memory, then loads connected accounts for an authenticated user. `browserStores.ts` retains selected display context. | `GET /api/me` establishes authenticated, unauthenticated, or error UI state. Only an authenticated response triggers `GET /api/accounts`; a valid empty list becomes unconnected, while a failed or malformed list becomes a retryable account-loading error. |
 | `/login` | `app/login/page.tsx` owns controlled email/password fields, password visibility, submit state, and error text. | `POST /api/login`; success navigates to `/`, while invalid credentials or request errors remain on the form with an alert. |
 | `/register` | `app/register/page.tsx` owns the equivalent registration form state and links to `/login`. | `POST /api/register`; success navigates to `/`, while registration or request errors remain on the form with an alert. |
@@ -75,6 +79,7 @@ Browser storage is display and recovery context, not proof of identity:
 | Active import job snapshot | Restore job progress after a page/tab revisit. | `GET /api/jobs/{id}` supplies current status and is rechecked by the server. |
 | Puzzle ID and weakness | Restore the practised queue item after a reload. | The puzzle response and current in-memory interaction determine the rendered board; persisted values do not grant access. |
 | Session user marker | Detect a changed authenticated owner and clear account-scoped browser context. | The user ID from `GET /api/me`; the marker itself is not authentication. |
+| Guest analysis and discovery tokens (`sessionStorage`) | Let a guest follow the analysis or cluster build it started. | The server checks the token on each read. |
 
 When bootstrap identifies a different authenticated user, or returns
 unauthenticated after a previous authenticated identity, selected account,
@@ -83,7 +88,10 @@ are invalidated so late responses cannot restore prior private state. The saved
 puzzle ID remains only a preference; puzzle data must still be fetched. Explicit
 sign-out clears the same live state immediately. A never-authenticated guest
 retains guest context. Bootstrap runs on page entry; the frontend does not
-globally revalidate the session after that. Expiry or `401` responses are handled by the active flow:
+globally revalidate the session after that. A sign-out in another tab reaches
+this one as a `LOGOUT` broadcast; another tab's change of the stored account
+(a Disconnect, a reconnect or a failed read there) makes this tab read
+`GET /api/accounts` again (`useAccountSession`). Expiry or `401` responses are handled by the active flow:
 for example, a job poll clears an unauthorized job, while account, weakness,
 puzzle, and progress reads show their own error/retry states. Logout updates the
 UI immediately and sends `POST /api/logout` with credentials and the CSRF
@@ -125,10 +133,10 @@ flowchart TB
   disconnect -->|"404"| reload["Reload GET /api/accounts"]
   guest -->|"POST /api/games/import<br/>· username"| job["Job snapshot"]
   account -->|"POST /api/games/import<br/>· accountId"| job
-  job -->|"GET /api/jobs/{id}<br/>· every 2s"| status["Import + analysis<br/>status"]
+  job -->|"GET /api/jobs/{id}<br/>· every 2s"| status["Import status"]
   status -->|"transient error"| job
   status -->|"401 / 403 / 404"| unavailable["Clear job + explain"]
-  status -->|"import or analysis<br/>completes"| refresh["Refresh weaknesses"]
+  status -->|"import completes"| refresh["Refresh weaknesses"]
 ```
 
 `ImportGamesView` owns the form: game types, player colour, and the period
@@ -144,16 +152,18 @@ uses the selected `accountId`; the guest request uses platform and username. A
 response marked `adopted` is a running import the page now follows, described
 with its starter's period. The response seeds the record in `activeJobStore`
 (`localStorage`), and the view polls `GET /api/jobs/{id}` every two seconds
-while import or engine analysis is active. Failed checks back off to ten
+while the import is queued or running. Failed checks back off to ten
 seconds and never stop: the page shows "Reconnecting…", then after about a
 minute "Can't reach ChessProbe right now" with Try again. `401`, `403`, or
 `404` clears the record and explains that a new import can be started.
 
-A finished import shows its counts and "Fetch weaknesses" (or says no games
-were found, from `gamesFound`), a failed one a sentence chosen by
-`failureReason` with Retry. `useSimilarityPreparation` reads
-`GET /api/similarity/preparation` for the one line shown while games are being
-prepared. Analysis is still started from this page until #916 moves it.
+A finished import shows its counts and "Fetch weaknesses", which opens the
+Weakness Library (or says no games were found, from `gamesFound`), a failed one
+a sentence chosen by `failureReason` with Retry. `useSimilarityPreparation`
+reads `GET /api/similarity/preparation` for the one line shown while games are
+being prepared; a partly failed preparation shows the shared
+`PREPARATION_PARTLY_FAILED` sentence, as the Library and Similar Positions do.
+An import runs no engine analysis; see [Account analysis](#account-analysis).
 
 The record survives Disconnect, hidden until its account is connected again.
 Sign-out, a different user, or switching to another account removes it. See
@@ -164,7 +174,7 @@ for the restored record.
 
 ## Long Decisions
 
-`LongDecisionsView` is available to authenticated users with a connected
+`LongDecisionsView` (the header's Decision Timing) is available to authenticated users with a connected
 Chess.com account; signed out, it offers Sign in and sends no request. Speed
 chips (All, Bullet, Blitz, Rapid, Classical; All on open) and a minimum severity
 ("Significant and above" on open) call `GET /api/positions/long-decisions` with
@@ -230,7 +240,8 @@ Each `BoardCard` colours its board by `headlineBand` and shows the rate for the
 chosen threshold, actual-game results and "Last played". "Show all n times" and
 "View Games" read every occurrence page for the card's colour and filters; the
 dialog lists each game once, good moves included, and the button's count is
-`practicalEvidence.candidateGames`. The filters, rows and scroll
+`practicalEvidence.candidateGames`. Each listed time links to its game in My
+Games ("Analyze" or "View analysis", `#game-analysis?game=…&ply=…`). The filters, rows and scroll
 offset survive a practice or Similar Positions visit and are never stored.
 
 The header's **Progress** tab (`#progress`, `ProgressView`) is shown to
@@ -241,7 +252,12 @@ Weakness rates (evaluated occurrences, whole percents) and exact-position rates
 (one decimal) are separate sections and are never compared. A weakness row opens
 `GET /api/progress/weaknesses/{clusterId}`. An
 exact-position row opens the per-position view at the lower bound of the row's
-headline band. Both use `ProgressReportView` and `ProgressChart`.
+headline band. Both use `ProgressReportView` and `ProgressChart`. Each row also
+has "Practise": a weakness row reads `GET /api/puzzles?clusterId=…` and opens
+that queue as practice Progress started (`CLUSTER_SUPERSEDED` shows the
+Library's "These clusters were rebuilt." and re-reads the rows); a position row
+opens that position alone, marked `practised` so its answers keep the schedule
+Progress is built from.
 
 That per-position view, `PositionProgressView`, calls
 `GET /api/positions/{positionId}/progress?playerColor={WHITE|BLACK}&minEvalLoss={threshold}`
@@ -271,12 +287,59 @@ Representative tests:
 [`PositionOccurrencesApi.test.ts`](../../frontend/src/__tests__/PositionOccurrencesApi.test.ts),
 and [`PositionProgressView.test.tsx`](../../frontend/src/__tests__/PositionProgressView.test.tsx).
 
+## Weakness Library
+
+`WeaknessLibraryView` (`#weaknesses`) lists the account's recurring weaknesses.
+`useClusterLibrary` first follows a running build
+(`GET /api/weaknesses/recurring/jobs/active`), then reads
+`GET /api/weaknesses/recurring` and `.../freshness`; nothing starts a build but
+"Build clusters", or "Rebuild clusters" when there are new games since the
+build (`POST /api/weaknesses/recurring/discover`, polled through
+`.../jobs/{id}`, "Cancel Discovery" through `.../jobs/{id}/cancel`). Each
+`WeaknessClusterCard` offers "Practice" (the cluster's queue, see
+[the practice queue](#the-practice-queue)) and "See variations", which opens
+`ClusterVariationsModal`: every page of
+`GET /api/weaknesses/recurring/{clusterId}/positions`, each variation with
+"Practice position", "Find similar positions" and `OccurrenceList`. Guests are
+asked to sign in to see variations. A rebuild that replaced the list shows
+"These clusters were rebuilt."
+
+## Account analysis
+
+The engine analysis of an account's games is started on request, never by an
+import. `app/page.tsx` holds the one `useAccountAnalysis`: it reads
+`GET /api/analysis/status` (account UUID, or a guest's username and the token
+its start returned) whenever the account changes, an import completes or the
+Library or Exact-Position Analysis is opened, and every two seconds while the
+analysis runs. `AnalyzeGamesControl` on those two pages says where it stands
+and offers the one action: "Analyze my games", progress in positions,
+"Continue" after a stop, or "Analyze new games"; its button calls
+`POST /api/analysis/start` (409: "An analysis is already running for this
+account."). The header's Import Games tab carries a badge (`utils/jobBadge.ts`)
+while an import or the analysis runs.
+
+## My Games
+
+`GameAnalysisView` (`#game-analysis`) lists the account's games newest first
+(`MyGamesList`, pages of `GET /api/games`), re-read while any analysis in them
+waits or runs; each card offers "Analyze", "Continue analysis" or "View
+analysis" and "View game". An open game is `GameAnalysisPage` on the shared
+`PracticeWorkspace` (large board, panel with "Moves" and "Similar"), named in
+the address as `#game-analysis?game=<id>&ply=<n>`. `useGameAnalysis` reads
+`GET /api/games/{id}/analysis`, every two seconds while it waits or runs; only
+a start (`POST /api/games/{id}/analyze`) runs the engine.
+`GameAnalysisStatusBanner` shows the progress as a bar beside its words. Once
+the analysis stops, the 10 costliest moves are searched for similar positions
+in the background. A mistake or a similar position opens the shared practice
+view, with "Back to My Games".
+
 ## Practice puzzles and exploration
 
 ### Exploring a supplied position
 
-The shared `Header` action **Explore a position** is available from every home
-tab and is separate from the three-tab navigation. It opens a FEN/PGN form.
+**Explore a position…**, the first item of the header's "Explore / Tools"
+menu, is available from every tab; `Header` owns its `ExplorePositionModal`.
+It opens a FEN/PGN form.
 FEN input is validated before handoff. PGN input is parsed as one main line;
 the user chooses the initial position or any ply. The selected position carries
 its SAN history and PGN starting FEN into the board, including for PGNs that
@@ -286,7 +349,7 @@ than silently choosing a different line.
 ### One practice view
 
 Every entry (Practice Puzzles, Exact-Position Analysis, the Weakness Library,
-Decision Timing, Similar Positions, Explore a position and My Games) opens the
+Decision Timing, Similar Positions, Explore a position, My Games and Progress) opens the
 same view with the same actions. `PracticePuzzlesView` owns the queue and which
 position is open; each open position is its own `PracticeSession`, keyed anew
 every time it is opened. A session that is off screen renders nothing but keeps
@@ -354,12 +417,16 @@ left the Library or its dialog is dropped.
 A stale response cannot change the current board or loading state. The view
 shows loading, retryable load failure and an empty result separately.
 
-A move at the starting position is judged from the stored target and acceptable
-moves; later moves of a forcing line, and positions with no target, are judged
-by `GET /api/puzzles/evaluate-move`. After each acceptable move the continuation
+One rule judges every move (`handleMoveAttempt`): at the starting position the
+stored data judges only the moves it knows (the target, an acceptable move, or
+one of the user's recorded mistakes in `movesPlayed`); every other move, later moves of a
+forcing line, and positions with no target are judged by
+`GET /api/puzzles/evaluate-move`, which answers from stored analysis before
+running Stockfish. After each acceptable move the continuation
 for the new position is read: while the line still forces the user to move, only
 the reply is played and a counter shows the moves left. An evaluation with no
-score for the move (a forced mate on the board) is not scored or recorded. Once
+score for the move (`evalCp` null, a forced mate on the board) is shown as
+unscored and not recorded. Once
 solved the board is locked until Line Exploration or blindfold.
 
 Blindfold ("Train Blindfold" / "Reveal board") empties the board of pieces and

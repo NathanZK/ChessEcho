@@ -1,4 +1,4 @@
-# ChessProbe / ChessProbe Architecture Knowledge Graph
+# ChessProbe Architecture Knowledge Graph
 
 This directory contains the persistent, standalone HTML knowledge graph visualization of the ChessProbe codebase, generated via [Graphify](https://github.com/Graphify-Labs/graphify).
 
@@ -84,7 +84,7 @@ Graphify extracts static Tree-sitter AST relationships. In a Kotlin / Spring Boo
 
 | Relationship & Context | Extraction Mechanism | Meaning in ChessProbe / Kotlin |
 |---|---|---|
-| `calls [context=call]` | Tree-sitter AST call resolution | **Constructor invocations (`ClassName(...)`) and static/companion member calls (`Policy.eval(...)`)**. For example, `GameImportService --calls--> MonthImportCoordinator` represents constructor instantiation at line 99. |
+| `calls [context=call]` | Tree-sitter AST call resolution | **Constructor invocations (`ClassName(...)`) and static/companion member calls (`Policy.eval(...)`)**. For example, `GameImportService --calls--> MonthImportCoordinator` represents its constructor instantiation (the fallback when none is injected). |
 | `references [context=field]` / `[context=parameter_type]` | AST type references | **Spring Dependency Injection**. For example, `GameImportService --references--> PositionOccurrenceRepository` represents constructor-injected repository dependencies. |
 | `contains [context=None]` | AST hierarchy | Package containment, class declarations, and nested types. |
 | `imports [context=import]` | File import statements | File-level import dependencies. |
