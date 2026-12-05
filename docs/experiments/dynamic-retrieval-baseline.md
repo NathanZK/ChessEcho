@@ -7,27 +7,50 @@ It is the reference #816 compares against. Structural retrieval is #962.
 
 ## What is measured
 
-- **System under test:** production `DynamicInvertedIndex` over depth-10 MultiPV 1 tokens, generated on every run by
-  the production continuation path (`DynamicContinuationCoordinator.resolveTacticalContinuation` with its default
-  limits; tokens only for a resolved line, as `JpaPersonalDynamicCorpusProvider`). Each query uses its own tokens and
-  side to move; the query itself is left out of its candidates. The engine is the pinned Stockfish 19 below, not the
-  unpinned package production's `backend/Dockerfile` installs, so tokens on a deployed host can differ.
-- **Source of truth:** exhaustive BM25 over Depth-16 MultiPV 1 tokens (`StockfishService.analyzeFullPv` at depth 16,
-  tokens by `DynamicTacticalScorer.extractDynamicTokens`), same side to move, query excluded, ties by score, canonical
-  FEN, id. R = its first 10 positions; best = its first.
-- **Metrics** (each definition is also printed in every run summary), at candidate budgets N = 50, 80, 100, 200, 500,
-  1000: TargetRecall@10 = |C_N ∩ R| / 10; MRR@1 = 1 / rank of best in C_N (0 if absent); MAP@N =
-  (1/10) Σ_{i≤N} P@i · rel(i); unique candidates; postings visited; index heap estimate; cold build and warm query
-  latency after three warm-up passes (reported, never asserted). The recorded `summary.md` files say "one warm-up
-  pass"; that line was wrong, and three passes is what ran.
-- **Motif pools (#607):** each of 32 queries ranks its own 200 Lichess puzzle candidates by the same index over
-  depth-10 tokens of the canonical `rootFen`; a candidate is correct when its puzzle id is in `targetPositives`.
-  Candidates sharing no token with the query are not returned by the index and count as misses, where #607 also ranked
-  zero-score candidates; the motif figures are therefore close to, but not strictly comparable with, #607's.
+**The question:** given a position, does the similar-position search find the positions that are really most similar
+to it, tactically?
 
-The figures describe retrieval on these Lichess datasets with Depth 16 as the truth, not any player's positions. They
-are **not comparable** with #722/#723/#729, which used a Chess.com master corpus and the first line of MultiPV 3
-searches.
+- **What is tested.** For each query position, the search returns the N positions it judges most similar. It compares
+  the tactical tokens (moves, captures, checks, attacks) of a quick depth-10 engine line, using production's own code
+  for the line, the tokens and the search. The query itself is never counted.
+- **The answer key.** The same comparison, but with tokens from a deeper depth-16 engine line and checking every
+  position. Its 10 closest positions to a query are that query's **right answers**; its closest one is the **best
+  match**. Depth 16 is treated as the truth for now, so a method that finds good matches depth 16 does not rank highly
+  will score lower.
+- **N** is how many positions the search returns per query (50 to 1000; production uses 100).
+
+**The figures:**
+
+- **TargetRecall@10:** how many of the 10 right answers the search returned, as a share; 30% means 3 of 10.
+- **MRR@1:** how high the best match was ranked: 1 if first, 0.5 if second, 0.1 if tenth, 0 if not returned.
+- **MAP@N:** like recall, but a right answer near the top of the list counts more than one near the bottom; 1.0 means
+  all 10 right answers fill the first 10 places.
+- **Unique:** how many different positions came back across all queries.
+- **Latency:** time per query, after three warm-up passes; shown for information, never a pass/fail check.
+- **Motif pools (#607):** each of 32 tactics puzzles ranks only its own 200 candidate puzzles. **Hit@k** is the share of
+  puzzles with a same-tactic candidate among the first k results; **MRR** is how high the first one was ranked.
+
+Every figure is an average over the queries. These figures describe these Lichess datasets, not any player's games,
+and are **not comparable** with #722/#723/#729, which used different data (Chess.com master games) and engine settings.
+
+### Exact definitions
+
+- **System:** production `DynamicInvertedIndex` over depth-10 MultiPV 1 tokens, generated on every run by
+  `DynamicContinuationCoordinator.resolveTacticalContinuation` with its default limits (tokens only for a resolved
+  line, as `JpaPersonalDynamicCorpusProvider`). Each query uses its own tokens and side to move. The engine is the
+  pinned Stockfish 19 below, not the unpinned package production's `backend/Dockerfile` installs, so tokens on a
+  deployed host can differ.
+- **Answer key:** exhaustive BM25 over Depth-16 MultiPV 1 tokens (`StockfishService.analyzeFullPv` at depth 16, tokens
+  by `DynamicTacticalScorer.extractDynamicTokens`), same side to move, query excluded, ties by score, canonical FEN, id.
+  R = its first 10 positions; best = its first.
+- **Formulas**, with C_N the first N candidates: TargetRecall@10 = |C_N ∩ R| / 10; MRR@1 = 1 / rank of best in C_N
+  (0 if absent); MAP@N = (1/10) Σ_{i≤N} P@i · rel(i). Postings = index entries read per query; the index memory is an
+  estimate.
+- **Motif pools:** depth-10 tokens of the canonical `rootFen`; a candidate is correct when its puzzle id is in
+  `targetPositives`. Candidates sharing no token with the query are not returned and count as misses, where #607 also
+  ranked zero-score candidates, so the motif figures are close to, but not strictly comparable with, #607's.
+- The recorded `baseline/*/summary.md` files use the earlier, more technical wording of these definitions and say "one
+  warm-up pass"; three passes is what ran. The figures are unaffected.
 
 ## Data and engine
 
