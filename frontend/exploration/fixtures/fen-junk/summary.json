@@ -1,0 +1,8 @@
+{
+  "budget": 4,
+  "failing": [
+    "stuck-error \"Retry counts\" did not clear",
+    "unexpected-4xx 400 GET /api/puzzles/attempt-count",
+    "unexpected-4xx 400 GET /api/puzzles/continuation"
+  ]
+}

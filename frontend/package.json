@@ -36,6 +36,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.3.0",
     "fast-check": "^4.10.2",
+    "gremlins.js": "2.2.0",
     "jsdom": "^26.0.0",
     "knip": "^6.44.1",
     "tailwindcss": "^4",

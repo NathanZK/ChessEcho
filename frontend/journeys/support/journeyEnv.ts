@@ -21,6 +21,12 @@ const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8080/api';
 /** The mock data a happy path needs; real mode ignores it and uses what the real import produced. */
 export type HappyMocks = MockOptions;
 
+/** Names a stable state inside a walk. A no-op unless a runner registers a handler (#967). */
+export const checkpoints: { handler?: (page: Page, name: string) => Promise<void> } = {};
+export async function checkpoint(page: Page, name: string): Promise<void> {
+  await checkpoints.handler?.(page, name);
+}
+
 type ApiResult<T = unknown> = { status: number; data: T };
 
 /** Calls the real backend with the page's own cookies, adding the CSRF header the backend requires. */
