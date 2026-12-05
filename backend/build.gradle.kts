@@ -1,5 +1,19 @@
+// Spring Boot's Gradle plugin brings older, vulnerable versions of these onto the build classpath.
+buildscript {
+    dependencies {
+        constraints {
+            classpath("com.fasterxml.jackson.core:jackson-core:2.21.7")
+            classpath("com.fasterxml.jackson.core:jackson-databind:2.21.7")
+            classpath("org.apache.commons:commons-lang3:3.21.0")
+            classpath("org.apache.httpcomponents.client5:httpclient5:5.6.5")
+            classpath("org.apache.httpcomponents.core5:httpcore5:5.4.4")
+            classpath("org.apache.httpcomponents.core5:httpcore5-h2:5.4.4")
+        }
+    }
+}
+
 plugins {
-    id("org.springframework.boot") version "3.5.14"
+    id("org.springframework.boot") version "3.5.16"
     id("io.spring.dependency-management") version "1.1.7"
     kotlin("jvm") version "2.1.0"
     kotlin("plugin.spring") version "2.1.0"
@@ -20,22 +34,25 @@ version = "0.0.1-SNAPSHOT"
 extra["testcontainers.version"] = "1.21.4"
 extra["hibernate.version"] = "6.5.3.Final"
 
-// Targeted Spring Boot BOM property overrides to remediate Dependabot alerts
-// without altering the Spring Boot 3.3.2 baseline (Issue #616).
+// Spring Boot BOM property overrides for security patches newer than the BOM's own versions.
 extra["tomcat.version"] = "10.1.61"
-extra["jackson-bom.version"] = "2.18.12"
-// Note: Logback upgrades (>1.5.6) require Spring Boot 3.3.6+ / 3.5+ due to binary
-// incompatibility in LoggerContext.getConfigurationLock(); tracked in framework migration Issue #617.
+extra["jackson-bom.version"] = "2.21.7"
 extra["postgresql.version"] = "42.7.14"
 extra["commons-lang3.version"] = "3.21.0"
-extra["httpclient5.version"] = "5.4.3"
-extra["httpcore5.version"] = "5.3.3"
+extra["httpclient5.version"] = "5.6.5"
+extra["httpcore5.version"] = "5.4.4"
 extra["assertj.version"] = "3.27.7"
 extra["json-smart.version"] = "2.5.2"
 extra["xmlunit2.version"] = "2.10.0"
 extra["log4j2.version"] = "2.25.5"
 extra["artemis.version"] = "2.40.0"
-extra["commons-compress.version"] = "1.28.0"
+
+// Testcontainers pulls in an old commons-compress, which the Spring Boot BOM does not manage.
+dependencyManagement {
+    dependencies {
+        dependency("org.apache.commons:commons-compress:1.28.0")
+    }
+}
 
 java {
     toolchain {
