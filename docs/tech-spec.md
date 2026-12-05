@@ -22,6 +22,7 @@
   - Backend, from `backend/`: `./gradlew ktlintCheck detektMain detektTest test` (integration tests need Docker for Testcontainers).
   - Frontend, from `frontend/`: `npm run lint`, `npx tsc --noEmit`, `npm run test`, `npm run build`, then `CI=1 npx playwright test` (journeys against the built app with mocked APIs).
   - Real-backend walks: `.github/workflows/fullstack-e2e.yml` (Docker backend and PostgreSQL, the Chess.com test double in `scripts/test-double/`, `npm run test:e2e:docker`).
+  - Dynamic retrieval benchmark (#823): `./gradlew retrievalBenchmark` (JUnit tag `retrieval-benchmark`, excluded from `test`), started by hand through `.github/workflows/retrieval-benchmark.yml`; committed Lichess datasets and the recorded baseline, with how to re-run and compare, in [`experiments/dynamic-retrieval-baseline.md`](experiments/dynamic-retrieval-baseline.md).
 
 purpose:      Identify recurring chess weaknesses and individual decisions that consume significant time, then support relevant practice and exploration.
 
@@ -129,6 +130,6 @@ convention:
   - **Quality checks**: see "Test commands" above.
   - **Tests**: backend tests under `backend/src/test/kotlin/com/chessprobe/{controller,service,repository,integration,...}`, integration tests on Testcontainers PostgreSQL; frontend unit tests in `frontend/src/__tests__`; journeys `frontend/journeys/j*.spec.ts`, layout checks `frontend/journeys/layout/`, real-backend walks `frontend/journeys/happy/walks.ts`.
   - **Mutation testing**: opt-in PIT and Stryker audits per `docs/engineering/mutation-testing.md`; verified audit records in `docs/engineering/audit/index.md`.
-  - **CI** (`.github/workflows/`): `ci.yml` (backend ktlint, Detekt and tests on Java 21; frontend lint, typecheck, Vitest and build on Node 20; backend Docker image smoke check); `journey-tests.yml` (Playwright journeys, `retries: 0`, against `npx next start -p 3000`); `docs.yml` (generated-docs drift and docs-site link check, Pages deploy); `fullstack-e2e.yml` (real-backend walks; manual or weekly); `nightly-quality.yml` (weekly property tests and mutation scores); `codeql.yml`, `dependency-review.yml`, `dependency-submission.yml`.
+  - **CI** (`.github/workflows/`): `ci.yml` (backend ktlint, Detekt and tests on Java 21; frontend lint, typecheck, Vitest and build on Node 20; backend Docker image smoke check); `journey-tests.yml` (Playwright journeys, `retries: 0`, against `npx next start -p 3000`); `docs.yml` (generated-docs drift and docs-site link check, Pages deploy); `fullstack-e2e.yml` (real-backend walks; manual or weekly); `nightly-quality.yml` (weekly property tests and mutation scores); `retrieval-benchmark.yml` (manual only: builds retrieval datasets or measures dynamic retrieval against the committed baseline); `codeql.yml`, `dependency-review.yml`, `dependency-submission.yml`.
   - **Persistence**: pre-deployment, schema changes update the V1 baseline instead of adding Flyway versions (`docs/engineering/repository-conventions.md`).
   - **Workflow**: keep changes issue-focused and target pull requests at `main`; follow `AGENTS.md`.

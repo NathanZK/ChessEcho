@@ -1,0 +1,67 @@
+[Event "Rated Blitz game"]
+[Site "https://lichess.org/fixture1"]
+[White "AliceFixture"]
+[Black "BobFixture"]
+[Result "1-0"]
+[WhiteElo "1500"]
+[BlackElo "1600"]
+[ECO "C65"]
+
+1. e4 { [%clk 0:03:00] } 1... e5 { [%clk 0:03:00] } 2. Nf3 Nc6 3. Bb5 Nf6 4. O-O Nxe4 5. d4 Nd6 6. Bxc6 dxc6 7. dxe5 Nf5 8. Qxd8+ Kxd8 9. Nc3 Ke8 10. h3 h5 11. Bf4 Be7 12. Rad1 Be6 13. Ng5 Rh6 14. Rfe1 Bb4 15. g4 hxg4 16. hxg4 Nh4 1-0
+
+[Event "Rated Bullet game"]
+[Site "https://lichess.org/fixture2"]
+[White "CarolFixture"]
+[Black "DaveFixture"]
+[Result "0-1"]
+[WhiteElo "1500"]
+[BlackElo "1500"]
+[ECO "B01"]
+
+1. e4 d5 2. exd5 Qxd5 3. Nc3 Qa5 4. d4 Nf6 5. Nf3 c6 6. Bc4 Bf5 0-1
+
+[Event "Rated Rapid game"]
+[Site "https://lichess.org/fixture3"]
+[White "ErinFixture"]
+[Black "FrankFixture"]
+[Result "1/2-1/2"]
+[WhiteElo "2100"]
+[BlackElo "1900"]
+[ECO "D35"]
+
+1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. cxd5 exd5 5. Bg5 Be7 6. e3 O-O 1/2-1/2
+
+[Event "Rated Rapid game"]
+[Site "https://lichess.org/fixture4"]
+[White "GinaFixture"]
+[Black "HankFixture"]
+[Result "0-1"]
+[WhiteElo "1300"]
+[BlackElo "1999"]
+[ECO "B20"]
+
+1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Be2?! { [%eval 0.3] } 6... e5! 7. Nb3?? Be7 8. O-O O-O 9. Be3 Be6 10. Qd2 Nbd7 11. a4 Rc8 12. f3 Qc7 0-1
+
+[Event "Rated Blitz game"]
+[Site "https://lichess.org/fixture5"]
+[White "IvyFixture"]
+[Black "JackFixture"]
+[Result "1-0"]
+[WhiteElo "1400"]
+[BlackElo "1450"]
+[SetUp "1"]
+[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"]
+
+1. e4 Kd7 2. e5 Ke6 1-0
+
+[Event "Rated Blitz game"]
+[Site "https://lichess.org/fixture6"]
+[White "KateFixture"]
+[Black "LeoFixture"]
+[Result "1-0"]
+[WhiteElo "1500"]
+[BlackElo "1500"]
+[ECO "C20"]
+
+1. e5 e4 1-0
+
