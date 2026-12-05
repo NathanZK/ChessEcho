@@ -15,7 +15,7 @@ import { PREPARATION_PARTLY_FAILED, useSimilarityPreparation } from '@/hooks/use
 import { fetchPuzzles, type RecurringWeaknessResponse } from '@/services/api';
 import type { Puzzle } from '@/types/puzzle';
 import { errorMessageOf } from '@/utils/errorMessage';
-import { authPageHref } from '@/utils/postAuthRedirect';
+import { authPageHrefForTab } from '@/utils/postAuthRedirect';
 
 /** What the library needs back after practice or Similar Positions took the user away from it. */
 export interface LibraryPracticeContext {
@@ -298,7 +298,7 @@ function Library({
           key={openCluster.clusterId}
           cluster={openCluster}
           accountId={accountId}
-          signInHref={isGuest ? authPageHref('/login', '/#weaknesses') : undefined}
+          signInHref={isGuest ? authPageHrefForTab('/login', 'weaknesses') : undefined}
           onClose={dialog.close}
           onPractice={(positionId) => void practise(openCluster.clusterId, positionId)}
           practiceError={practiceError}

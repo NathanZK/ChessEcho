@@ -37,7 +37,8 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.frontend == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The journeys, then the static demo's own build and walk (#890).
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: frontend
@@ -82,6 +83,17 @@ jobs:
 
       - name: Run deterministic Playwright journeys
         run: npm run test:journeys
+
+      - name: Build the static demo
+        run: npm run build
+        env:
+          NEXT_PUBLIC_DEMO_MODE: 'true'
+          NEXT_PUBLIC_BASE_PATH: /demo
+
+      - name: Walk the static demo
+        run: npx playwright test -c demo/playwright.demo.config.ts
+        env:
+          NEXT_PUBLIC_BASE_PATH: /demo
 
       - name: Upload Playwright failure artifacts
         if: failure()

@@ -4,6 +4,7 @@ import React from 'react';
 import { PREPARATION_PARTLY_FAILED } from '@/hooks/useSimilarityPreparation';
 import { BoardCard, CARD_BUTTON, CARD_PRIMARY_BUTTON } from './BoardCard';
 import { BoardCardGrid } from './BoardCardGrid';
+import { DEMO_MESSAGE, isDemo } from '@/demo/demoMode';
 import { OccurrenceList } from './OccurrenceList';
 import {
   fetchPositionOccurrences,
@@ -12,6 +13,10 @@ import {
   type SimilarityPreparation,
 } from '@/services/api';
 import { formatPlayedDate } from '@/utils/formatters';
+
+// In the demo a search fails only when it was not recorded (#890), and a retry cannot change that.
+const FAILURE_MESSAGE = isDemo ? DEMO_MESSAGE : "We couldn't search your games. Try again.";
+const retryable = (retry: () => void) => (isDemo ? undefined : retry);
 
 export const placementToEnPassant = (fen: string) => fen.trim().split(/\s+/).slice(0, 4).join(' ');
 const times = (count: number) => `${count} ${count === 1 ? 'time' : 'times'}`;
@@ -134,8 +139,8 @@ export function SimilarResults({ response, loading, failed, preparation, selecto
             loadingMessage="Searching…"
             isLoading={false}
             failed={failed}
-            failureMessage="We couldn't search your games. Try again."
-            onRetry={onRetry}
+            failureMessage={FAILURE_MESSAGE}
+            onRetry={retryable(onRetry)}
             isEmpty={results.length === 0}
             emptyMessage="No similar positions found for this position."
             hasMore={false}

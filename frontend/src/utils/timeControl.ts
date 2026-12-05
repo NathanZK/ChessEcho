@@ -1,3 +1,5 @@
+import { isDemo } from '@/demo/demoMode';
+
 import type { GameSummary } from '../services/api';
 
 export type GameTimeControlCategory = 'ALL' | 'BULLET' | 'BLITZ' | 'RAPID' | 'CLASSICAL';
@@ -84,6 +86,8 @@ export function getImportPresetForCategory(
  * Constructs a working external game URL from a platformGameId or URL string.
  */
 export function buildExternalGameUrl(platformGameId?: string | null): string | null {
+  // The demo's sample games are made up, so it links to no Chess.com game (#890).
+  if (isDemo) return null;
   if (!platformGameId || !platformGameId.trim()) return null;
   const trimmed = platformGameId.trim();
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {

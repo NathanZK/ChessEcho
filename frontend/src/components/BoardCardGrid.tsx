@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { StatusBanner } from './StatusBanner';
-import { authPageHref } from '@/utils/postAuthRedirect';
+import { authPageHrefForTab } from '@/utils/postAuthRedirect';
 
 const PANEL = 'mx-auto max-w-lg space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-8 py-16 text-center shadow-xl';
 const PANEL_BUTTON = 'inline-block rounded-xl border border-outline-variant bg-surface-container-high hover:bg-surface-bright px-4 py-2 text-caption font-bold text-on-surface transition cursor-pointer';
@@ -35,7 +35,7 @@ export function AccountNeeded({ signedOut, tab, onGoToImport, signInOffered }: {
   return (
     <Panel message={signedOut ? 'Sign in to see your positions.' : 'Connect your Chess.com account on the Import page to see your positions.'}>
       {signedOut && !signInOffered && (
-        <a className={PANEL_BUTTON} href={authPageHref('/login', `/#${tab}`)}>
+        <a className={PANEL_BUTTON} href={authPageHrefForTab('/login', tab)}>
           Sign in
         </a>
       )}
@@ -110,7 +110,7 @@ export function BoardCardGrid(props: BoardCardGridProps) {
   if (props.failed) {
     return (
       <Panel alert message={props.failureMessage ?? "We couldn't load your positions."}>
-        <PanelButton label="Retry" onClick={props.onRetry} />
+        {props.onRetry && <PanelButton label="Retry" onClick={props.onRetry} />}
       </Panel>
     );
   }
