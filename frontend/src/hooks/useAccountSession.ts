@@ -22,6 +22,7 @@ import {
 } from '@/utils/browserStores';
 import type { AccountConnectionStatus } from '@/components/ImportGamesView';
 import { errorMessageOf } from '@/utils/errorMessage';
+import { isDemo, reportDemoUnsupported } from '@/demo/demoMode';
 
 export type AuthBroadcastMessage = { type: 'LOGOUT' };
 
@@ -224,6 +225,11 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
   }, [clearAccountUiState, reconcileSessionIdentity]);
 
   const handleLogout = React.useCallback(() => {
+    // The demo stays signed in to its sample account (#890).
+    if (isDemo) {
+      reportDemoUnsupported();
+      return;
+    }
     clearSessionState();
     setSessionNotice(undefined);
     setSessionStatus('unauthenticated');

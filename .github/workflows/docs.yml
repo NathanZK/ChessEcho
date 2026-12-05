@@ -73,6 +73,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+          # For the static demo's build below.
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
       - name: Regenerate source-derived docs
         run: node scripts/generate-docs.mjs
       - name: Check GitHub Pages is set to deploy from Actions
@@ -100,6 +103,19 @@ jobs:
         with:
           source: build/docs-site
           destination: build/_site
+      # The static demo (#890) goes in after Jekyll, which would drop its _next folder. On a pull request the base
+      # path is empty (the Pages check is skipped), so it builds under /demo and is checked but not published.
+      - name: Build the static demo
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_DEMO_MODE: 'true'
+          NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}/demo
+        run: |
+          npm ci
+          npm run build
+      - name: Add the demo to the site
+        # Jekyll's output is owned by root.
+        run: sudo cp -r frontend/out build/_site/demo
       - uses: actions/upload-pages-artifact@v5
         if: env.PUBLISH == 'true'
         with:

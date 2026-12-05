@@ -113,6 +113,12 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nextjs-${{ hashFiles('frontend/package-lock.json') }}-
       - run: npm run build
+      # The static demo (#890) is published by docs.yml; a change that breaks it fails here, before it can block a deploy.
+      - name: Build the static demo
+        run: npm run build
+        env:
+          NEXT_PUBLIC_DEMO_MODE: 'true'
+          NEXT_PUBLIC_BASE_PATH: /demo
 
   docker:
     needs: [changes, backend-lint, build]

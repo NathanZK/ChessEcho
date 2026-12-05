@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
+import { DemoNotice } from "@/demo/DemoNotice";
+import { isDemo } from "@/demo/demoMode";
 
 // Fonts are bundled with the app, so no page requests Google Fonts. Tailwind reads these variables in globals.css.
 const plusJakartaSans = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-plus-jakarta-sans", display: "swap" });
@@ -29,6 +31,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       className={`dark h-full antialiased ${plusJakartaSans.variable} ${jetBrainsMono.variable} ${materialSymbols.variable}`}
     >
       <body className="min-h-full flex flex-col bg-surface text-on-surface selection:bg-primary-container selection:text-on-primary-container">
+        {isDemo && <DemoNotice />}
         {children}
       </body>
     </html>

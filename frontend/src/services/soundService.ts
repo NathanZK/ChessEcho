@@ -4,15 +4,17 @@
  * and preference persistence in localStorage.
  */
 
+import { withBasePath } from '@/demo/demoMode';
+
 export type SoundType = 'correct' | 'incorrect' | 'completion' | 'move';
 
 const SOUND_STORAGE_KEY = 'chessprobe_sound_enabled';
 
 const SOUND_PATHS: Record<SoundType, string> = {
-  correct: '/sounds/correct.wav',
-  incorrect: '/sounds/incorrect.wav',
-  completion: '/sounds/completion.wav',
-  move: '/sounds/move.wav',
+  correct: withBasePath('/sounds/correct.wav'),
+  incorrect: withBasePath('/sounds/incorrect.wav'),
+  completion: withBasePath('/sounds/completion.wav'),
+  move: withBasePath('/sounds/move.wav'),
 };
 
 class SoundService {

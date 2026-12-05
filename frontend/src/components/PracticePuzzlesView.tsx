@@ -33,6 +33,7 @@ import { DEFAULT_QUEUE_FILTERS, PuzzleFilterBar, isFiltered, queryOf, sameFilter
 import { nextWeakness, previousWeakness, queueLabel, requeue, resumeIndex, runAt, slotOf } from '@/utils/puzzleQueue';
 import { PUZZLE_TAG_NAMES } from '@/utils/severityNames';
 import { errorMessageOf } from '@/utils/errorMessage';
+import { DEMO_MESSAGE, isDemo, reportDemoUnsupported } from '@/demo/demoMode';
 
 export const FEEDBACK_DISMISSAL_MIN_DURATION_MS = 1500;
 /** Where the queue was left, to come back to it after a reload. */
@@ -411,7 +412,8 @@ function PracticeSession({
     const retry = () => judgeWithEngine(from, move);
     const fail = (errorMessage: string) => {
       setIsEvaluatingMove(false);
-      setFeedback({ status: 'EVALUATION_ERROR', lastMove: move, errorMessage, onRetry: retry });
+      // The demo's answer for a move it has no verdict for does not change on a retry.
+      setFeedback({ status: 'EVALUATION_ERROR', lastMove: move, errorMessage, onRetry: errorMessage === DEMO_MESSAGE ? undefined : retry });
     };
     setIsEvaluatingMove(true);
     setFeedback({ status: 'EVALUATING', lastMove: move });
@@ -695,11 +697,11 @@ function PracticeSession({
             nextLabel={nextLabel}
             isExplorationActive={isExploring}
             explorationDecisionMove={lineExploration.explorationDecisionMove}
-            onEnterExploration={lineExploration.handleEnterExploration}
+            onEnterExploration={isDemo ? reportDemoUnsupported : lineExploration.handleEnterExploration}
             onExitExploration={lineExploration.handleExitExploration}
             onRetryPuzzle={handleRetryPuzzle}
             isBlindfoldActive={isBlindfoldActive}
-            onToggleBlindfold={handleToggleBlindfold}
+            onToggleBlindfold={isDemo ? reportDemoUnsupported : handleToggleBlindfold}
             isBlindfoldEntryDisabled={isBoardUnsettled}
             solveMs={solved?.solveMs ?? null}
             explorationPlayMode={mode}

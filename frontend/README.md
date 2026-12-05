@@ -73,3 +73,18 @@ npm run test:journeys
 # Frontend mutation testing (Stryker)
 npm run test:mutation
 ```
+
+---
+
+## 5. Static Demo
+
+`NEXT_PUBLIC_DEMO_MODE=true` builds a static export with no backend, served under `NEXT_PUBLIC_BASE_PATH` (published at `/ChessEcho/demo/` by `.github/workflows/docs.yml`). Every request is answered in the page from `src/demo/data/recording.ts`. Anything the recording cannot answer, such as an engine, a server action or a typed-in position, opens a dialog that says the full app is needed.
+
+```bash
+# Build the export into out/ and walk it (port 3100)
+NEXT_PUBLIC_DEMO_MODE=true NEXT_PUBLIC_BASE_PATH=/demo npm run build
+npx playwright test -c demo/playwright.demo.config.ts
+
+# Re-record the data: start the end-to-end stack as the header of docker-compose.e2e.yml says, then
+npx playwright test -c demo/playwright.record.config.ts
+```

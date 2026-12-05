@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { PositionInput, usePositionInput } from './PositionInput';
+import { isDemo, reportDemoUnsupported } from '@/demo/demoMode';
 
 export interface PositionExplorationStart {
   fen: string;
@@ -42,7 +43,10 @@ export const ExplorePositionModal: React.FC<ExplorePositionModalProps> = ({ onSu
 
   const continueWith = (fen?: string) => {
     const position = input.submit(undefined, fen);
-    if (position) onSubmit(position);
+    if (!position) return;
+    // The demo has no engine for a position of your own (#890).
+    if (isDemo) reportDemoUnsupported();
+    else onSubmit(position);
   };
 
   return (

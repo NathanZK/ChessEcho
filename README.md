@@ -4,6 +4,8 @@
 
 ![ChessProbe demo](docs/assets/chessEcho_demo.gif)
 
+**[Try the demo in your browser](https://nathanzk.github.io/ChessEcho/demo/)**: the real interface on sample data from made-up games, with no install and nothing to sign up for.
+
 Traditional chess analysis tools show you every engine blunder across every game separately. ChessProbe takes a different approach: it finds **recurring board positions** where you repeatedly make sub-optimal decisions, analyzes them with Stockfish, and turns the highest-priority patterns into interactive personalized puzzles.
 
 A single mistake may be accidental. A mistake you repeat across fifty games is a habit worth fixing.

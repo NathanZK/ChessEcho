@@ -1,9 +1,13 @@
+import { isDemo } from '@/demo/demoMode';
+
 /**
  * Validates whether a candidate string is a supported, well-formed Chess.com game URL.
  * Returns true if the URL uses http/https, has chess.com or www.chess.com hostname,
  * and points to a supported game path (/game/live/, /game/daily/, /game/computer/).
  */
 export function isValidChessComUrl(candidate: unknown): candidate is string {
+  // The demo's sample games are made up, so it links to no Chess.com game (#890).
+  if (isDemo) return false;
   if (typeof candidate !== 'string') {
     return false;
   }
@@ -43,6 +47,8 @@ export function buildExactPlyChessComUrl(
   plyNumber: number,
   timeControl?: string | null
 ): string | null {
+  // The demo's sample games are made up, so it links to no Chess.com game (#890).
+  if (isDemo) return null;
   if (!platformGameId || typeof platformGameId !== 'string') {
     return null;
   }

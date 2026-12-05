@@ -6,6 +6,7 @@ import { PositionInput, usePositionInput } from './PositionInput';
 import { SimilarResults } from './SimilarResults';
 import { AccountNeeded } from './BoardCardGrid';
 import { StructuralAlphaControl } from './StructuralAlphaControl';
+import { isDemo } from '@/demo/demoMode';
 import type { PositionExplorationStart } from './ExplorePositionModal';
 import type { AccountSummary, SimilarPositionsResponse } from '@/services/api';
 import { useSimilarityPreparation } from '@/hooks/useSimilarityPreparation';
@@ -237,7 +238,7 @@ export const SimilarPositionsView: React.FC<SimilarPositionsViewProps> = (props)
       >
         <PositionInput input={input} onSideAdded={page.submit} onSample={page.searchIfPossible} />
         <SearchSettings mode={mode} limit={page.limit} canSearch={Boolean(input.fen.trim() && page.owner)} onMode={page.changeMode} onLimit={page.changeLimit} />
-        {mode === 'STRUCTURAL' && <StructuralAlphaControl alpha={page.alpha} onAlphaChange={page.changeAlpha} />}
+        {mode === 'STRUCTURAL' && !isDemo && <StructuralAlphaControl alpha={page.alpha} onAlphaChange={page.changeAlpha} />}
       </form>
 
       {!page.owner && !accountLoading && (props.signedOut

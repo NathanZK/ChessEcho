@@ -3,9 +3,13 @@ import { Puzzle, AcceptableMove, type ColorFilter, type PuzzleTag, type PuzzleWe
 
 import type { AnalyzedPly, GameAnalysisStatus } from '../utils/gameAnalysisFilters';
 import type { EvaluationLossSeverity } from '../utils/severityNames';
+import { DEMO_MESSAGE, isDemo } from '@/demo/demoMode';
 export type { AnalyzedPly };
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api';
+// The env value is compared in place, not through `isDemo`, so the bundler drops the unused branch: the normal build
+// ships no demo data and the demo names no server.
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || (process.env.NEXT_PUBLIC_DEMO_MODE === 'true' ? '/api' : 'http://localhost:8080/api');
 const SESSION_PROBE_TIMEOUT_MS = 8_000;
 
 /**
@@ -41,9 +45,15 @@ export function onUnauthorizedResponse(listener: () => void): () => void {
   };
 }
 
-/** `fetch` for API calls: reports a 401 on a data request to [onUnauthorizedResponse] listeners. */
+/**
+ * `fetch` for API calls: reports a 401 on a data request to [onUnauthorizedResponse] listeners. In the static demo
+ * (#890) every request is answered in the page from recorded data instead (`src/demo/demoFetch.ts`).
+ */
 function apiFetch(input: string, init?: RequestInit): Promise<Response> {
-  return fetch(input, init).then((response) => {
+  const sent = process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
+    ? import('@/demo/demoFetch').then(({ demoFetch }) => demoFetch(input, init))
+    : fetch(input, init);
+  return sent.then((response) => {
     if (response?.status === 401 && !SESSION_ENDPOINTS.some((path) => input.split('?')[0].endsWith(path))) {
       unauthorizedListeners.forEach((listener) => listener());
     }
@@ -785,19 +795,25 @@ function toSan(fen: string, move: string): string {
   }
 }
 
+/**
+ * The engine's verdict on [move] from [fen]; null when the service fails. In the demo a move with no recorded verdict
+ * rejects with [DEMO_MESSAGE] instead, so the board says the full app is needed rather than offering a retry.
+ */
 export async function evaluateMove(
   fen: string,
   move: string
 ): Promise<MoveEvaluationResponse | null> {
   if (!fen || !move) return null;
+  let response: Response;
   try {
     const url = `${API_BASE_URL}/puzzles/evaluate-move?fen=${encodeURIComponent(fen)}&move=${encodeURIComponent(move)}`;
-    const response = await apiFetch(url);
-    if (!response.ok) return null;
-    return await response.json();
+    response = await apiFetch(url);
   } catch {
     return null;
   }
+  if (isDemo && response.status === 501) throw new Error(DEMO_MESSAGE);
+  if (!response.ok) return null;
+  return await response.json().catch(() => null);
 }
 
 

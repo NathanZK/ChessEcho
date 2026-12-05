@@ -111,7 +111,7 @@ for (let i = 0; i < GAMES; i += 1) {
   const replay = new Chess();
   sans.forEach((san, index) => {
     const white = index % 2 === 0;
-    const spent = random() < 0.08 ? 8 + Math.floor(random() * 10) : 1 + Math.floor(random() * 3);
+    const spent = random() < 0.08 ? 30 + Math.floor(random() * 40) : 1 + Math.floor(random() * 3);
     if (white) wClock -= spent;
     else bClock -= spent;
     const prefix = white ? `${Math.floor(index / 2) + 1}. ` : '';
