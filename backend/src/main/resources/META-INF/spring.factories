@@ -1,2 +1,5 @@
 org.springframework.boot.env.EnvironmentPostProcessor=\
+  com.chessprobe.desktop.DesktopEnvironmentPostProcessor,\
   com.chessprobe.config.DatasourcePasswordStartupGuard
+org.springframework.context.ApplicationListener=\
+  com.chessprobe.desktop.DesktopFailureReporter

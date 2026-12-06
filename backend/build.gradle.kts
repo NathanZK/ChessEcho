@@ -78,6 +78,9 @@ dependencies {
     implementation("nl.cwts:networkanalysis:1.3.0")
 
     runtimeOnly("org.postgresql:postgresql")
+    // The desktop build (profile `desktop`) stores its data in a SQLite file; the web application stays on PostgreSQL.
+    implementation("org.xerial:sqlite-jdbc")
+    implementation("org.hibernate.orm:hibernate-community-dialects")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")
@@ -104,6 +107,21 @@ tasks.withType<Test> {
 // The retrieval benchmark (#823) runs Stockfish for an hour or more: only its own task, started by hand, runs it.
 tasks.named<Test>("test") {
     useJUnitPlatform { excludeTags("retrieval-benchmark") }
+}
+
+// The desktop build stores its data in SQLite. This runs the database-backed integration tests (the ones tagged
+// `database`, which `test` runs on PostgreSQL) against the desktop build's SQLite configuration. Needs no Docker.
+tasks.register<Test>("sqliteTest") {
+    description = "Runs the database-backed integration tests on SQLite, the desktop build's engine."
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform {
+        includeTags("database")
+        // Tests that assert PostgreSQL-specific mechanics (for example lock waits seen in pg_stat_activity).
+        excludeTags("postgres-only")
+    }
+    systemProperty("chessprobe.test.database", "sqlite")
 }
 
 tasks.register<Test>("retrievalBenchmark") {

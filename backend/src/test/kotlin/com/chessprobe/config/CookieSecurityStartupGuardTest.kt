@@ -69,7 +69,7 @@ class CookieSecurityStartupGuardTest {
         val exception = assertThrows(IllegalStateException::class.java) { guard.run(args) }
         assertEquals(
             "chessprobe.auth.cookie.secure=false is only permitted under development/test profiles " +
-                "[dev, local, test]; active profiles=[]. Refusing to start.",
+                "[dev, local, test, desktop]; active profiles=[]. Refusing to start.",
             exception.message,
         )
     }
@@ -81,7 +81,7 @@ class CookieSecurityStartupGuardTest {
         val exception = assertThrows(IllegalStateException::class.java) { guard.run(args) }
         assertEquals(
             "chessprobe.auth.cookie.secure=false is only permitted under development/test profiles " +
-                "[dev, local, test]; active profiles=[production]. Refusing to start.",
+                "[dev, local, test, desktop]; active profiles=[production]. Refusing to start.",
             exception.message,
         )
     }

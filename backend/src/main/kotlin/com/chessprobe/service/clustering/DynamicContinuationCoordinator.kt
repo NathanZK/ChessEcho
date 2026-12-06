@@ -102,6 +102,8 @@ class DynamicContinuationCoordinator(
     private val precomputeTimeoutMs: Long = DEFAULT_PRECOMPUTE_TIMEOUT_MS,
     private val concurrencyManager: SimilarityConcurrencyManager? = null,
     private val engineDigestProvider: (() -> String)? = null,
+    @Value("\${chess.stockfish.build-id:}")
+    private val engineBuildId: String = "",
 ) : DisposableBean {
     private val logger = LoggerFactory.getLogger(DynamicContinuationCoordinator::class.java)
 
@@ -126,8 +128,8 @@ class DynamicContinuationCoordinator(
         ).apply { propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW }
 
     /**
-     * Config hash for the default search settings and the resolved Stockfish binary (SHA-256 of the file,
-     * or a fallback digest of the path when it cannot be resolved). Computed once at construction.
+     * Config hash for the default search settings and the engine build (`chess.stockfish.build-id` when set,
+     * else the SHA-256 of the resolved binary, or a fallback digest of the path when it cannot be resolved). Computed once at construction.
      */
     val defaultConfigHash: String =
         computeConfigHash(
@@ -138,6 +140,7 @@ class DynamicContinuationCoordinator(
     private fun resolveDefaultEngineDigest(): String {
         val customDigest = engineDigestProvider?.invoke()
         if (customDigest != null) return customDigest
+        if (engineBuildId.isNotBlank()) return "build:$engineBuildId"
         val resolved = StockfishExecutableResolver.resolveExecutableFile(stockfishPath)
         return if (resolved != null) {
             StockfishExecutableResolver.computeFileSha256(resolved)

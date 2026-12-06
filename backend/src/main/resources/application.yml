@@ -52,6 +52,7 @@ chess:
   stockfish:
     path: ${STOCKFISH_PATH:stockfish}
     require-mock: ${STOCKFISH_REQUIRE_MOCK:false}
+    build-id: ${STOCKFISH_BUILD_ID:}
   similarity:
     dynamic:
       max-concurrent-sessions: ${CHESS_SIMILARITY_DYNAMIC_MAX_CONCURRENT_SESSIONS:2}

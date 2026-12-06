@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit
 
 @SpringBootTest
 @ActiveProfiles("test")
+@org.junit.jupiter.api.Tag("database")
 abstract class AbstractIntegrationTest {
     @Autowired
     protected lateinit var jdbcTemplate: JdbcTemplate
@@ -44,31 +45,46 @@ abstract class AbstractIntegrationTest {
     protected var recurringWeaknessDiscoveryService: RecurringWeaknessDiscoveryService? = null
 
     companion object {
-        @JvmField
-        val postgres: PostgreSQLContainer<Nothing> =
+        /**
+         * `-Dchessprobe.test.database=sqlite` (the `sqliteTest` task) runs these tests on the desktop build's
+         * SQLite configuration instead of PostgreSQL.
+         */
+        private val sqlite = System.getProperty("chessprobe.test.database") == "sqlite"
+
+        // Started on first use, so the SQLite run needs no Docker.
+        @JvmStatic
+        val postgres: PostgreSQLContainer<Nothing> by lazy {
             PostgreSQLContainer<Nothing>("postgres:16-alpine").apply {
                 // Every cached Spring context keeps its own pool of 10; the default of 100 connections runs out.
                 setCommand("postgres", "-c", "fsync=off", "-c", "max_connections=300")
                 start()
+                Runtime.getRuntime().addShutdownHook(Thread { stop() })
             }
+        }
 
         init {
             com.chessprobe.isolation.TestNetworkGuard
                 .install()
-            Runtime.getRuntime().addShutdownHook(
-                Thread {
-                    postgres.stop()
-                },
-            )
         }
 
         @JvmStatic
         @DynamicPropertySource
-        fun postgresProperties(registry: DynamicPropertyRegistry) {
-            registry.add("spring.datasource.url", postgres::getJdbcUrl)
-            registry.add("spring.datasource.username", postgres::getUsername)
-            registry.add("spring.datasource.password", postgres::getPassword)
-            registry.add("spring.datasource.driver-class-name") { "org.postgresql.Driver" }
+        fun databaseProperties(registry: DynamicPropertyRegistry) {
+            if (sqlite) {
+                val directory =
+                    java.nio.file.Files
+                        .createTempDirectory("chessprobe-sqlite-test")
+                Runtime.getRuntime().addShutdownHook(Thread { directory.toFile().deleteRecursively() })
+                val file = directory.resolve("chessprobe.db")
+                com.chessprobe.desktop.SqliteSettings
+                    .springProperties(file)
+                    .forEach { (key, value) -> registry.add(key) { value } }
+            } else {
+                registry.add("spring.datasource.url", postgres::getJdbcUrl)
+                registry.add("spring.datasource.username", postgres::getUsername)
+                registry.add("spring.datasource.password", postgres::getPassword)
+                registry.add("spring.datasource.driver-class-name") { "org.postgresql.Driver" }
+            }
             registry.add("spring.flyway.enabled") { "true" }
             registry.add("spring.jpa.hibernate.ddl-auto") { "validate" }
         }

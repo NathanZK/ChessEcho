@@ -14,7 +14,9 @@ import { setupJourneyApiMocks, type MockOptions } from '../fixtures/mockApi';
  *     never a pass.
  */
 
-export const REAL = process.env.JOURNEY_BACKEND === 'real';
+/** The real backend inside the packaged desktop application (journeys/desktop); a kind of real run. */
+export const DESKTOP = process.env.JOURNEY_BACKEND === 'desktop';
+export const REAL = process.env.JOURNEY_BACKEND === 'real' || DESKTOP;
 export const E2E_USERNAME = 'e2e_player';
 const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8080/api';
 
@@ -236,7 +238,8 @@ export async function prepare(page: Page, upTo: Stage, mocks: HappyMocks = {}): 
     return;
   }
   const reach = (stage: Stage) => ORDER.indexOf(stage) <= ORDER.indexOf(upTo);
-  await registerFreshUser(page);
+  // The desktop application has one local user who is always signed in; there is nobody to register.
+  if (!DESKTOP) await registerFreshUser(page);
   if (!reach('connected')) return;
   const account = await connectAccount(page);
   if (!reach('imported')) return;

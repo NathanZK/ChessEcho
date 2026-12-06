@@ -39,7 +39,16 @@ class TrainingAttemptRecordIntegrationTest : RecurringWeaknessApiFixture() {
         color: String = "WHITE",
     ) = """"fen":"$fen","playerColor":"$color""""
 
-    private fun stored(id: UUID): Map<String, Any?> = jdbcTemplate.queryForMap("SELECT * FROM training_attempt WHERE id = ?", id)
+    // PostgreSQL returns booleans, bigints and uuids as such; SQLite returns integers and text for the same columns.
+    private fun stored(id: UUID): Map<String, Any?> =
+        jdbcTemplate.queryForMap("SELECT * FROM training_attempt WHERE id = ?", id).mapValues { (column, value) ->
+            when {
+                column in setOf("solved", "hint_used") && value is Number -> value.toInt() != 0
+                column in setOf("elapsed_ms", "allowed_ms") && value is Number -> value.toLong()
+                column in setOf("id", "app_user_id", "chess_account_id") && value is String -> UUID.fromString(value)
+                else -> value
+            }
+        }
 
     private fun accepted(result: Pair<UUID, ResponseEntity<String>>): Map<String, Any?> {
         assertEquals(HttpStatus.OK, result.second.statusCode, result.second.body)

@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component
  * Always-registered fail-closed guard for cookie transport security.
  *
  * If `chessprobe.auth.cookie.secure=false` while none of the allowlisted development
- * or test profiles `{dev, local, test}` is active (including the default/production
+ * or test profiles `{dev, local, test, desktop}` is active (including the default/production
  * profile), it aborts boot. Because it is unconditional, it also fires under the
  * default profile to prevent production deployments from silently failing open to
  * cleartext cookie transmission (#615).
@@ -35,6 +35,6 @@ class CookieSecurityStartupGuard(
 
     /** Profiles under which `chessprobe.auth.cookie.secure=false` is tolerated; any other profile set aborts boot. */
     companion object {
-        private val ALLOWLISTED_PROFILES = listOf("dev", "local", "test")
+        private val ALLOWLISTED_PROFILES = listOf("dev", "local", "test", "desktop")
     }
 }

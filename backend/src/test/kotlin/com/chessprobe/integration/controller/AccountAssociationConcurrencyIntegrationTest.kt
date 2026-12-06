@@ -176,6 +176,8 @@ class AccountAssociationConcurrencyIntegrationTest : AbstractIntegrationTest() {
         )
     }
 
+    // Observes a PostgreSQL row-lock wait through pg_stat_activity; SqliteConcurrencyIntegrationTest covers SQLite.
+    @org.junit.jupiter.api.Tag("postgres-only")
     @Test
     fun `identity insert conflict waits for the winner and leaves the losing transaction usable`() {
         val first = identitySessionService.resolveSession(session("insert-first-${UUID.randomUUID()}"))!!
@@ -219,6 +221,8 @@ class AccountAssociationConcurrencyIntegrationTest : AbstractIntegrationTest() {
         }
     }
 
+    // Observes a PostgreSQL row-lock wait through pg_stat_activity; SqliteConcurrencyIntegrationTest covers SQLite.
+    @org.junit.jupiter.api.Tag("postgres-only")
     @Test
     fun `replacement connect waits for disconnect commit then succeeds`() {
         val secret = session("disconnect-first-${UUID.randomUUID()}")
@@ -240,6 +244,8 @@ class AccountAssociationConcurrencyIntegrationTest : AbstractIntegrationTest() {
         }
     }
 
+    // Observes a PostgreSQL row-lock wait through pg_stat_activity; SqliteConcurrencyIntegrationTest covers SQLite.
+    @org.junit.jupiter.api.Tag("postgres-only")
     @Test
     fun `replacement connect before disconnect commit is rejected without poisoning the transaction`() {
         val secret = session("connect-first-${UUID.randomUUID()}")

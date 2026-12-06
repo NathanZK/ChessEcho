@@ -23,6 +23,7 @@ import {
 import type { AccountConnectionStatus } from '@/components/ImportGamesView';
 import { errorMessageOf } from '@/utils/errorMessage';
 import { isDemo, reportDemoUnsupported } from '@/demo/demoMode';
+import { DESKTOP_MODE } from '@/desktop/desktopMode';
 
 export type AuthBroadcastMessage = { type: 'LOGOUT' };
 
@@ -291,11 +292,22 @@ export function useAccountSession(options?: UseAccountSessionOptions) {
   }, [loadOwnedAccounts, reconcileSessionIdentity, sessionGate, setSessionStatus]);
 
   // A 401 on a data request made while signed in is an ended session. A guest's 401s and a deliberate sign-out
-  // (which has already left 'authenticated') never reach the notice.
+  // (which has already left 'authenticated') never reach the notice. The desktop build has nobody to sign in again:
+  // it asks for the session once more, which its backend re-issues, and only a failure there is shown, as an error.
+  const sessionRecoveryRef = React.useRef(false);
   React.useEffect(
     () =>
       onUnauthorizedResponse(() => {
         if (sessionStatusRef.current !== 'authenticated') return;
+        if (DESKTOP_MODE) {
+          if (sessionRecoveryRef.current) return;
+          sessionRecoveryRef.current = true;
+          void fetchCurrentSession().then((state) => {
+            sessionRecoveryRef.current = false;
+            if (state.status !== 'authenticated' && sessionStatusRef.current === 'authenticated') setSessionStatus('error');
+          });
+          return;
+        }
         clearSessionState();
         setSessionStatus('unauthenticated');
         setSessionNotice('expired');

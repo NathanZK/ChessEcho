@@ -86,6 +86,8 @@ jobs:
       # Per-job cache entries: lint and test resolve different dependencies.
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew test
+      # The desktop build stores its data in SQLite: the same database-backed tests, on that engine.
+      - run: ./gradlew sqliteTest
 
   frontend:
     needs: changes
@@ -119,6 +121,11 @@ jobs:
         env:
           NEXT_PUBLIC_DEMO_MODE: 'true'
           NEXT_PUBLIC_BASE_PATH: /demo
+      # The desktop application serves this export from the backend (docs/architecture/desktop.md).
+      - name: Build the desktop export
+        run: npm run build
+        env:
+          NEXT_PUBLIC_DESKTOP_MODE: 'true'
 
   docker:
     needs: [changes, backend-lint, build]

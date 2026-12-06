@@ -225,7 +225,7 @@ interface PositionContinuationArtifactRepository : JpaRepository<PositionContinu
      *
      * Rows are inserted in position order so overlapping concurrent seedings take locks in the same order, and an
      * existing row in any status (or another account's) is left untouched (`ON CONFLICT DO NOTHING`). Needs a
-     * transaction; PostgreSQL only (`gen_random_uuid()`).
+     * transaction. `gen_random_uuid()` is built into PostgreSQL and registered as a function on SQLite connections.
      */
     @Modifying
     @Query(
@@ -235,6 +235,8 @@ interface PositionContinuationArtifactRepository : JpaRepository<PositionContinu
                 "SELECT gen_random_uuid(), p.position_id, :configHash, 'PENDING', 0, :now, :now " +
                 "FROM (SELECT DISTINCT position_id FROM position_occurrence " +
                 "      WHERE chess_account_id = :accountId ORDER BY position_id) p " +
+                // SQLite cannot parse INSERT ... SELECT ... ON CONFLICT without a WHERE clause; PostgreSQL ignores it.
+                "WHERE true " +
                 "ON CONFLICT (position_id, config_hash) DO NOTHING",
         nativeQuery = true,
     )

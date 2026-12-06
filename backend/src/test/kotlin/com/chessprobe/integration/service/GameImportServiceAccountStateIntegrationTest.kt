@@ -64,7 +64,15 @@ class GameImportServiceAccountStateIntegrationTest : GameImportServiceBaseIntegr
     @Test
     fun `a QUEUED job abandoned before its worker started is recovered and the account accepts a new import`() {
         val job = gameImportService.createImportJob(importRequest("stale-queued"))
-        jdbcTemplate.update("UPDATE async_job SET created_at = now() - interval '10 minutes' WHERE id = ?", job.id)
+        jdbcTemplate.update(
+            "UPDATE async_job SET created_at = ? WHERE id = ?",
+            java.sql.Timestamp.from(
+                java.time.Instant
+                    .now()
+                    .minusSeconds(600),
+            ),
+            job.id,
+        )
 
         val recovered = gameImportService.recoverStaleImportJobs()
 

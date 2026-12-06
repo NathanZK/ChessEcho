@@ -1,0 +1,48 @@
+# Desktop build: one local user on one machine. Activated by the desktop shell with
+# SPRING_PROFILES_ACTIVE=desktop. Paths under the data directory (datasource URL, log file) are
+# added by DesktopEnvironmentPostProcessor, which also takes the single-instance lock.
+server:
+  address: 127.0.0.1
+  port: ${CHESSPROBE_DESKTOP_PORT:47821}
+  shutdown: graceful
+
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 5s
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+logging:
+  logback:
+    rollingpolicy:
+      max-file-size: 10MB
+      max-history: 5
+
+chessprobe:
+  cors:
+    allowed-origins: ""
+  auth:
+    cookie:
+      # Plain-HTTP loopback only; the listener is bound to 127.0.0.1.
+      secure: false
+      same-site: Strict
+    session:
+      # A session is made per launch and re-issued when it lapses, so short-lived ones only limit clutter.
+      idle-timeout: P7D
+      absolute-timeout: P90D
+  import:
+    # SQLite has one writer: smaller derived-data transactions keep practice writes from waiting behind an import.
+    derived-game-batch-size: 100
+    # Nothing else can own a job in a single-instance desktop process, so recover at once after a restart.
+    stale-job-recovery-initial-delay-ms: 3000
+    stale-job-recovery-interval-ms: 60000
+    # A queued job starts within milliseconds here; one still queued after this long lost its worker.
+    stale-queued-job-threshold-ms: 15000
+
+chess:
+  pubapi:
+    user-agent-username: ${CHESS_PUBAPI_USERNAME:chessprobe-desktop}
+    contact: ${CHESS_PUBAPI_CONTACT:https://github.com/NathanZK/ChessEcho}
