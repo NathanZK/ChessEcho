@@ -109,7 +109,14 @@ export const ImportGamesView: React.FC<ImportGamesViewProps> = ({
   const jobName = connectedAccount?.username || activeJob?.username || username.trim();
   const isImported = activeJob?.status === 'COMPLETED' && !foundNothing;
   const preparation = useSimilarityPreparation(
-    !isImported ? {} : connectedAccountId ? { accountId: connectedAccountId } : { username: jobName }
+    !isImported
+      ? {}
+      : connectedAccountId
+        ? { accountId: connectedAccountId }
+        : // A signed-in user is named by id only; the backend rejects the username form (ACCOUNT_SELECTION_REQUIRED).
+          sessionStatus === 'unauthenticated'
+          ? { username: jobName }
+          : {}
   );
   const canStartImport =
     sessionStatus === 'unauthenticated' ||
