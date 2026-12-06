@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { playSanMove } from '../support/practiceDom';
-import { E2E_USERNAME, REAL, observe, observeWhere, populated, read } from '../support/journeyEnv';
+import { E2E_USERNAME, REAL, checkpoint, observe, observeWhere, populated, read } from '../support/journeyEnv';
 
 /*
  * The happy path of each journey that the real backend also runs (issue #911). One function per tab, called by
@@ -42,6 +42,8 @@ export async function walkImport(page: Page): Promise<void> {
   const account = (await connected).data;
   expect(account.id, 'the connected account has an id').toBeTruthy();
   expect(account.username.toLowerCase()).toBe(E2E_USERNAME);
+
+  await checkpoint(page, 'import:configured');
 
   // 2. Start the import: the request names the connected account by id, never a typed username.
   const requested = page.waitForRequest((r) => /\/api\/games\/import$/.test(r.url()) && r.method() === 'POST');
@@ -156,6 +158,8 @@ export async function walkMyGames(page: Page): Promise<void> {
     await expect(listedMoves.nth(index)).toContainText(`#${mistake.plyNumber} ${mistake.movePlayed}`);
   }
 
+  await checkpoint(page, 'my-games:analysis-ready');
+
   // 4. A reload keeps the state: the card says what the backend now stores for that game.
   const relisted = observe<GamePage>(page, /\/api\/games(\?.*)?$/);
   await page.goto('about:blank');
@@ -182,6 +186,7 @@ export async function walkLibrary(page: Page): Promise<void> {
   // second run on one database finds them built and the page offers no build.
   if (!(await freshness).data.built) {
     await listed;
+    await checkpoint(page, 'library:unbuilt');
     const finished = observeWhere<Job>(page, /\/api\/weaknesses\/recurring\/jobs\/[^/?]+$/, (job) =>
       ['COMPLETED', 'FAILED', 'CANCELLED'].includes(job.status)
     );
@@ -211,8 +216,12 @@ export async function walkLibrary(page: Page): Promise<void> {
   expect(await variations.evaluateAll((els) => els.map((el) => el.getAttribute('data-variation-id')))).toEqual(
     positions.map((p) => p.positionId)
   );
+  await checkpoint(page, 'library:variations-open');
+
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await checkpoint(page, 'library:ranked-list');
 
   // 4. Practice sends the cluster id, so the queue is the weakness's own.
   const scoped = page.waitForRequest((r) => /\/api\/puzzles\?/.test(r.url()) && r.url().includes(`clusterId=${clusters[0].clusterId}`));
@@ -238,6 +247,8 @@ export async function walkPractice(page: Page): Promise<void> {
   const solvedBefore = (await before).data.solvedCount;
   expect(solvedBefore, 'a new user has solved nothing').toBe(0);
 
+  await checkpoint(page, 'practice:puzzle-ready');
+
   // 2. Play the target move: the backend accepts it and its solved count goes up by one.
   const after = observeWhere<{ solvedCount: number }>(
     page,
@@ -247,6 +258,8 @@ export async function walkPractice(page: Page): Promise<void> {
   await playSanMove(page, puzzle.fen, puzzle.targetMove);
   expect((await after).solvedCount, 'solved count recorded by the backend').toBe(solvedBefore + 1);
   await expect(page.getByText(/Solved in \d+/)).toBeVisible();
+
+  await checkpoint(page, 'practice:solved');
 
   // 3. A reload returns to the same puzzle.
   await page.reload({ waitUntil: 'domcontentloaded' });
