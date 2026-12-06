@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editFen, parseFenInput, parsePgnMainLine } from '../utils/positionImport';
+import { POSITION_MESSAGES, editFen, parseFenInput, parsePgnMainLine } from '../utils/positionImport';
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -143,6 +143,26 @@ describe('the plain messages of a position that cannot be used', () => {
     ['bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1', 'Only standard chess is supported.'],
   ])('%j reads %j', (input, error) => {
     expect(parseFenInput(input)).toMatchObject({ ok: false, error });
+  });
+
+  // The server reads both counters as 32-bit integers and answers anything else with 400 (FenPositionValidatorTest keeps
+  // these strings, bar the last two, which it accepts). chess.js alone would accept most of them, so Practice would open
+  // on requests that cannot succeed. The frontend is stricter than the server, never looser.
+  it.each([
+    'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4junk',
+    'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4junk 4',
+    'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4.5',
+    'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 2147483648',
+    'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 99999999999999999999 4',
+    'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - +4 4',
+    'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4 5',
+  ])('refuses non-numeric text in a move counter: %j', (input) => {
+    expect(parseFenInput(input)).toMatchObject({ ok: false, error: POSITION_MESSAGES.invalid });
+  });
+
+  it('still accepts the same placement with numeric counters', () => {
+    const fen = 'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4';
+    expect(parseFenInput(fen)).toEqual({ ok: true, fen });
   });
 
   it('allows two kings alone and completes a FEN without move counters', () => {

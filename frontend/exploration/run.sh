@@ -39,7 +39,7 @@ for lane in "$@"; do
   fi
   for _ in $(seq 120); do curl -s -o /dev/null http://localhost:8080/api/me && break; sleep 1; done
   echo "=== $lane"
-  npx playwright test -c exploration lanes.spec.ts fen.spec.ts -g "$lane" 2>&1 | tail -30 || status=1
+  npx playwright test -c exploration lanes.spec.ts -g "$lane" 2>&1 | tail -30 || status=1
   compose logs --no-color app >"$out/$lane/backend.txt" 2>&1
 done
 compose down -v >/dev/null 2>&1
