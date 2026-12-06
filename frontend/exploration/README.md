@@ -28,10 +28,10 @@ screenshots after every burst, and `backend.txt`; Playwright traces are in `expl
 `node exploration/summarize.mjs <run-id>...` prints one line per lane; `--replays <run-id> <replay-run-id>...` prints,
 per lane, how many replays ran to the end, reproduced the same actions, the same failures, and both (complete).
 
-`exploration/run.sh <run-id> fen-junk` replays a committed trace of the FEN defect (`fixtures/fen-junk`, criterion 7):
-the lane must fail with the 400 on `/api/puzzles/attempt-count`. The trace is a scripted four-step reproduction recorded
-through the harness (not a Gremlins trace), with DOM paths of the header; if the header's structure changes, record it
-again. When the defect is fixed the check fails, and the planted equivalent in `faults.spec.ts` stands in for it.
+Criterion 7 (a lane fails on a defect the server answers with 4xx and a retry that cannot clear) is checked by the
+planted equivalent in `faults.spec.ts` ("an error state its retry cannot clear fails the lane"). The defect that
+first showed it, a FEN with text after the move counter that the position input accepted and the server refused (#968),
+is fixed, so its recorded trace (`fen-junk`) is gone: it would no longer fail.
 
 ## What fails a lane
 

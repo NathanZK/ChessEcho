@@ -108,6 +108,21 @@ class FenPositionValidatorTest {
         assertThrows(IllegalArgumentException::class.java) { validator.validateOrthodoxFen(fen) }
     }
 
+    // The frontend's parseFenInput refuses the same strings (positionImport.test.ts), so Practice is never opened on them.
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4junk",
+            "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4junk 4",
+            "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4.5",
+            "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 2147483648", // beyond Int
+            "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 99999999999999999999 4",
+        ],
+    )
+    fun `validateOrthodoxFen rejects text after a move counter`(fen: String) {
+        assertThrows(IllegalArgumentException::class.java) { validator.validateOrthodoxFen(fen) }
+    }
+
     @Test
     fun `validateOrthodoxFen rejects a position where the side not to move is in check`() {
         assertThrows(IllegalArgumentException::class.java) {
@@ -131,6 +146,7 @@ class FenPositionValidatorTest {
             "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPPKPPP/RNBQ1BNR b kq - 1 2", // white king moved
             "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3", // side to move is checkmated
             "8/8/8/8/8/8/8/K6k w - - 0 1",
+            "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
         ],
     )
     fun `validateOrthodoxFen still accepts real-game positions`(fen: String) {

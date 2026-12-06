@@ -146,6 +146,9 @@ export function parseFenInput(input: string): FenParseResult {
   const grid = placementGrid(tokens[0]);
   if (!grid || tokens.length > 6 || hasTooManyPieces(grid)) return refused(POSITION_MESSAGES.invalid);
   if (/^[A-Ha-h]+$/.test(tokens[2] ?? '')) return refused(POSITION_MESSAGES.standardOnly);
+  // chess.js reads a counter with parseInt, so "4junk" passes; the server parses a 32-bit integer and answers 400.
+  // Nine digits keep clear of its 2147483647 limit.
+  if (!tokens.slice(4).every((counter) => /^\d{1,9}$/.test(counter))) return refused(POSITION_MESSAGES.invalid);
 
   if (tokens.length === 1) {
     const drawable = ['w', 'b'].some((side) => validateFen(`${tokens[0]} ${side} - - 0 1`).ok);
