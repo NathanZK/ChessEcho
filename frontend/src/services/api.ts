@@ -4,12 +4,16 @@ import { Puzzle, AcceptableMove, type ColorFilter, type PuzzleTag, type PuzzleWe
 import type { AnalyzedPly, GameAnalysisStatus } from '../utils/gameAnalysisFilters';
 import type { EvaluationLossSeverity } from '../utils/severityNames';
 import { DEMO_MESSAGE, isDemo } from '@/demo/demoMode';
+import { DESKTOP_MODE } from '@/desktop/desktopMode';
 export type { AnalyzedPly };
 
-// The env value is compared in place, not through `isDemo`, so the bundler drops the unused branch: the normal build
-// ships no demo data and the demo names no server.
+// The env values are compared in place, not through `isDemo` or `DESKTOP_MODE`, so the bundler drops the unused
+// branch: the normal build ships no demo data, and the demo and the desktop build (same origin as the API) name no server.
 const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || (process.env.NEXT_PUBLIC_DEMO_MODE === 'true' ? '/api' : 'http://localhost:8080/api');
+  process.env.NEXT_PUBLIC_API_URL ||
+  (process.env.NEXT_PUBLIC_DEMO_MODE === 'true' || process.env.NEXT_PUBLIC_DESKTOP_MODE === 'true'
+    ? '/api'
+    : 'http://localhost:8080/api');
 const SESSION_PROBE_TIMEOUT_MS = 8_000;
 
 /**
@@ -231,7 +235,8 @@ export async function fetchCurrentSession(): Promise<SessionState> {
         email: typeof body?.email === 'string' ? body.email : undefined,
       };
     }
-    if (response.status === 401) {
+    // The desktop build has no guest: its backend always answers 200, so a 401 there is a fault, not a signed-out user.
+    if (response.status === 401 && !DESKTOP_MODE) {
       return { status: 'unauthenticated' };
     }
     return { status: 'error' };
@@ -239,6 +244,24 @@ export async function fetchCurrentSession(): Promise<SessionState> {
     return { status: 'error' };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * Whether the desktop build's chess engine started, from `GET /api/desktop/status`: `available` is false with the
+ * backend's reason in `message` (or null) when it did not. Null when the request fails or the body is not a status.
+ */
+export async function fetchDesktopEngineStatus(): Promise<{ available: boolean; message: string | null } | null> {
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/desktop/status`, { credentials: 'include' });
+    if (!response.ok) return null;
+    const engine: unknown = (await response.json())?.engine;
+    if (typeof engine !== 'object' || engine === null || !('available' in engine)) return null;
+    if (typeof engine.available !== 'boolean') return null;
+    const message = 'message' in engine && typeof engine.message === 'string' ? engine.message : null;
+    return { available: engine.available, message };
+  } catch {
+    return null;
   }
 }
 

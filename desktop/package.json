@@ -1,0 +1,75 @@
+{
+  "name": "chessprobe-desktop",
+  "productName": "ChessProbe",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop shell for ChessProbe: starts the local backend and shows its UI in a window.",
+  "author": "ChessProbe contributors",
+  "main": "dist/src/main.js",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "lint": "eslint src test scripts --max-warnings 0",
+    "test": "tsc && node --test \"dist/test/*.test.js\"",
+    "start": "tsc && electron .",
+    "runtime": "node scripts/build-runtime.mjs",
+    "stage": "node scripts/stage.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "package": "tsc && electron-builder --publish never",
+    "package:dir": "tsc && electron-builder --dir --publish never -c.mac.identity=null"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "eslint": "10.16.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
+  },
+  "build": {
+    "appId": "io.github.chessprobe.desktop",
+    "productName": "ChessProbe",
+    "asar": true,
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "release",
+      "buildResources": "resources"
+    },
+    "files": [
+      "dist/src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      { "from": "build/stage/backend", "to": "backend" },
+      { "from": "build/stage/runtime", "to": "runtime" },
+      { "from": "build/stage/ui", "to": "ui" },
+      { "from": "build/stage/engine", "to": "engine" },
+      { "from": "build/stage/licenses", "to": "licenses" }
+    ],
+    "mac": {
+      "target": ["dmg", "zip"],
+      "category": "public.app-category.board-games",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "resources/entitlements.mac.plist",
+      "entitlementsInherit": "resources/entitlements.mac.plist",
+      "binaries": [
+        "Contents/Resources/runtime/bin/java",
+        "Contents/Resources/runtime/lib/jspawnhelper",
+        "Contents/Resources/engine/stockfish"
+      ]
+    },
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }]
+    },
+    "linux": {
+      "target": [
+        { "target": "AppImage", "arch": ["x64"] }
+      ],
+      "category": "Game",
+      "executableName": "chessprobe"
+    }
+  }
+}

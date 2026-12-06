@@ -40,6 +40,7 @@ class EngineAnalysisService(
         /** Engine candidate lines requested per position when `engine.analysis.multi-pv` is unset. */
         const val DEFAULT_MULTI_PV = 5
         private const val UNIQUE_VIOLATION_SQL_STATE = "23505"
+        private const val SQLITE_ENGINE_ANALYSIS_POSITION_UNIQUE = "UNIQUE constraint failed: engine_analysis.position_id"
 
         // Must match `uk_engine_analysis_position` in db/migration/V1__baseline.sql. Distinguishing this
         // specific constraint - not merely SQLState 23505 - matters because the parent-plus-children
@@ -782,6 +783,10 @@ class EngineAnalysisService(
                 cause.sqlState == UNIQUE_VIOLATION_SQL_STATE &&
                 cause.message?.contains(ENGINE_ANALYSIS_POSITION_UNIQUE_CONSTRAINT) == true
             ) {
+                return true
+            }
+            // SQLite (the desktop build) has no SQLState and names the column, not the constraint.
+            if (cause is SQLException && cause.message?.contains(SQLITE_ENGINE_ANALYSIS_POSITION_UNIQUE) == true) {
                 return true
             }
             cause = cause.cause

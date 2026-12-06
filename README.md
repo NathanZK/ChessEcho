@@ -264,6 +264,18 @@ make down   # stops and removes both application and database containers
 
 ---
 
+## Desktop Application
+
+ChessProbe can also be built as an installed desktop application for one person: nothing else to install, data in a local file, no sign-in. It is the same backend and interface behind a small Electron shell, with SQLite in place of PostgreSQL. The web application above is unchanged by it.
+
+```bash
+cd backend && ./gradlew bootJar
+cd frontend && npm ci && NEXT_PUBLIC_DESKTOP_MODE=true npm run build
+cd desktop && npm ci && npm run runtime && npm run stage && npm run package
+```
+
+The installer for the current platform is written to `desktop/release`. Builds are unsigned and do not update themselves yet. How it works, what it trusts and how it is tested: [docs/architecture/desktop.md](docs/architecture/desktop.md); build options: [desktop/README.md](desktop/README.md).
+
 ## How It Works
 
 ```
@@ -464,6 +476,8 @@ cd backend
 ```
 
 The integration tests (those extending `AbstractIntegrationTest` and the PostgreSQL-specific ones) start PostgreSQL 16 through Testcontainers, so Docker must be running; the remaining Spring tests use H2 in memory. Tests that need a real Stockfish binary are skipped when none is on `PATH`.
+
+`./gradlew sqliteTest` runs the same database-backed integration tests on SQLite, the desktop build's engine, with the configuration that ships; it needs no Docker.
 
 ### Frontend
 

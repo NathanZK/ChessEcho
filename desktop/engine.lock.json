@@ -1,0 +1,27 @@
+{
+  "repository": "official-stockfish/Stockfish",
+  "tag": "sf_19",
+  "version": "19",
+  "assets": {
+    "darwin-arm64": {
+      "name": "stockfish-macos-universal.tar.gz",
+      "sha256": "a1f0e3bcc5a6927a11fe6fc8e54a779754645f3c2bae2cf13420fd1957adaa77",
+      "binary": "stockfish/stockfish-macos-universal"
+    },
+    "darwin-x64": {
+      "name": "stockfish-macos-universal.tar.gz",
+      "sha256": "a1f0e3bcc5a6927a11fe6fc8e54a779754645f3c2bae2cf13420fd1957adaa77",
+      "binary": "stockfish/stockfish-macos-universal"
+    },
+    "linux-x64": {
+      "name": "stockfish-linux-x86-64-universal.tar.gz",
+      "sha256": "9defc0d4e55d49c65a6d042f3e571a39fcea499ade6dbe741b53b8c65e03611f",
+      "binary": "stockfish/stockfish-linux-x86-64-universal"
+    },
+    "win32-x64": {
+      "name": "stockfish-windows-x86-64-universal.zip",
+      "sha256": "3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7",
+      "binary": "stockfish/stockfish-windows-x86-64-universal.exe"
+    }
+  }
+}

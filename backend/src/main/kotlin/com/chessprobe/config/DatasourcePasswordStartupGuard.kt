@@ -36,6 +36,6 @@ class DatasourcePasswordStartupGuard :
 
     /** Profiles exempt from the password check (`test` is not); under other profiles a blank password aborts boot. */
     companion object {
-        private val ALLOWLISTED_PROFILES = listOf("dev", "local")
+        private val ALLOWLISTED_PROFILES = listOf("dev", "local", "desktop")
     }
 }

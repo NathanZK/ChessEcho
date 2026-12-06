@@ -45,4 +45,5 @@ flowchart LR
     WeaknessController[WeaknessController] --> WeaknessCalculationService[WeaknessCalculationService]
     WeaknessController[WeaknessController] -.-> AccountOwnershipService[AccountOwnershipService]
     WeaknessController[WeaknessController] -.-> PositionOccurrenceService[PositionOccurrenceService]
+    DesktopStatusController[DesktopStatusController] --> DesktopStartup[DesktopStartup]
 ```

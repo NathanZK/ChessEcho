@@ -4,6 +4,7 @@ import React from 'react';
 import type { AccountSummary } from '../services/api';
 import type { HeaderAccountStatus as HeaderAccountStatusType, HeaderSessionStatus } from './Header';
 import { authPageHrefForTab } from '../utils/postAuthRedirect';
+import { DESKTOP_MODE } from '@/desktop/desktopMode';
 
 export interface HeaderAccountStatusProps {
   activeTab?: string;
@@ -97,7 +98,7 @@ const UnconnectedView: React.FC<UnconnectedViewProps> = ({
       </button>
     )}
     {/* An unknown session (backend unreachable) must still offer a way in; /login surfaces the failure itself. */}
-    {(sessionStatus === 'unauthenticated' || sessionStatus === 'error') && (
+    {!DESKTOP_MODE && (sessionStatus === 'unauthenticated' || sessionStatus === 'error') && (
       <div className="flex items-center space-x-2">
         <a
           href={authPageHrefForTab('/login', activeTab)}
@@ -129,14 +130,11 @@ function getAccountConnectionLabel(status: HeaderAccountStatusType): string {
   }
 }
 
-export const HeaderAccountStatus: React.FC<HeaderAccountStatusProps> = ({
-  activeTab,
-  email,
-  sessionStatus,
-  accountStatus,
-  connectedAccount,
-  onDisconnect,
-}) => {
+export const HeaderAccountStatus: React.FC<HeaderAccountStatusProps> = (props) => {
+  const { activeTab, sessionStatus, accountStatus, connectedAccount } = props;
+  // The desktop build has one local user, always signed in: no address to show, nothing to sign out of or in to.
+  const email = DESKTOP_MODE ? undefined : props.email;
+  const onDisconnect = DESKTOP_MODE ? undefined : props.onDisconnect;
   // A signed-out visitor with a stored guest username gets the plain signed-out header: the full desktop nav
   // leaves no room for a guest pill beside Sign In and Register at 1280px.
   if (sessionStatus === 'authenticated' && connectedAccount) {

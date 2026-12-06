@@ -36,6 +36,29 @@ relevant environment) is deployed, this convention no longer applies for that
 work: new schema changes must be added as new, additive, versioned Flyway
 migrations, and the existing baseline must not be rewritten.
 
+## Two database engines: every schema change goes into both baselines
+
+The web application runs on PostgreSQL and the desktop build on SQLite (see
+[`docs/architecture/desktop.md`](../architecture/desktop.md)). Their baselines are
+`backend/src/main/resources/db/migration/V1__baseline.sql` and
+`backend/src/main/resources/db/sqlite/V1__baseline.sql`.
+
+- A schema change is made in both files in the same pull request. `BaselineParityTest` fails when the two
+  differ in a table, a column or its nullability or default, a foreign key or its delete rule, a CHECK, a
+  unique constraint, an index, or a trigger.
+- Native SQL is written once, in a form both engines accept. Do not branch on the database product; if
+  PostgreSQL needs syntax SQLite lacks, adapt SQLite in `SqliteCompatibility.kt`. Bind instants as parameters
+  (or use `now()`), never `CURRENT_TIMESTAMP`, and cast only a bare parameter to `uuid`:
+  `NativeSqlPortabilityTest` refuses the rest.
+- Database-backed integration tests extend `AbstractIntegrationTest` and must pass under both
+  `./gradlew test` (PostgreSQL) and `./gradlew sqliteTest` (SQLite). Tag a test `postgres-only` only when it
+  observes PostgreSQL internals.
+- The migration convention below applies to both baselines alike, with one difference: **from the first
+  desktop release the files under `db/sqlite` are frozen**, because every installed copy validates them
+  against its own database. From then on a schema change is a new, additive migration under `db/sqlite`,
+  even while the PostgreSQL baseline is still rewritten in place. `BaselineParityTest` reads every migration
+  of both engines, so the two still have to agree.
+
 ## Minimal issue contract and information layering
 
 Product issues use the structure in
@@ -83,7 +106,8 @@ re-specifying evidence doctrine in every issue:
 Verification rigor should scale proportionately with the change's risk and failure modes:
 
 - **Routine changes:** Verified with standard unit/component tests, linting, and type checking:
-  - Backend validation: `./gradlew ktlintCheck`, `./gradlew detektMain detektTest`, and `./gradlew test` from `backend/`.
+  - Backend validation: `./gradlew ktlintCheck`, `./gradlew detektMain detektTest`, and `./gradlew test` from `backend/`;
+    also `./gradlew sqliteTest` when the change touches persistence.
   - Frontend validation: `npm run lint`, `npx tsc --noEmit`, `npm run test`, and `npm run build` from `frontend/`.
 - **Rendered UI state:** Verified with running-app visual proof plus flow interaction coverage.
 - **Concurrency & data integrity:** Multi-worker, database, or race-condition risks

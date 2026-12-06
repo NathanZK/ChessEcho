@@ -169,11 +169,12 @@ class StockfishService(
     fun resolveExecutable(): File? = resolveExecutableFile(stockfishPath)
 
     /**
-     * Identity of the engine build, used to tag stored analyses: the injected digest if any, else the SHA-256 of the
-     * resolved binary, else [computeFallbackDigest] of the configured path. Reads the whole binary on each call.
+     * Identity of the engine build, used to tag stored analyses: the injected digest if any, else the configured
+     * `chess.stockfish.build-id`, else the SHA-256 of the resolved binary, else [computeFallbackDigest] of the configured path. Reads the whole binary on each call.
      */
     fun getEngineBinaryHash(): String =
         binaryDigestProvider?.invoke()
+            ?: properties.buildId.takeIf { it.isNotBlank() }?.let { "build:$it" }
             ?: resolveExecutable()?.let { computeFileSha256(it) }
             ?: computeFallbackDigest(stockfishPath)
 

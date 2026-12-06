@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { User, LogOut } from 'lucide-react';
 import type { AccountSummary } from '../services/api';
 import type { HeaderAccountStatus, HeaderSessionStatus } from './Header';
+import { DESKTOP_MODE } from '@/desktop/desktopMode';
 
 export interface AccountMenuProps {
   username?: string;
@@ -11,6 +12,12 @@ export interface AccountMenuProps {
   sessionStatus?: HeaderSessionStatus;
   accountStatus: HeaderAccountStatus;
   onDisconnect?: () => void;
+}
+
+/** The menu's heading. The desktop build has one local user and no account to be signed in to. */
+function menuHeading(sessionStatus?: HeaderSessionStatus): string {
+  if (sessionStatus === 'error') return 'Session error';
+  return DESKTOP_MODE ? 'Chess.com account' : 'Signed in to ChessProbe';
 }
 
 export const AccountMenu: React.FC<AccountMenuProps> = ({
@@ -102,7 +109,7 @@ export const AccountMenu: React.FC<AccountMenuProps> = ({
         >
           <div className="flex flex-col space-y-1 pb-2 border-b border-outline-variant">
             <span className="text-on-surface font-semibold">
-              {sessionStatus === 'error' ? 'Session error' : 'Signed in to ChessProbe'}
+              {menuHeading(sessionStatus)}
             </span>
             <div className="flex items-center space-x-1.5 text-on-surface-variant">
               <span className={`w-2 h-2 rounded-full shrink-0 ${indicatorClass}`} />
@@ -110,7 +117,7 @@ export const AccountMenu: React.FC<AccountMenuProps> = ({
             </div>
           </div>
 
-          {onDisconnect && (
+          {onDisconnect && !DESKTOP_MODE && (
             <button
               type="button"
               role="menuitem"

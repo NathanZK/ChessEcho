@@ -63,8 +63,9 @@ class ImportThenAnalysisIntegrationTest : AnalysisIntegrationFixture() {
         val username = username()
         val account = import(username, "2019-01" to RUY_LOPEZ)
         jdbcTemplate.update(
-            "UPDATE async_job SET created_at = TIMESTAMPTZ '2019-02-01', updated_at = TIMESTAMPTZ '2019-02-01' " +
-                "WHERE chess_account_id = ?",
+            "UPDATE async_job SET created_at = ?, updated_at = ? WHERE chess_account_id = ?",
+            java.sql.Timestamp.from(java.time.Instant.parse("2019-02-01T00:00:00Z")),
+            java.sql.Timestamp.from(java.time.Instant.parse("2019-02-01T00:00:00Z")),
             account.id,
         )
 

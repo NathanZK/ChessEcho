@@ -2,7 +2,7 @@
 
 # REST API reference (generated)
 
-38 endpoint mappings across 17 `@RestController` classes, extracted from the controller source.
+39 endpoint mappings across 18 `@RestController` classes, extracted from the controller source.
 This lists what the code maps; behaviour and access rules are documented by hand in
 [`API_CONTRACT.md`](../../API_CONTRACT.md) and the [backend architecture guide](../architecture/backend-architecture.md).
 
@@ -21,6 +21,7 @@ CSRF and filter rules are not visible here.
 | DELETE | `/api/accounts/{accountId}/connection` | [AccountController](#accountcontroller) |
 | POST | `/api/analysis/start` | [AnalysisController](#analysiscontroller) |
 | GET | `/api/analysis/status` | [AnalysisController](#analysiscontroller) |
+| GET | `/api/desktop/status` | [DesktopStatusController](#desktopstatuscontroller) |
 | POST | `/api/dev/session` | [DevSessionController](#devsessioncontroller) |
 | GET | `/api/games` | [GameController](#gamecontroller) |
 | POST | `/api/games/import` | [GameImportController](#gameimportcontroller) |
@@ -217,6 +218,14 @@ Source: [`backend/src/main/kotlin/com/chessprobe/controller/WeaknessController.k
 |---|---|---|---|---|---|---|
 | GET | `/api/positions/weaknesses` | `getWeaknesses` | query `platform` (Platform, optional)<br>query `username` (String, optional)<br>query `accountId` (UUID, optional)<br>query `playerColor` (PlayerColor)<br>query `minEvalLoss` (Double, optional)<br>query `minMistakeCount` (Int, optional, default `3`)<br>query `page` (Int, optional, default `0`)<br>query `size` (Int, optional, default `20`)<br>query `phase` (GamePhase, optional)<br>query `timeControl` (TimeControl, optional) |  | ResponseEntity&lt;List&lt;[WeaknessResponse](#weaknessresponse)&gt;&gt; | optional |
 | GET | `/api/positions/{positionId}/occurrences` | `getOccurrences` | path `positionId` (UUID)<br>query `playerColor` (PlayerColor)<br>query `platform` (Platform, optional)<br>query `username` (String, optional)<br>query `accountId` (UUID, optional)<br>query `phase` (GamePhase, optional)<br>query `timeControl` (TimeControl, optional)<br>query `page` (Int, optional, default `0`)<br>query `size` (Int, optional, default `50`)<br>header `X-Analysis-Token` (String, optional) |  | ResponseEntity&lt;[PositionOccurrencesResponse](#positionoccurrencesresponse)&gt; | optional |
+
+### DesktopStatusController
+
+Source: [`backend/src/main/kotlin/com/chessprobe/desktop/DesktopStatus.kt`](../../backend/src/main/kotlin/com/chessprobe/desktop/DesktopStatus.kt)
+
+| Method | Path | Handler | Parameters | Request body | Response | Session |
+|---|---|---|---|---|---|---|
+| GET | `/api/desktop/status` | `status` |  |  | ResponseEntity&lt;[DesktopStatus](#desktopstatus)&gt; | not bound |
 
 ## Request and response types
 
@@ -506,6 +515,25 @@ Values: `ENGINE`
 `enum class` in [`backend/src/main/kotlin/com/chessprobe/domain/DecisionSeverity.kt`](../../backend/src/main/kotlin/com/chessprobe/domain/DecisionSeverity.kt)
 
 Values: `NO_CONCERN`, `MINOR`, `SIGNIFICANT`, `CRITICAL`, `UNKNOWN`
+
+### DesktopEngineStatus
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/desktop/DesktopStatus.kt`](../../backend/src/main/kotlin/com/chessprobe/desktop/DesktopStatus.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `available` | Boolean | no |  |  |
+| `message` | String? | yes |  |  |
+
+### DesktopStatus
+
+`data class` in [`backend/src/main/kotlin/com/chessprobe/desktop/DesktopStatus.kt`](../../backend/src/main/kotlin/com/chessprobe/desktop/DesktopStatus.kt)
+
+| Property | Type | Nullable | Default | Annotations |
+|---|---|---|---|---|
+| `ready` | Boolean | no |  |  |
+| `version` | String | no |  |  |
+| `engine` | [DesktopEngineStatus](#desktopenginestatus) | no |  |  |
 
 ### ErrorRates
 

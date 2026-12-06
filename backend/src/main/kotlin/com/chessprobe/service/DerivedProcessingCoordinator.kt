@@ -1,5 +1,6 @@
 package com.chessprobe.service
 
+import com.chessprobe.config.CONFLICT_SAFE_DATABASES
 import com.chessprobe.domain.AppUser
 import com.chessprobe.domain.ArchiveDerivedProcessing
 import com.chessprobe.domain.ArchiveDerivedStatus
@@ -286,7 +287,7 @@ class DerivedProcessingCoordinator(
         val connection = DataSourceUtils.getConnection(dataSource)
         val supported =
             try {
-                connection.metaData.databaseProductName == "PostgreSQL"
+                connection.metaData.databaseProductName in CONFLICT_SAFE_DATABASES
             } finally {
                 DataSourceUtils.releaseConnection(connection, dataSource)
             }

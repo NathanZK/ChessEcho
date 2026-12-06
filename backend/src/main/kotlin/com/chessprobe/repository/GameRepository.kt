@@ -90,19 +90,23 @@ interface GameRepository : JpaRepository<Game, UUID> {
         @Param("minOccurrences") minOccurrences: Long,
     ): Long
 
-    /** Whether any position of account [chessAccountId] that meets the threshold already has an engine analysis. */
+    /**
+     * `1` when any position of account [chessAccountId] that meets the threshold already has an engine analysis,
+     * otherwise `0`. A number, not a boolean: PostgreSQL returns `EXISTS` as a boolean and SQLite as an integer.
+     */
     @Query(
         value =
-            "SELECT EXISTS (SELECT 1 FROM position_occurrence q WHERE q.position_id IN (" +
+            "SELECT CASE WHEN EXISTS (SELECT 1 FROM position_occurrence q WHERE q.position_id IN (" +
                 "SELECT u.position_id FROM position_occurrence u JOIN engine_analysis ea ON ea.position_id = u.position_id " +
                 "WHERE u.chess_account_id = :chessAccountId) " +
-                "GROUP BY q.position_id, q.chess_account_id, q.player_color HAVING COUNT(*) >= :minOccurrences)",
+                "GROUP BY q.position_id, q.chess_account_id, q.player_color HAVING COUNT(*) >= :minOccurrences) " +
+                "THEN 1 ELSE 0 END",
         nativeQuery = true,
     )
-    fun hasAnalysedEligiblePosition(
+    fun analysedEligiblePositionFlag(
         @Param("chessAccountId") chessAccountId: UUID,
         @Param("minOccurrences") minOccurrences: Long,
-    ): Boolean
+    ): Int
 
     /** Records that analysis of game [id] was requested; keeps the first time. Runs in its own transaction. */
     @Transactional

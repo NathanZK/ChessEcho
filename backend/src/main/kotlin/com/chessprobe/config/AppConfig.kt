@@ -1,6 +1,7 @@
 package com.chessprobe.config
 
 import com.chessprobe.controller.PuzzleController
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -35,17 +36,25 @@ class AppConfig {
     @Bean
     fun restClient(builder: RestClient.Builder): RestClient = builder.build()
 
+    /**
+     * CORS for the origins in `chessprobe.cors.allowed-origins` (default: the Next.js development and production
+     * server on port 3000). An empty list registers no mapping: the desktop build serves the interface from the
+     * backend's own origin and accepts no cross-origin request.
+     */
     @Bean
     fun corsConfigurer(
+        @Value("\${chessprobe.cors.allowed-origins:http://localhost:3000,http://127.0.0.1:3000}") allowedOrigins: List<String>,
         stringToPlayerColorConverter: StringToPlayerColorConverter,
         stringToPlatformConverter: StringToPlatformConverter,
         stringToTimeControlConverter: StringToTimeControlConverter,
     ): WebMvcConfigurer =
         object : WebMvcConfigurer {
             override fun addCorsMappings(registry: CorsRegistry) {
+                val origins = allowedOrigins.map { it.trim() }.filter { it.isNotEmpty() }
+                if (origins.isEmpty()) return
                 registry
                     .addMapping("/**")
-                    .allowedOrigins("http://localhost:3000", "http://127.0.0.1:3000")
+                    .allowedOrigins(*origins.toTypedArray())
                     .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                     .allowedHeaders("Content-Type", "X-XSRF-TOKEN", "X-Discovery-Job-Token", "X-Analysis-Token")
                     .exposedHeaders(PuzzleController.QUEUE_STARTED_AT_HEADER)

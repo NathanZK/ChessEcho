@@ -7,6 +7,8 @@ const isE2E = process.env.JOURNEY_BACKEND === 'real';
 export default defineConfig({
   testDir: './journeys',
   testMatch: /.*\.spec\.ts$/,
+  // journeys/desktop drives the packaged desktop application and has its own config (playwright.desktop.config.ts).
+  testIgnore: '**/desktop/**',
   // Real mode runs only the happy paths, one at a time: they share one database.
   grep: isE2E ? /@real/ : undefined,
   fullyParallel: !isE2E,

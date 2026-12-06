@@ -18,11 +18,11 @@ class AbstractIntegrationTestLifecycleTest : AbstractIntegrationTest() {
 
         val tableCount =
             jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'",
+                "SELECT count(*) FROM flyway_schema_history",
                 Int::class.java,
             )
         assertNotNull(tableCount)
-        assertTrue((tableCount ?: 0) > 0, "Public schema should contain tables from Flyway migrations")
+        assertTrue((tableCount ?: 0) > 0, "Flyway should have applied the baseline migration")
     }
 
     // ── Positive Tests for All 5 Identity Configurations ──────────────────────
@@ -40,10 +40,20 @@ class AbstractIntegrationTestLifecycleTest : AbstractIntegrationTest() {
         jdbcTemplate.update(
             """
             INSERT INTO auth_session (token_hash, app_user_id, idle_expires_at, absolute_expires_at)
-            VALUES (?, ?, CURRENT_TIMESTAMP + interval '1 hour', CURRENT_TIMESTAMP + interval '2 hour')
+            VALUES (?, ?, ?, ?)
             """,
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
             userId,
+            java.sql.Timestamp.from(
+                java.time.Instant
+                    .now()
+                    .plusSeconds(3600),
+            ),
+            java.sql.Timestamp.from(
+                java.time.Instant
+                    .now()
+                    .plusSeconds(7200),
+            ),
         )
 
         val context = cleanTenantData(userId = userId)
@@ -438,7 +448,7 @@ class AbstractIntegrationTestLifecycleTest : AbstractIntegrationTest() {
         jdbcTemplate.update(
             """
             INSERT INTO position_cluster (id, snapshot_id, cluster_index, size, centroid_vector)
-            VALUES (?, ?, 0, 1, '{}'::jsonb)
+            VALUES (?, ?, 0, 1, '{}')
             """,
             clusterId,
             snapshotId,

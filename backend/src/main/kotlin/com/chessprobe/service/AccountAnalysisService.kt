@@ -97,7 +97,7 @@ class AccountAnalysisService(
                 !gameRepository.existsByChessAccountId(accountId) -> AccountAnalysisState.NO_GAMES
                 newGames == 0 -> AccountAnalysisState.ANALYSED
                 analysed < queued.size -> unfinishedState(record?.runState)
-                gameRepository.hasAnalysedEligiblePosition(accountId, minOccurrences) -> AccountAnalysisState.ANALYSED
+                gameRepository.analysedEligiblePositionFlag(accountId, minOccurrences) > 0 -> AccountAnalysisState.ANALYSED
                 else -> AccountAnalysisState.NOT_ANALYSED
             }
         val unfinished = state == AccountAnalysisState.STOPPED || state == AccountAnalysisState.PARTLY_ANALYSED

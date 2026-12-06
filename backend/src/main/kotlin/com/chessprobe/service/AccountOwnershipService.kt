@@ -1,5 +1,6 @@
 package com.chessprobe.service
 
+import com.chessprobe.config.CONFLICT_SAFE_DATABASES
 import com.chessprobe.domain.AccountConnection
 import com.chessprobe.domain.AsyncJob
 import com.chessprobe.domain.ChessAccount
@@ -386,19 +387,21 @@ class AccountOwnershipService(
                 ConnectionCallback { connection ->
                     // H2's PostgreSQL mode supports DO NOTHING, but not expression-index inference.
                     val conflictTarget =
-                        if (connection.metaData.databaseProductName == "PostgreSQL") {
+                        if (connection.metaData.databaseProductName in CONFLICT_SAFE_DATABASES) {
                             " (lower(platform), lower(username))"
                         } else {
                             ""
                         }
                     connection
                         .prepareStatement(
-                            "INSERT INTO chess_account (id, platform, username, created_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP) " +
+                            "INSERT INTO chess_account (id, platform, username, created_at) VALUES (?, ?, ?, ?) " +
                                 "ON CONFLICT$conflictTarget DO NOTHING",
                         ).use { statement ->
                             statement.setObject(1, UUID.randomUUID())
                             statement.setString(2, platform)
                             statement.setString(3, username)
+                            // Bound, not CURRENT_TIMESTAMP: SQLite would store that keyword's value as text.
+                            statement.setTimestamp(4, java.sql.Timestamp.from(java.time.Instant.now()))
                             statement.executeUpdate()
                         }
                 },

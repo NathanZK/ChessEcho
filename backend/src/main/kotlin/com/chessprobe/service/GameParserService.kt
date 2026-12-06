@@ -1,5 +1,6 @@
 package com.chessprobe.service
 
+import com.chessprobe.config.CONFLICT_SAFE_DATABASES
 import com.chessprobe.domain.Game
 import com.chessprobe.domain.Position
 import com.chessprobe.domain.PositionOccurrence
@@ -523,7 +524,7 @@ class GameParserService(
         val connection = DataSourceUtils.getConnection(source)
         val supported =
             try {
-                connection.metaData.databaseProductName == "PostgreSQL"
+                connection.metaData.databaseProductName in CONFLICT_SAFE_DATABASES
             } finally {
                 DataSourceUtils.releaseConnection(connection, source)
             }
